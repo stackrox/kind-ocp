@@ -68,7 +68,8 @@ func ValidatePrefix(prefix string) error {
 
 // LoadFile reads and strictly decodes a config file. Unknown keys are
 // errors (a typo must not silently fall back to a default); so is a
-// file with more than one YAML document.
+// file with more than one YAML document, and a float literal where an
+// integer is required (yaml.v3 would truncate count: 2.9 into 2).
 func LoadFile(path string) (*File, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -83,7 +84,64 @@ func LoadFile(path string) (*File, error) {
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("config file %s: more than one YAML document", path)
 	}
+	if err := refuseFloatLiterals(b); err != nil {
+		return nil, err
+	}
 	return &f, nil
+}
+
+// refuseFloatLiterals re-decodes the file's integer fields through
+// strictInt: yaml.v3 truncates float scalars silently into int fields
+// (count: 2.9 would become 2 clusters), the one decode defect the
+// strict pass above cannot raise. It runs only after that pass
+// succeeded, so every error yaml itself raises keeps its message, and
+// the values it decodes are discarded — the re-decodes exist to
+// refuse, not to read. One pass per field path, so the error carries
+// the field name.
+func refuseFloatLiterals(b []byte) error {
+	var countDoc struct {
+		Count *strictInt `yaml:"count"`
+	}
+	if err := decodeLenient(b, &countDoc); err != nil {
+		return fmt.Errorf("count: %w", err)
+	}
+	var workersDoc struct {
+		Clusters map[string]struct {
+			Workers *strictInt `yaml:"workers"`
+		} `yaml:"clusters"`
+	}
+	if err := decodeLenient(b, &workersDoc); err != nil {
+		return fmt.Errorf("clusters.*.workers: %w", err)
+	}
+	return nil
+}
+
+// decodeLenient decodes the first YAML document of b without
+// unknown-field strictness; an empty document is not an error.
+func decodeLenient(b []byte, out any) error {
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	if err := dec.Decode(out); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return nil
+}
+
+// strictInt is the decode gate for File's integer fields: a scalar
+// that resolves as a YAML float — decimal point, exponent, leading
+// dot, explicit !!float tag — is refused instead of truncated. Every
+// other scalar decodes exactly as a plain int field would.
+type strictInt int
+
+func (s *strictInt) UnmarshalYAML(node *yaml.Node) error {
+	if node.ShortTag() == "!!float" {
+		return fmt.Errorf("the literal %q resolves as a floating-point number, not an integer", node.Value)
+	}
+	var v int
+	if err := node.Decode(&v); err != nil {
+		return err
+	}
+	*s = strictInt(v)
+	return nil
 }
 
 // Resolve merges defaults, the config file (if any), environment
