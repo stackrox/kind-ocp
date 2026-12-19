@@ -89,8 +89,10 @@ const (
 
 // Fetcher performs the registry API reads the resolution needs: one
 // GET with an optional Accept header and an optional Authorization
-// header (the anonymous token handshake's second half). No consulted
-// source is ever sent a credential: the tool holds none.
+// header (the anonymous token handshake's second half). No credential
+// the tool may hold is ever sent through this interface: the
+// handshake's token is anonymous and pull-scoped, and this package
+// consults the reviewed registries only.
 type Fetcher interface {
 	Get(ctx context.Context, url, accept, authorization string) ([]byte, error)
 }

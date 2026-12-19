@@ -23,10 +23,11 @@ import (
 // The redhat-user-workloads namespace serves its manifests only
 // against a bearer token, so the read performs the registry's
 // anonymous token handshake when the direct read is refused; it
-// carries no credentials (the tool holds none), and the token is sent
-// only as the Authorization header of that repository's own manifest
-// read, over the same reviewed allowlist every other request runs
-// under.
+// carries no credential (the GitHub API token the tool may hold is
+// attached to api.github.com requests only, never to a registry), and
+// the token is sent only as the Authorization header of that
+// repository's own manifest read, over the same reviewed allowlist
+// every other request runs under.
 //
 // Every pin must be read and proven a manifest or manifest index
 // before any digest is compared: one unreadable pin makes the whole

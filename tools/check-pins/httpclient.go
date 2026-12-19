@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stackrox/kind-ocp/internal/digestcheck"
+	"github.com/stackrox/kind-ocp/internal/ghtoken"
 )
 
 // The bounded HTTP client every upstream source check speaks through.
@@ -43,6 +44,11 @@ import (
 //   - no Referer is ever sent: net/http derives one from the previous
 //     hop — upstream-derived text once a redirect is followed — so
 //     checkRedirect deletes it.
+//   - the GitHub API token from the environment (internal/ghtoken) is
+//     attached as a Bearer header to api.github.com requests only —
+//     no other host is sent a credential — and never survives a
+//     redirect hop off that host; the header value enters no
+//     diagnostic.
 //   - diagnostics carry fixed reasons, never upstream response text.
 //     Redirect Locations and error pages can echo signed query values
 //     back, so non-200 bodies are discarded unread and every failure
@@ -138,28 +144,45 @@ func (c *boundedClient) getWith(ctx context.Context, rawURL, accept string) ([]b
 	return c.getAuthorized(ctx, rawURL, accept, "")
 }
 
-// getAuthorized is getWith with one optional Authorization header —
-// the registry token handshake's second half. The one consulted source
-// that needs it serves manifests only against an anonymous,
-// scope-limited bearer token, the same handshake docker and crane
-// perform; no consulted source is ever sent a credential, because the
-// tool holds none. The header value is never quoted in any diagnostic,
-// and the destination rule bounds every hop to the same allowlist the
-// token's own request ran under, so the token cannot be forwarded
-// anywhere unreviewed.
+// apiGitHubHost is the one host the GitHub API token from the
+// environment is attached to: GitHub caps unauthenticated reads there
+// at 60 per hour per IP, and no other consulted source accepts (or is
+// ever sent) a credential.
+const apiGitHubHost = "api.github.com"
+
+// getAuthorized is getWith with one optional Authorization header.
+// Two authorizations exist, and neither is ever quoted in a
+// diagnostic. The explicit one is the registry token handshake's
+// second half: the one consulted source that needs it serves manifests
+// only against an anonymous, scope-limited bearer token, the same
+// handshake docker and crane perform. The other is the GitHub API
+// token from the environment (internal/ghtoken), injected below for
+// api.github.com requests only when no explicit authorization was
+// passed, and stripped from any redirect hop off that host. The
+// destination rule bounds every hop to the same allowlist the request
+// ran under, so no credential is forwarded anywhere unreviewed.
 func (c *boundedClient) getAuthorized(ctx context.Context, rawURL, accept, authorization string) ([]byte, error) {
 	u, err := parseAllowedURL(rawURL, c.allowedHosts)
 	if err != nil {
 		return nil, fmt.Errorf("fetching %s: %w", rawURL, err)
+	}
+	injectedAuth := false
+	if authorization == "" && u.Host == apiGitHubHost {
+		if h := ghtoken.Authorization(); h != "" {
+			authorization = h
+			injectedAuth = true
+		}
 	}
 	// The standard client follows redirects itself; every per-hop rule
 	// is enforced in checkRedirect, which net/http consults after
 	// copying the original request's headers onto the hop request and
 	// before the hop is sent. Client.Timeout spans the whole attempt.
 	client := &http.Client{
-		Transport:     c.transport,
-		Timeout:       c.timeout,
-		CheckRedirect: c.checkRedirect,
+		Transport: c.transport,
+		Timeout:   c.timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return c.checkRedirect(req, via, injectedAuth)
+		},
 	}
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -245,15 +268,22 @@ var (
 // callback net/http consults for every hop, after copying the original
 // request's headers onto the hop request and deriving a Referer from
 // the previous hop, and before the hop is sent. That ordering makes
-// this the right place for the two per-hop rules: the derived Referer
+// this the right place for the per-hop rules: the derived Referer
 // is upstream-controlled text once a redirect has been followed, so it
-// is deleted; and the hop must pass the same destination rule as the
-// original URL. The chain is bounded at maxRedirects requests.
-func (c *boundedClient) checkRedirect(req *http.Request, via []*http.Request) error {
+// is deleted; the injected GitHub token must stay on api.github.com
+// whatever net/http's own sensitive-header copying rule or the
+// allowlist would let onto a hop, so it is deleted there (an explicit
+// authorization — the registry handshake's token — keeps its exact
+// copying semantics); and the hop must pass the same destination rule
+// as the original URL. The chain is bounded at maxRedirects requests.
+func (c *boundedClient) checkRedirect(req *http.Request, via []*http.Request, injectedAuth bool) error {
 	if len(via) >= maxRedirects {
 		return errRedirectsExhausted
 	}
 	req.Header.Del("Referer")
+	if injectedAuth && req.URL.Host != apiGitHubHost {
+		req.Header.Del("Authorization")
+	}
 	return allowedDestination(req.URL, c.allowedHosts)
 }
 
