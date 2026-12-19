@@ -53,15 +53,13 @@
 #
 # Scenarios (argument; `all` runs them in order):
 #   yaml    A: staged YAML parses; the shared lib parses; remote
-#             pins resolve on GitHub — a token in the environment
-#             (GITHUB_TOKEN, else GH_TOKEN) rides the Authorization
-#             header, proven hermetically against a curl shim (the
-#             header rides every api.github.com call and the token
-#             never reaches the output; without a token, no header
-#             at all); injection, pin-shape, and step-sequence
-#             invariants hold — over the four actions and the
-#             self-test explicitly, so nothing is lost when
-#             MOVE.md or STAGING.md relocates them
+#             pins resolve on GitHub — a token from the environment
+#             rides the Authorization header, proven hermetically by
+#             the probe that closes the scenario; injection,
+#             pin-shape, and step-sequence invariants hold — over
+#             the four actions and the self-test explicitly, so
+#             nothing is lost when MOVE.md or STAGING.md relocates
+#             them
 #   smoke   A: exact per-step wiring (id, shell, env mapping, no
 #             conditions or overrides) and the action outputs
 #             mapping; supplied and default inputs behave; the
@@ -1138,8 +1136,7 @@ $bad"
   # else GH_TOKEN; set-but-empty reads as absent) rides the
   # Authorization header so the resolution cannot exhaust
   # api.github.com's anonymous 60/hour-per-IP budget; without one
-  # the request stays anonymous, byte-identical to the pre-token
-  # gate.
+  # the request stays anonymous.
   local refs ref repo sha code repos gh_token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
   refs="$( { grep -hoE 'uses: [^@[:space:]]+@[0-9a-f]{40}' \
       "$CREATE_YML" "$DELETE_YML" "$START_YML" "$STOP_YML" "$SELF_TEST_YML" || true; } \
@@ -1209,15 +1206,13 @@ $declared"
   pass "source installation stays default; the opt-in branch reuses the repository's install.sh through the log wrapper"
 
   # Last, the GitHub-token contract, probed hermetically: the whole
-  # yaml scenario runs again with a curl shim on PATH that records
-  # the argv it is called with and answers 200, so the probe legs
-  # touch no network. With a marker token planted, every recorded
-  # api.github.com call must carry the Authorization header and the
-  # scenario's captured output must never contain the marker — the
-  # token may cross into curl's header only. With the token env
+  # yaml scenario runs again against the curl shim below, so the
+  # probe legs touch no network. With a marker token planted, every
+  # recorded api.github.com call must carry the Authorization header
+  # and the scenario's captured output must never contain the marker
+  # — the token may cross into curl's header only. With the token env
   # emptied, no recorded call may carry an Authorization header at
-  # all — the anonymous resolution is byte-identical. GATE_TOKEN_PROBE
-  # marks the probe runs so they do not nest.
+  # all. GATE_TOKEN_PROBE marks the probe runs so they do not nest.
   if [ -z "${GATE_TOKEN_PROBE:-}" ]; then
     local shimdir record marker out with_auth total_calls
     shimdir="$GATE_ROOT/curl-shim"

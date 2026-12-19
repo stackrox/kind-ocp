@@ -144,10 +144,9 @@ func (c *boundedClient) getWith(ctx context.Context, rawURL, accept string) ([]b
 	return c.getAuthorized(ctx, rawURL, accept, "")
 }
 
-// apiGitHubHost is the one host the GitHub API token from the
-// environment is attached to: GitHub caps unauthenticated reads there
-// at 60 per hour per IP, and no other consulted source accepts (or is
-// ever sent) a credential.
+// apiGitHubHost is the one host the environment's GitHub API token
+// is attached to (internal/ghtoken holds the rate-limit rationale);
+// no other consulted source is ever sent a credential.
 const apiGitHubHost = "api.github.com"
 
 // getAuthorized is getWith with one optional Authorization header.
@@ -156,11 +155,9 @@ const apiGitHubHost = "api.github.com"
 // second half: the one consulted source that needs it serves manifests
 // only against an anonymous, scope-limited bearer token, the same
 // handshake docker and crane perform. The other is the GitHub API
-// token from the environment (internal/ghtoken), injected below for
-// api.github.com requests only when no explicit authorization was
-// passed, and stripped from any redirect hop off that host. The
-// destination rule bounds every hop to the same allowlist the request
-// ran under, so no credential is forwarded anywhere unreviewed.
+// token from the environment (internal/ghtoken). The destination
+// rule bounds every hop to the same allowlist the request ran
+// under, so no credential is forwarded anywhere unreviewed.
 func (c *boundedClient) getAuthorized(ctx context.Context, rawURL, accept, authorization string) ([]byte, error) {
 	u, err := parseAllowedURL(rawURL, c.allowedHosts)
 	if err != nil {

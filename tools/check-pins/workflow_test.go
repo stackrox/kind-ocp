@@ -40,10 +40,6 @@ import (
 // both exist the staged copy is the contract's subject — it is the
 // bytes the owner session will git mv into place byte-identically,
 // and the operative file is the pre-round version it will replace.
-// After the placement the staged path is empty and the placed file
-// is the subject; the placement commit flips this resolution to
-// refuse a staging leftover instead (readPlacedWorkflow,
-// test/integration).
 const (
 	workflowStagedPath = "../../workflow-staging/pins-stale.yaml"
 	workflowPlacedPath = "../../.github/workflows/pins-stale.yaml"

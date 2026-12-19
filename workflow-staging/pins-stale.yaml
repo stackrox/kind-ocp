@@ -55,8 +55,7 @@ jobs:
         with:
           # Nothing after the checkout runs git, so nothing reads its
           # persisted credential back; leaving it out keeps it off the
-          # runner and out of the job's git config (the run step's API
-          # token arrives through env below).
+          # runner and out of the job's git config.
           persist-credentials: false
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -65,7 +64,4 @@ jobs:
       - name: Report pinned-input staleness
         run: make check-pins
         env:
-          # The job's own read-scoped token lifts api.github.com's
-          # anonymous rate limit; check-pins sends it to api.github.com
-          # requests only and never logs it.
           GITHUB_TOKEN: ${{ github.token }}

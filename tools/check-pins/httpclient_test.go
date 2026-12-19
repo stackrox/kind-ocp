@@ -1145,13 +1145,10 @@ func TestGetTimesOutAcrossTheRedirectChain(t *testing.T) {
 
 // TestGitHubTokenInjection pins the GitHub API token contract: a
 // token from the environment (GITHUB_TOKEN, else GH_TOKEN; a
-// set-but-empty value reads as absent) is attached as a Bearer header
-// to api.github.com requests only — never to another host, never to a
-// redirect hop off api.github.com, and never displacing an explicit
-// Authorization — and no failure path ever echoes it: the header is
-// the only place the token crosses, and every error the client
-// returns is a fixed classification, so the planted marker can never
-// surface.
+// set-but-empty value reads as absent) is attached as a Bearer
+// header to api.github.com requests only, and no failure path ever
+// echoes it: every error the client returns is a fixed
+// classification, so the planted marker can never surface.
 func TestGitHubTokenInjection(t *testing.T) {
 	const marker = "ghp-INJECTION-TEST-MARKER-4d2f9a"
 
@@ -1262,8 +1259,8 @@ func TestGitHubTokenInjection(t *testing.T) {
 
 	t.Run("an explicit Authorization keeps its redirect semantics", func(t *testing.T) {
 		// The quay handshake's token must survive a same-domain hop
-		// exactly as before the GitHub token existed — the per-hop
-		// strip is keyed on the injected header alone.
+		// untouched — the per-hop strip is keyed on the injected
+		// header alone.
 		t.Setenv("GITHUB_TOKEN", marker)
 		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "quay.io", "*.quay.io")
 		tr.files["https://quay.io/v2/o/r/manifests/tag"] = fakeResponse{

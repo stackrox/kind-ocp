@@ -33,10 +33,9 @@ func (f *fakeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// TestResolveCommitGitHubToken pins the commit lookup's token contract:
-// a token in the environment (GITHUB_TOKEN, else GH_TOKEN; a
-// set-but-empty value reads as absent) is attached as the request's
-// Bearer header, and no failure path ever echoes it.
+// TestResolveCommitGitHubToken pins the commit lookup's token
+// contract: a token from the environment is attached as the
+// request's Bearer header, and no failure path ever echoes it.
 func TestResolveCommitGitHubToken(t *testing.T) {
 	const marker = "ghp-RESOLVE-TEST-MARKER-7c1e44"
 	// A pseudo-version: the lookup resolves its 12-hex suffix, and the

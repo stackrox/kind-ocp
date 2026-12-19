@@ -61,11 +61,8 @@ fixture:
   anonymous.
 - Nothing in the file names its own location. The test resolves the
   workflow staged-wins: the copy at `workflow-staging/pins-stale.yaml`
-  is the subject while it exists — the complete next workflow the
-  owner session git-mv's into place byte-identically — else the
-  operative file; neither existing fails. The placement commit flips
-  the resolution to the placed file alone, where a staging leftover
-  is a refusal naming both paths.
+  is the subject while it exists, else the operative file; neither
+  existing fails.
 
 ## Per-source choices
 

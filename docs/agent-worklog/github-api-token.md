@@ -5,6 +5,30 @@ optional credential, and nothing else changes. Standing design:
 docs/design/pins-staleness-job.md (the job's workflow contract);
 PLAN.md §7 holds the round's roadmap item.
 
+## 2026-12-19 — the concise pass: one home per commentary fact (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit (commentary only; no behavior change)
+
+### What
+The concise gate found the round's commentary restating facts a
+single home already carries; one pass cut the duplicates. The staged
+workflow's env comment restated the file-header security bullet (the
+header is canonical), and its checkout comment pointed at it. The
+local gate's scenario header and probe block each restated the
+probe's invariants, and its resolution comment retold the pre-token
+history. httpclient's getAuthorized doc narrated the injection
+mechanics its code and the apiGitHubHost const show, and
+apiGitHubHost re-derived the rate-limit rationale internal/ghtoken
+states. The token tests' doc comments enumerated their subtests.
+The placement-flip plan was cut from workflow_test.go and
+pins-staleness-job.md — PLAN.md §7 increment 5 is its home.
+
+### Verification
+- `make test` green; `make lint` 0 issues; `bash
+  tools/local-gate.sh yaml` ALL PASS, including both hermetic probe
+  legs against the edited script.
+
 ## 2026-12-19 — the round: check-pins, the local gate, pin-openshift-api, and the staged pins-stale wiring (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
 
 **Status:** increments 1-4 implemented and verified; increment 5 (the
