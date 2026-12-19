@@ -53,9 +53,14 @@
 #
 # Scenarios (argument; `all` runs them in order):
 #   yaml    A: staged YAML parses; the shared lib parses; remote
-#             pins resolve on GitHub; injection, pin-shape, and
-#             step-sequence invariants hold — over the four actions
-#             and the self-test explicitly, so nothing is lost when
+#             pins resolve on GitHub — a token in the environment
+#             (GITHUB_TOKEN, else GH_TOKEN) rides the Authorization
+#             header, proven hermetically against a curl shim (the
+#             header rides every api.github.com call and the token
+#             never reaches the output; without a token, no header
+#             at all); injection, pin-shape, and step-sequence
+#             invariants hold — over the four actions and the
+#             self-test explicitly, so nothing is lost when
 #             MOVE.md or STAGING.md relocates them
 #   smoke   A: exact per-step wiring (id, shell, env mapping, no
 #             conditions or overrides) and the action outputs
@@ -1129,8 +1134,13 @@ $bad"
   # SHA can still name no commit (a typo), and such a pin loads
   # nowhere on a runner — and each repo is pinned at ONE SHA across
   # the actions and the self-test, so the two setup-go pins cannot
-  # drift apart.
-  local refs ref repo sha code repos
+  # drift apart. A GitHub token in the environment (GITHUB_TOKEN,
+  # else GH_TOKEN; set-but-empty reads as absent) rides the
+  # Authorization header so the resolution cannot exhaust
+  # api.github.com's anonymous 60/hour-per-IP budget; without one
+  # the request stays anonymous, byte-identical to the pre-token
+  # gate.
+  local refs ref repo sha code repos gh_token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
   refs="$( { grep -hoE 'uses: [^@[:space:]]+@[0-9a-f]{40}' \
       "$CREATE_YML" "$DELETE_YML" "$START_YML" "$STOP_YML" "$SELF_TEST_YML" || true; } \
     | awk '{print $2}' | sort -u)"
@@ -1138,8 +1148,13 @@ $bad"
   while read -r ref; do
     [ -n "$ref" ] || continue
     repo="${ref%@*}"; sha="${ref#*@}"
-    code="$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$repo/commits/$sha")" \
-      || die "could not reach api.github.com to resolve $ref (the pin check needs network)"
+    if [ -n "$gh_token" ]; then
+      code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $gh_token" "https://api.github.com/repos/$repo/commits/$sha")" \
+        || die "could not reach api.github.com to resolve $ref (the pin check needs network)"
+    else
+      code="$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$repo/commits/$sha")" \
+        || die "could not reach api.github.com to resolve $ref (the pin check needs network)"
+    fi
     [ "$code" = 200 ] \
       || die "uses: pin $ref does not resolve on GitHub (HTTP $code) — a runner could not load it"
   done <<<"$refs"
@@ -1192,6 +1207,51 @@ $declared"
       || die "$yml: the default source-install branch is missing"
   done
   pass "source installation stays default; the opt-in branch reuses the repository's install.sh through the log wrapper"
+
+  # Last, the GitHub-token contract, probed hermetically: the whole
+  # yaml scenario runs again with a curl shim on PATH that records
+  # the argv it is called with and answers 200, so the probe legs
+  # touch no network. With a marker token planted, every recorded
+  # api.github.com call must carry the Authorization header and the
+  # scenario's captured output must never contain the marker — the
+  # token may cross into curl's header only. With the token env
+  # emptied, no recorded call may carry an Authorization header at
+  # all — the anonymous resolution is byte-identical. GATE_TOKEN_PROBE
+  # marks the probe runs so they do not nest.
+  if [ -z "${GATE_TOKEN_PROBE:-}" ]; then
+    local shimdir record marker out with_auth total_calls
+    shimdir="$GATE_ROOT/curl-shim"
+    mkdir -p "$shimdir"
+    printf '%s\n' \
+      '#!/usr/bin/env bash' \
+      'printf "%s\n" "$@" >>"${GATE_SHIM_RECORD:?GATE_SHIM_RECORD is not set}"' \
+      'echo 200' >"$shimdir/curl"
+    chmod +x "$shimdir/curl"
+    record="$GATE_ROOT/curl-argv.txt"
+    marker="ko-gate-github-token-marker-$$${RANDOM}"
+    : >"$record"
+    out="$GATE_ROOT/yaml-with-token.out"
+    GATE_TOKEN_PROBE=1 GITHUB_TOKEN="$marker" GATE_SHIM_RECORD="$record" \
+      PATH="$shimdir:$PATH" bash "$0" yaml >"$out" 2>&1 \
+      || die "the yaml scenario failed under the curl shim with a planted token (captured output kept at $out)"
+    with_auth="$(grep -cF "Authorization: Bearer $marker" "$record" || true)"
+    total_calls="$(grep -cF "https://api.github.com/repos/" "$record" || true)"
+    [ "$with_auth" = "$total_calls" ] && [ "$with_auth" -gt 0 ] \
+      || die "the pins resolution did not attach the planted GitHub token to every api.github.com curl call (recorded argv kept at $record)"
+    if grep -Fq -- "$marker" "$out"; then
+      die "the planted GitHub token reached the gate's output (captured output kept at $out)"
+    fi
+    pass "a planted GitHub token reaches every curl's Authorization header only — never the gate's output"
+    : >"$record"
+    out="$GATE_ROOT/yaml-without-token.out"
+    GATE_TOKEN_PROBE=1 GITHUB_TOKEN='' GH_TOKEN='' GATE_SHIM_RECORD="$record" \
+      PATH="$shimdir:$PATH" bash "$0" yaml >"$out" 2>&1 \
+      || die "the yaml scenario failed under the curl shim without a token (captured output kept at $out)"
+    if grep -Fq "Authorization" "$record"; then
+      die "the anonymous pins resolution carries an Authorization header (recorded argv kept at $record)"
+    fi
+    pass "without a token the pins resolution stays anonymous — no Authorization header"
+  fi
 }
 
 gate_smoke() {
