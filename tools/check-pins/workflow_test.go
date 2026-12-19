@@ -180,8 +180,7 @@ func parseLiteralInt(field string, lo, hi int) (int, bool) {
 
 // resolveWorkflow returns the path and bytes of the pins-stale
 // workflow the contract validates: the staged copy while it exists —
-// it is the complete next workflow, the bytes the placement will git
-// mv into .github/workflows/ — else the operative file. Neither
+// it is the complete next workflow — else the operative file. Neither
 // existing fails closed: the contract must never pass vacuously on a
 // missing workflow.
 func resolveWorkflow(t *testing.T) (string, []byte) {

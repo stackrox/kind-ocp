@@ -1335,12 +1335,11 @@ func TestGitHubTokenInjection(t *testing.T) {
 	})
 }
 
-// The transport the injected token rides, end to end over real TLS:
-// ghtoken.Transport strips the HTTP/2 machinery whose debug tracer
-// prints header values, so the request must arrive on HTTP/1.1, never
-// on a negotiable h2 connection. The URL keeps api.github.com so the
-// injection branch itself runs; the dial override lands the request
-// on the local h2-capable server instead of GitHub.
+// End to end over real TLS: the injected token's request must arrive
+// on HTTP/1.1 (ghtoken.Transport's doc holds the why). The URL keeps
+// api.github.com so the injection branch itself runs; the dial
+// override lands the request on the local h2-capable server instead
+// of GitHub.
 func TestGitHubTokenRidesAnHTTP1Transport(t *testing.T) {
 	const marker = "ghp_H1-WIRING-PROBE-51f0a2"
 	t.Setenv("GITHUB_TOKEN", marker)

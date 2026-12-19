@@ -63,10 +63,10 @@
 #             them
 #   tokenprobe  A: the pin resolution of the yaml scenario, hermetically
 #             against a curl shim with xtrace forced on — a planted
-#             marker token rides the Authorization header into curl
-#             alone and reaches no captured output; token-free, no
-#             Authorization is sent and the curl stays the anonymous
-#             original
+#             marker token rides the stdin header into curl alone,
+#             never argv, and reaches no captured output; token-free,
+#             no Authorization is sent, the recorded argv is the
+#             anonymous original's, and the curl's xtrace line survives
 #   smoke   A: exact per-step wiring (id, shell, env mapping, no
 #             conditions or overrides) and the action outputs
 #             mapping; supplied and default inputs behave; the
@@ -1089,15 +1089,15 @@ preflight_docker() {
 # header so the resolution cannot exhaust api.github.com's anonymous
 # 60/hour-per-IP budget; without one the request stays anonymous —
 # the curl invocation byte-identical to a run without a token.
-# xtrace is off while the value is in scope (it prints expanded
-# values), the header crosses to curl on stdin (never argv, where
-# ps would see it), and -q — first argument — skips curlrc, whose
-# config a --verbose or --trace entry could log the header from.
+# The presence check expands only a set/absent marker, never the
+# value; the authenticated substitution turns xtrace off before the
+# value is in scope (xtrace prints expanded values) — a subshell, so
+# the caller's tracing survives. The header crosses to curl on
+# stdin (never argv, where ps would see it), and -q — first
+# argument — skips curlrc, whose config a --verbose or --trace
+# entry could log the header from.
 gate_pins_resolve() {
-  local xtrace_was=0
-  case "$-" in *x*) xtrace_was=1 ;; esac
-  set +x
-  local refs ref repo sha code repos gh_token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+  local refs ref repo sha code repos
   refs="$( { grep -hoE 'uses: [^@[:space:]]+@[0-9a-f]{40}' \
       "$CREATE_YML" "$DELETE_YML" "$START_YML" "$STOP_YML" "$SELF_TEST_YML" || true; } \
     | awk '{print $2}' | sort -u)"
@@ -1105,8 +1105,8 @@ gate_pins_resolve() {
   while read -r ref; do
     [ -n "$ref" ] || continue
     repo="${ref%@*}"; sha="${ref#*@}"
-    if [ -n "$gh_token" ]; then
-      code="$(printf 'Authorization: Bearer %s\n' "$gh_token" \
+    if [[ -n ${GITHUB_TOKEN:+set}${GH_TOKEN:+set} ]]; then
+      code="$(set +x; printf 'Authorization: Bearer %s\n' "${GITHUB_TOKEN:-${GH_TOKEN:-}}" \
         | curl -q -s -o /dev/null -w '%{http_code}' -H @- \
           "https://api.github.com/repos/$repo/commits/$sha")" \
         || die "could not reach api.github.com to resolve $ref (the pin check needs network)"
@@ -1121,7 +1121,6 @@ gate_pins_resolve() {
   [ -z "$repos" ] || die "one repo pinned at multiple SHAs across the actions and the self-test:
 $repos"
   pass "every remote pin resolves on GitHub; one SHA per repo across the actions and the self-test"
-  if [ "$xtrace_was" = 1 ]; then set -x; fi
 }
 
 gate_yaml() {
@@ -1228,54 +1227,70 @@ $declared"
 }
 
 gate_tokenprobe() {
-  local shimdir record marker out with_auth total_calls
+  local shimdir record stdin_record marker out with_auth total_calls with_q
   shimdir="$GATE_ROOT/curl-shim"
   mkdir -p "$shimdir"
   printf '%s\n' \
     '#!/usr/bin/env bash' \
     'printf "first:%s\n" "$1" >>"${GATE_SHIM_RECORD:?GATE_SHIM_RECORD is not set}"' \
     'printf "%s\n" "$@" >>"${GATE_SHIM_RECORD:?GATE_SHIM_RECORD is not set}"' \
-    '# -H @- feeds the header on stdin; record it beside argv' \
+    '# -H @- feeds the header on stdin; stdin records separately,' \
+    '# so the probe can demand the header there and nowhere else' \
     'for arg in "$@"; do' \
     '  [ "$arg" = "@-" ] || continue' \
-    '  cat >>"${GATE_SHIM_RECORD:?GATE_SHIM_RECORD is not set}"' \
+    '  cat >>"${GATE_SHIM_STDIN:?GATE_SHIM_STDIN is not set}"' \
     '  break' \
     'done' \
     'echo 200' >"$shimdir/curl"
   chmod +x "$shimdir/curl"
   record="$GATE_ROOT/curl-argv.txt"
+  stdin_record="$GATE_ROOT/curl-stdin.txt"
   marker="ko-gate-github-token-marker-$$${RANDOM}"
-  : >"$record"
+  : >"$record"; : >"$stdin_record"
   out="$GATE_ROOT/pins-with-token.out"
   ( export GITHUB_TOKEN="$marker" GH_TOKEN=""
-    export GATE_SHIM_RECORD="$record" PATH="$shimdir:$PATH"
+    export GATE_SHIM_RECORD="$record" GATE_SHIM_STDIN="$stdin_record" PATH="$shimdir:$PATH"
     set -x
     gate_pins_resolve
   ) >"$out" 2>&1 \
     || die "the pin resolution failed under the curl shim with a planted token (captured output kept at $out)"
-  with_auth="$(grep -cF "Authorization: Bearer $marker" "$record" || true)"
   total_calls="$(grep -cF "https://api.github.com/repos/" "$record" || true)"
+  with_auth="$(grep -cF "Authorization: Bearer $marker" "$stdin_record" || true)"
   [ "$with_auth" = "$total_calls" ] && [ "$with_auth" -gt 0 ] \
-    || die "the pin resolution did not attach the planted GitHub token to every api.github.com curl call (recorded argv kept at $record)"
-  with_q="$(grep -c '^first:-q$' "$record" || true)"
-  [ "$with_q" = "$total_calls" ] \
-    || die "the authenticated curl calls did not open with -q, so curlrc tracing could log the header (recorded argv kept at $record)"
+    || die "the pin resolution did not attach the planted GitHub token to every api.github.com curl's stdin header (argv kept at $record, stdin kept at $stdin_record)"
+  if grep -Fq -- "$marker" "$record"; then
+    die "the planted GitHub token crossed to curl's argv, where ps would see it (recorded argv kept at $record)"
+  fi
   if grep -Fq -- "$marker" "$out"; then
     die "the planted GitHub token reached the gate's output, xtrace included (captured output kept at $out)"
   fi
-  pass "a planted GitHub token reaches every curl's Authorization header only, each call opening -q — never the gate's output, xtrace included"
-  : >"$record"
+  with_q="$(grep -c '^first:-q$' "$record" || true)"
+  [ "$with_q" = "$total_calls" ] \
+    || die "the authenticated curl calls did not open with -q, so curlrc tracing could log the header (recorded argv kept at $record)"
+  pass "a planted GitHub token reaches every curl's stdin header only — never argv, never the gate's output, xtrace included — each authenticated call opening -q"
+  : >"$record"; : >"$stdin_record"
   out="$GATE_ROOT/pins-without-token.out"
   ( export GITHUB_TOKEN="" GH_TOKEN=""
-    export GATE_SHIM_RECORD="$record" PATH="$shimdir:$PATH"
+    export GATE_SHIM_RECORD="$record" GATE_SHIM_STDIN="$stdin_record" PATH="$shimdir:$PATH"
     set -x
     gate_pins_resolve
   ) >"$out" 2>&1 \
     || die "the pin resolution failed under the curl shim without a token (captured output kept at $out)"
-  if grep -Fq "Authorization" "$record" || grep -q '^-q' "$record"; then
-    die "the token-free pin resolution is not the anonymous original (recorded argv kept at $record)"
-  fi
-  pass "without a token the pin resolution stays anonymous — no Authorization header, the curl invocation unchanged"
+  # A bash -x run must trace the resolution as before the token round:
+  # silencing xtrace wholesale loses the tokenless curl's trace.
+  grep -qF -- "curl -s -o /dev/null" "$out" \
+    || die "the token-free pin resolution's curl is missing from the xtrace (captured output kept at $out)"
+  # The anonymous argv is the original invocation's, exactly: every
+  # call opens -s and the non-URL arguments are precisely the
+  # original flag set.
+  anon_open="$(grep -c '^first:-s$' "$record" || true)"
+  anon_urls="$(grep -cF "https://api.github.com/repos/" "$record" || true)"
+  [ "$anon_open" -gt 0 ] && [ "$anon_open" = "$anon_urls" ] \
+    || die "the token-free pin resolution did not run the original anonymous curl (recorded argv kept at $record)"
+  anon_args="$(grep -v '^first:' "$record" | grep -vF 'https://api.github.com/repos/' | sort -u)"
+  [ "$anon_args" = "$(printf '%s\n' '%{http_code}' -o -s -w /dev/null | sort)" ] \
+    || die "the token-free pin resolution's curl argv is not the original invocation's (recorded argv kept at $record)"
+  pass "without a token the pin resolution stays anonymous — the original curl argv and trace"
 }
 
 gate_smoke() {

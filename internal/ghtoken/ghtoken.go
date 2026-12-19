@@ -5,9 +5,7 @@
 // checks, the local gate, and the openshift/api pin tool attach the
 // token when one is configured. Every other consulted source —
 // registries, charts, cincinnati — stays anonymous by design and never
-// sees it. Authenticated requests ride Transport, which keeps them off
-// HTTP/2: Go's bundled HTTP/2 client prints every header value under
-// GODEBUG=http2debug, before any application filtering runs.
+// sees it.
 package ghtoken
 
 import (

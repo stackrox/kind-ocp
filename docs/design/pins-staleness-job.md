@@ -53,12 +53,10 @@ fixture:
   tool's 15-minute run budget, so a worst-case run completes with
   unknown results instead of being killed mid-report.
 - The run step passes the job's own read-scoped `github.token` as
-  `GITHUB_TOKEN`: api.github.com caps anonymous reads at 60 per hour
-  per IP — a budget a hosted runner shares with whatever else its
-  IP runs — and check-pins attaches the token to api.github.com
-  requests only (`internal/ghtoken`; locally the same lift reads
-  GITHUB_TOKEN, else GH_TOKEN). Without a token every request stays
-  anonymous.
+  `GITHUB_TOKEN`: check-pins attaches the token to api.github.com
+  requests only (`internal/ghtoken` holds the 60-per-hour-per-IP
+  rate-limit rationale; locally the same lift reads GITHUB_TOKEN,
+  else GH_TOKEN). Without a token every request stays anonymous.
 - Nothing in the file names its own location. The test resolves the
   workflow staged-wins: the copy at `workflow-staging/pins-stale.yaml`
   is the subject while it exists, else the operative file; neither
@@ -107,9 +105,7 @@ fixture:
   the Atom feed, for every release-listing source: the bounded
   client already implements GitHub's rate-limit conventions, and the
   token-wired run cannot be starved by the shared per-IP anonymous
-  budget. Locally, a GITHUB_TOKEN or GH_TOKEN in the environment
-  serves the same lift; without one the reads stay anonymous and a
-  throttled source classifies unknown, advisory.
+  budget. A throttled source classifies unknown, advisory.
 
 ## Non-goals
 

@@ -172,12 +172,10 @@ func TestResolveCommitGitHubToken(t *testing.T) {
 	})
 }
 
-// The transport the token rides, over a real TLS exchange:
-// ghtoken.Transport strips the HTTP/2 machinery whose debug tracer
-// prints header values, so the lookup must arrive on HTTP/1.1, never
-// on a negotiable h2 connection. The URL keeps api.github.com so the
-// token branch itself runs; the dial override lands the request on
-// the local h2-capable server instead of GitHub.
+// The token's one request must arrive on HTTP/1.1 over real TLS
+// (ghtoken.Transport's doc holds the why). The URL keeps
+// api.github.com so the token branch itself runs; the dial override
+// lands the request on the local h2-capable server instead of GitHub.
 func TestResolveCommitRidesAnHTTP1Transport(t *testing.T) {
 	const marker = "ghp_H1-WIRING-PROBE-3b9d77"
 	t.Setenv("GITHUB_TOKEN", marker)

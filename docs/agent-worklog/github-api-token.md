@@ -5,6 +5,55 @@ optional credential, and nothing else changes. Standing design:
 docs/design/pins-staleness-job.md (the job's workflow contract);
 PLAN.md §7 holds the round's roadmap item.
 
+## 2026-12-19 — the third review rework: the tokenless trace restored, the probe splits argv from stdin (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit (review round on `26fa748`)
+
+### What
+The review gate found the tokenless pin resolution losing its
+xtrace — a `bash -x` yaml run stopped tracing the resolution curl —
+and the probe's single shim record accepting a header planted on
+curl's argv.
+
+- `gate_pins_resolve` branches on a non-secret presence check
+  (`[[ -n ${GITHUB_TOKEN:+set}${GH_TOKEN:+set} ]]` — the expansion
+  prints a marker, never the value) and turns xtrace off only inside
+  the authenticated curl's command substitution, a subshell, so the
+  caller's tracing survives: a tokenless `bash -x` run traces the
+  resolution curl exactly as the pre-token gate did.
+- `gate_tokenprobe`'s shim records argv and stdin separately: the
+  planted marker is demanded on stdin only, its presence on argv or
+  in any captured output fails, and the tokenless leg asserts the
+  recorded argv is exactly the original invocation's — plus a new
+  assertion that the tokenless curl's xtrace line survives, the
+  exact regression review caught.
+- The concise gate's non-blocking findings are folded in: the
+  package doc ends where Transport's doc takes over, the 60/hour
+  elaboration keeps one home (internal/ghtoken) with pointers
+  elsewhere, and the wiring tests keep only their own mechanics
+  lines.
+
+### Testing / verification
+- `bash tools/local-gate.sh tokenprobe` ALL PASS, and every probe
+  assertion is mutation-proven on a throwaway copy: silencing xtrace
+  wholesale, moving the header to argv (duplicated and argv-only —
+  the shape the old probe accepted), and adding `-q` or an extra
+  flag to the tokenless curl each die with their targeted message.
+- Live, anonymous: `bash -x tools/local-gate.sh yaml` exit 0 with
+  both pin-resolution curls traced. Live, authenticated with a
+  planted marker token: the run dies on the deliberate fixed 401
+  (no anonymous fallback) and the marker appears in zero lines of
+  the full xtrace output.
+- `go test -count=1 ./internal/ghtoken/ ./tools/check-pins/ ./tools/pin-openshift-api/` green; gofmt and vet clean; `bash -n` clean.
+
+### Follow-ups
+- scratch/ still holds the verify pass's untracked gate-mutation
+  copies; workflow nodes cannot run git clean — a normal session
+  must run `git clean -f scratch/` and remove
+  /tmp/opencode/ghtoken-node-cleanup (this pass's throwaway
+  mutation copies and run logs).
+
 ## 2026-12-19 — the second review rework: the HTTP/1-only authenticated transport, and `all` keeps its output (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
 
 **Status:** gate-feedback remediation inside the round's increments

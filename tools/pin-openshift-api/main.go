@@ -157,8 +157,8 @@ func requiredVersion(root string) (string, error) {
 // pseudo-version, must extend that version's own commit prefix. A
 // GitHub API token in the environment (internal/ghtoken) is attached
 // to the one request as a Bearer header — the same anonymous-rate-limit
-// lift the pin checks use — and it rides ghtoken.Transport, so the
-// bundled HTTP/2 debug tracer never sees the header. An
+// lift the pin checks use — over ghtoken.Transport (HTTP/1-only — its
+// doc says why). An
 // authenticated request forwards the token only to the exact https
 // API origin (keepTokenOnAPIOrigin) and reports failures as fixed
 // reasons and the numeric status alone: response bodies, reason

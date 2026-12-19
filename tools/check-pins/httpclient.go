@@ -46,10 +46,10 @@ import (
 //     checkRedirect deletes it.
 //   - the GitHub API token from the environment (internal/ghtoken) is
 //     attached as a Bearer header to api.github.com requests only,
-//     over ghtoken.Transport — HTTP/1 only, because the bundled
-//     HTTP/2 debug tracer prints header values; no other host is
-//     sent a credential, and the header never survives a redirect
-//     hop off that host; the header value enters no diagnostic.
+//     over ghtoken.Transport (HTTP/1-only — its doc says why); no
+//     other host is sent a credential, and the header never survives
+//     a redirect hop off that host; the header value enters no
+//     diagnostic.
 //   - diagnostics carry fixed reasons, never upstream response text.
 //     Redirect Locations and error pages can echo signed query values
 //     back, so non-200 bodies are discarded unread and every failure

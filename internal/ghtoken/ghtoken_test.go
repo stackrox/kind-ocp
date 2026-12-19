@@ -27,8 +27,8 @@ func TestMain(m *testing.M) {
 
 // probe makes one authenticated request from inside the child process
 // the test spawns: mode "h1" rides ghtoken.Transport, mode "default"
-// rides a default-shaped clone — the shape the fix replaces — so the
-// tracer's behavior is observed for both.
+// rides a default-shaped clone — the default shape, which the tracer
+// leaks — so the tracer's behavior is observed for both.
 func probe(mode string) {
 	url := os.Getenv("GHTOKEN_PROBE_URL")
 	if url == "" {
