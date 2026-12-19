@@ -5,6 +5,50 @@ optional credential, and nothing else changes. Standing design:
 docs/design/pins-staleness-job.md (the job's workflow contract);
 PLAN.md §7 holds the round's roadmap item.
 
+## 2026-12-19 — concise-gate fix: the 0fb021d conflict resolution redone (run_00mxv05jzy_9e35fc593d75, branch github-api-token)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit (the four files plus the PLAN.md P2s)
+
+### What
+- The merge had taken the branch side wholesale on
+  `tools/local-gate.sh`, `tools/check-pins/httpclient.go`,
+  `tools/check-pins/quaypins.go`, and
+  `tools/pin-openshift-api/main.go`, reverting main's #38/#39
+  cleanups while the tree kept #39's wired actions, so the gate's
+  `yaml`/`smoke` assertions could not pass. The resolution is redone:
+  main's `ea853dc` state plus the round's token changes, per file —
+  local-gate.sh keeps main's OPERATIVE_ACTIONS/STAGED_ACTIONS
+  leftover checks, VERSION machinery, and present-tense blocks, with
+  the round's `gate_pins_resolve` and `gate_tokenprobe` reapplied;
+  the three Go files keep main's trimmed commentary with the round's
+  token wiring and token-rationale comments reapplied.
+- `quaypins.go` lands identical to main: the round's only edit there
+  corrected a clause main's trim had already removed (the
+  no-credential-to-registries fact stays stated once, in
+  httpclient.go's bounds list).
+- PLAN.md P2s folded in: the increment-5 dated attribution sentence
+  cut (this file is the dated record), and increment-4's staged-wins
+  clause restated to the standing behavior.
+
+### Verification
+- `bash tools/local-gate.sh yaml`, `smoke`, and `tokenprobe` each ALL
+  PASS on the redone tree — `yaml`/`smoke` were unrunnable at the
+  pre-fix head (the reverted gate grepped pre-#39 `--version`
+  shapes); `yaml` now covers the empty-`kind_ocp_version`
+  VERSION-file resolution and `smoke` the fixture-VERSION branches.
+- `go build`/`go vet` clean; `go test -count=1 -timeout 10m ./...`
+  green (49 packages, zero failures); `make lint` 0 issues;
+  `bash -n` clean; `gofmt` clean.
+- `git diff ea853dc` still names exactly the round's 14 files.
+
+### Follow-ups
+- The standing cleanups stay: `/tmp/opencode/ghtoken-node-cleanup`
+  (and the verify pass's 50M repro tree under it) plus this pass's
+  `/tmp/opencode/ghtoken-mergefix` (three-way merge scratch) need a
+  normal session's rm; the review gate's P2 and the concise gate's
+  P3s stay deferred to a future touch, per their gates.
+
 ## 2026-12-19 — security-gate fix: the merge's scratch gate-mutation copies leave the tree (run_00mxv05jzy_9e35fc593d75, branch github-api-token)
 
 **Status:** gate-feedback remediation inside the round's increments

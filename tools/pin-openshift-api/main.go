@@ -56,25 +56,21 @@ import (
 	"github.com/stackrox/kind-ocp/internal/layers/openshiftapicrds"
 )
 
-// modulePath is the pinned module this tool resolves.
+// The pinned module this tool resolves.
 const modulePath = "github.com/openshift/api"
 
-// pinPackageDir is the package the generated file lives in, relative to
-// the module root.
+// The package the generated file lives in, relative to the module root.
 const pinPackageDir = "internal/layers/openshiftapicrds"
 
-// pinFile is the generated file's name.
 const pinFile = "pin_gen.go"
 
-// pseudoVersionPattern matches a Go pseudo-version
-// (vX.Y.Z-yyyymmddhhmmss-abcdef123456); its last segment is a 12-hex
-// commit prefix.
+// A Go pseudo-version (vX.Y.Z-yyyymmddhhmmss-abcdef123456); its last
+// segment is a 12-hex commit prefix.
 var pseudoVersionPattern = regexp.MustCompile(`^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?-\d{14}-([0-9a-f]{12})$`)
 
-// commitPattern matches a full 40-hex-character commit SHA.
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// apiTimeout bounds the one GitHub API request the commit lookup makes.
+// Bounds the one GitHub API request the commit lookup makes.
 const apiTimeout = 30 * time.Second
 
 func main() {
@@ -115,8 +111,8 @@ func run() error {
 	return nil
 }
 
-// moduleRoot returns this module's root directory, wherever inside the
-// module the tool runs from, via `go env GOMOD`.
+// This module's root directory, wherever inside the module the tool runs
+// from, via `go env GOMOD`.
 func moduleRoot() (string, error) {
 	gomod, err := goOutput("", "env", "GOMOD")
 	if err != nil {
@@ -128,10 +124,9 @@ func moduleRoot() (string, error) {
 	return filepath.Dir(gomod), nil
 }
 
-// requiredVersion returns the version go.mod requires of the pinned
-// module, refusing anything with a replace directive or a missing
-// requirement — both mean the pin is not what this tool exists to
-// record.
+// The version go.mod requires of the pinned module, refusing anything
+// with a replace directive or a missing requirement — both mean the pin
+// is not what this tool exists to record.
 func requiredVersion(root string) (string, error) {
 	replace, err := goOutput(root, "list", "-m", "-f", "{{with .Replace}}{{.Path}}{{end}}", modulePath)
 	if err != nil {
@@ -150,12 +145,11 @@ func requiredVersion(root string) (string, error) {
 	return version, nil
 }
 
-// resolveCommit returns the full commit SHA the given module version
-// resolves to. A pseudo-version's 12-hex suffix and a plain tag alike
-// are resolved through the GitHub commits API, which accepts any
-// unambiguous ref; the result must be a full SHA and, for a
-// pseudo-version, must extend that version's own commit prefix. A
-// GitHub API token in the environment (internal/ghtoken) is attached
+// The full commit SHA the given module version resolves to. A
+// pseudo-version's 12-hex suffix and a plain tag alike are resolved
+// through the GitHub commits API; the result must be a full SHA and,
+// for a pseudo-version, must extend that version's own commit prefix.
+// A GitHub API token in the environment (internal/ghtoken) is attached
 // to the one request as a Bearer header — the same anonymous-rate-limit
 // lift the pin checks use — over ghtoken.Transport (HTTP/1-only — its
 // doc says why). An
@@ -249,10 +243,9 @@ func keepTokenOnAPIOrigin(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// moduleDigests hashes every manifest the layer's CRDSources table
-// names, as it exists in the pinned module in the local module cache,
-// and returns the CRD-name → SHA-256 map the runtime validates cache
-// reads and downloads against, plus the byte size of the largest of
+// Hashes every manifest the layer's CRDSources table names, as it
+// exists in the pinned module in the local module cache, and returns
+// the CRD-name → SHA-256 map plus the byte size of the largest of
 // those manifests — the bound cache reads stop at.
 func moduleDigests(root string) (digests map[string]string, maxManifest int, err error) {
 	dir, err := goOutput(root, "list", "-m", "-f", "{{.Dir}}", modulePath)
@@ -277,8 +270,6 @@ func moduleDigests(root string) (digests map[string]string, maxManifest int, err
 	return digests, maxManifest, nil
 }
 
-// pseudoVersionPrefix returns a pseudo-version's 12-hex commit prefix,
-// or "" for a version that is not a pseudo-version.
 func pseudoVersionPrefix(version string) string {
 	if m := pseudoVersionPattern.FindStringSubmatch(version); m != nil {
 		return m[1]
@@ -286,10 +277,9 @@ func pseudoVersionPrefix(version string) string {
 	return ""
 }
 
-// writePin renders the generated pin file, gofmt-formatted, and writes
-// it only when its content changes — regenerating an in-sync pin is a
-// no-op for the working tree. changed reports whether the file was
-// written.
+// Renders the generated pin file, gofmt-formatted, and writes it only
+// when its content changes — regenerating an in-sync pin is a no-op for
+// the working tree.
 func writePin(path, version, commit string, digests map[string]string, maxManifest int) (changed bool, err error) {
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "// Code generated by tools/pin-openshift-api; DO NOT EDIT.\n\n")
@@ -333,8 +323,6 @@ func writePin(path, version, commit string, digests map[string]string, maxManife
 	return true, nil
 }
 
-// goOutput runs the go command with dir as the working directory (or
-// the current one when empty) and returns its trimmed stdout.
 func goOutput(dir string, args ...string) (string, error) {
 	cmd := exec.Command("go", args...)
 	if dir != "" {
@@ -349,7 +337,6 @@ func goOutput(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(stdout.String()), nil
 }
 
-// excerpt renders a short, single-line excerpt of b for error messages.
 func excerpt(b []byte) string {
 	s := strings.Join(strings.Fields(string(b)), " ")
 	if len(s) > 200 {
