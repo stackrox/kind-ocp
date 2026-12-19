@@ -1,0 +1,71 @@
+# Pins-staleness CI (PLAN.md §7, design record §9): a daily,
+# advisory, check-only job that compares every pinned external input
+# against its upstream source and prints the drift report into this
+# job's log. Drift never fails the run — the tool exits 0 on any
+# complete report; a non-zero exit means structural failure
+# (docs/maintenance.md, "Pins-staleness job").
+#
+# Security posture, fixed by review:
+#   - Every action is SHA-pinned to the commit the version comment
+#     names, the same commits ci.yaml pins; a floating tag cannot
+#     change what runs here.
+#   - The only permission grant is the workflow-level read on the
+#     repository contents, the job grants nothing more, and the
+#     checkout is configured to leave its token off the runner: no
+#     step of this job ever holds a write credential.
+#   - No secret from the repository's secrets store is referenced.
+#     The run step receives the job's own github.token (read-scoped
+#     by the grant above) as GITHUB_TOKEN, lifting api.github.com's
+#     anonymous 60/hour per-IP rate limit: check-pins attaches it to
+#     api.github.com requests only and never logs it.
+#   - The schedule minute (23) differs from ci.yaml's nightly minute
+#     (17), so the two jobs never share a slot.
+#   - The timeout exceeds the tool's own 15-minute run budget, so a
+#     worst-case run completes with unknown results instead of being
+#     killed mid-report by the job timeout.
+#
+# Location-independent by construction: the job works from the
+# repository root through `make check-pins`, and nothing in this file
+# names the file's own location — moving it into place is a pure
+# `git mv` with no content edit.
+name: pins-stale
+
+on:
+  schedule:
+    # Daily, 04:23 UTC: a quiet, arbitrary minute that never shares
+    # ci.yaml's nightly 04:17 slot. Daily since 2026-12-10 — twice in
+    # four days that week, an origin CI tag was re-published and the
+    # digest a layer had pinned was garbage-collected, and the weekly
+    # cadence learned of it only when a create failed outright; one
+    # day bounds the blind window.
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pins-stale:
+    name: pins staleness report
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing after the checkout runs git, so nothing reads its
+          # persisted credential back; leaving it out keeps it off the
+          # runner and out of the job's git config (the run step's API
+          # token arrives through env below).
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Report pinned-input staleness
+        run: make check-pins
+        env:
+          # The job's own read-scoped token lifts api.github.com's
+          # anonymous rate limit; check-pins sends it to api.github.com
+          # requests only and never logs it.
+          GITHUB_TOKEN: ${{ github.token }}

@@ -15,38 +15,48 @@ import (
 )
 
 // The pins-stale workflow's structural contract (PLAN.md §7,
-// increment 5): the workflow staged beside this tool must be exactly
-// the job the authorized session will move into .github/workflows/ —
-// one daily job (same-tag re-publishes garbage-collect pinned
-// digests; a weekly gap was long enough to lose one), read-only
-// permissions, no secrets, ci.yaml's own
-// SHA-pinned actions — and nothing in it may depend on where it
-// lives, so the move stays a pure git mv.
+// increment 5): the workflow must be exactly the job the authorized
+// session will move into .github/workflows/ — one daily job
+// (same-tag re-publishes garbage-collect pinned digests; a weekly
+// gap was long enough to lose one), read-only permissions, no
+// secrets-store secret, ci.yaml's own SHA-pinned actions, and the
+// run step wired with the job's own read-scoped github.token (the
+// api.github.com rate-limit lift) — and nothing in it may depend on
+// where it lives, so the move stays a pure git mv.
 //
-// TestPinsStaleWorkflowContract checks the real workflow, at
-// whichever path it occupies, against the repository's real ci.yaml
-// (reading .github is allowed; writing it is what these sessions must
-// not do). TestPinsStaleWorkflowContractMutations proves every
-// invariant the check asserts actually bites, by breaking a fixed
-// valid fixture of the workflow and requiring the check to refuse
-// each break naming the broken invariant.
+// TestPinsStaleWorkflowContract checks the real workflow at
+// whichever path it occupies — staged at workflow-staging/ while a
+// round holds the next version there, operative under
+// .github/workflows/ after the move — against the repository's real
+// ci.yaml (reading .github is allowed; writing it is what these
+// sessions must not do). TestPinsStaleWorkflowContractMutations
+// proves every invariant the check asserts actually bites, by
+// breaking a fixed valid fixture of the workflow and requiring the
+// check to refuse each break naming the broken invariant.
 
-// workflowCandidates are the two paths the pins-stale workflow can
-// occupy: staged beside the tool before the authorized move, at its
-// operative filename under .github/workflows after. Holding both
-// keeps the contract check valid across the move with no test edit.
-var workflowCandidates = []string{
-	"workflow.yaml",
-	"../../.github/workflows/pins-stale.yaml",
-}
+// workflowStagedPath is the pre-placement authoring path, relative
+// to this package: the complete next workflow while a round stages
+// it. workflowPlacedPath is the operative file GitHub runs. While
+// both exist the staged copy is the contract's subject — it is the
+// bytes the owner session will git mv into place byte-identically,
+// and the operative file is the pre-round version it will replace.
+// After the placement the staged path is empty and the placed file
+// is the subject; the placement commit flips this resolution to
+// refuse a staging leftover instead (readPlacedWorkflow,
+// test/integration).
+const (
+	workflowStagedPath = "../../workflow-staging/pins-stale.yaml"
+	workflowPlacedPath = "../../.github/workflows/pins-stale.yaml"
+)
 
 // workflowStepShape is the subset of a workflow job step the
 // contract asserts: the action reference (empty for run steps), the
-// run script, and the with mapping.
+// run script, the with mapping, and the env mapping.
 type workflowStepShape struct {
-	Uses string         `yaml:"uses"`
-	Run  string         `yaml:"run"`
-	With map[string]any `yaml:"with"`
+	Uses string            `yaml:"uses"`
+	Run  string            `yaml:"run"`
+	With map[string]any    `yaml:"with"`
+	Env  map[string]string `yaml:"env"`
 }
 
 // workflowJobShape is the subset of a workflow job the contract
@@ -176,33 +186,29 @@ func parseLiteralInt(field string, lo, hi int) (int, bool) {
 	return n, true
 }
 
-// resolveWorkflow returns the path and bytes of the one existing
-// pins-stale workflow. Both candidates existing means the authorized
-// move left a copy behind — dead text that would drift from the live
-// file, and the move was to be a pure git mv. Neither existing means
-// the workflow is gone and the contract is vacuous.
+// resolveWorkflow returns the path and bytes of the pins-stale
+// workflow the contract validates: the staged copy while it exists —
+// it is the complete next workflow, the bytes the placement will git
+// mv into .github/workflows/ — else the operative file. Neither
+// existing fails closed: the contract must never pass vacuously on a
+// missing workflow.
 func resolveWorkflow(t *testing.T) (string, []byte) {
 	t.Helper()
-	var found []string
-	for _, path := range workflowCandidates {
-		if _, err := os.Stat(path); err == nil {
-			found = append(found, path)
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("stat %s: %v", path, err)
-		}
+	body, err := os.ReadFile(workflowStagedPath)
+	if err == nil {
+		return workflowStagedPath, body
 	}
-	switch len(found) {
-	case 1:
-	case 0:
-		t.Fatalf("the pins-stale workflow exists at none of %v", workflowCandidates)
-	default:
-		t.Fatalf("the pins-stale workflow exists at every one of %v — the authorized move must be a pure git mv, not a copy", found)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("reading %s: %v", workflowStagedPath, err)
 	}
-	body, err := os.ReadFile(found[0])
+	body, err = os.ReadFile(workflowPlacedPath)
 	if err != nil {
-		t.Fatalf("reading %s: %v", found[0], err)
+		if errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("the pins-stale workflow exists at neither %s nor %s", workflowStagedPath, workflowPlacedPath)
+		}
+		t.Fatalf("reading %s: %v", workflowPlacedPath, err)
 	}
-	return found[0], body
+	return workflowPlacedPath, body
 }
 
 // checkWorkflowContract asserts the pins-stale workflow's structural
@@ -338,6 +344,14 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 	if s.Run != "make check-pins" {
 		return fmt.Errorf("step 3: the run must be exactly make check-pins, got %q", s.Run)
 	}
+	// The run step passes the job's own read-scoped token through env:
+	// api.github.com's anonymous 60/hour-per-IP budget cannot back a
+	// full report, and the token github.token provides is bounded by
+	// the workflow-level contents: read grant — never a secrets-store
+	// secret (the byte-level ban above).
+	if !reflect.DeepEqual(s.Env, map[string]string{"GITHUB_TOKEN": "${{ github.token }}"}) {
+		return fmt.Errorf("step 3: the run must carry exactly one env entry, GITHUB_TOKEN: ${{ github.token }} (the job's own read-scoped token, lifting api.github.com's anonymous rate limit), got %v", s.Env)
+	}
 	if len(s.With) > 0 {
 		return fmt.Errorf("step 3: the run step must carry no with mapping, got %v", s.With)
 	}
@@ -395,6 +409,8 @@ jobs:
           go-version-file: go.mod
       - name: Report pinned-input staleness
         run: make check-pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 `
 
 // mutationCI is the ci.yaml side the fixture is valid against: pins
@@ -504,6 +520,17 @@ func TestPinsStaleWorkflowContractMutations(t *testing.T) {
 		{name: "run step changed", mutate: func() string {
 			return strings.Replace(mutationWorkflow, "run: make check-pins", "run: make test", 1)
 		}, want: "the run must be exactly make check-pins"},
+		{name: "token env dropped", mutate: func() string {
+			return strings.Replace(mutationWorkflow,
+				"        run: make check-pins\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n",
+				"        run: make check-pins\n", 1)
+		}, want: "GITHUB_TOKEN: ${{ github.token }}"},
+		{name: "token env value changed", mutate: func() string {
+			return strings.Replace(mutationWorkflow, "GITHUB_TOKEN: ${{ github.token }}", "GITHUB_TOKEN: ${{ github.repository }}", 1)
+		}, want: "GITHUB_TOKEN: ${{ github.token }}"},
+		{name: "token env key renamed", mutate: func() string {
+			return strings.Replace(mutationWorkflow, "GITHUB_TOKEN: ${{ github.token }}", "GH_TOKEN: ${{ github.token }}", 1)
+		}, want: "GITHUB_TOKEN: ${{ github.token }}"},
 		{name: "extra action step added", mutate: func() string {
 			return mutationWorkflow + "      - name: Lint\n        uses: golangci/golangci-lint-action@3333333333333333333333333333333333333333 # v9.3.0\n"
 		}, want: "exactly three steps"},
