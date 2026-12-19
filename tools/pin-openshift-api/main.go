@@ -51,6 +51,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackrox/kind-ocp/internal/ghtoken"
 	"github.com/stackrox/kind-ocp/internal/layers/openshiftapicrds"
 )
 
@@ -91,7 +92,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	commit, err := resolveCommit(version)
+	commit, err := resolveCommit(version, &http.Client{Timeout: apiTimeout})
 	if err != nil {
 		return err
 	}
@@ -152,15 +153,27 @@ func requiredVersion(root string) (string, error) {
 // resolves to. A pseudo-version's 12-hex suffix and a plain tag alike
 // are resolved through the GitHub commits API, which accepts any
 // unambiguous ref; the result must be a full SHA and, for a
-// pseudo-version, must extend that version's own commit prefix.
-func resolveCommit(version string) (string, error) {
+// pseudo-version, must extend that version's own commit prefix. A
+// GitHub API token in the environment (internal/ghtoken) is attached
+// to the one request as a Bearer header — the same anonymous-rate-limit
+// lift the pin checks use — and never enters any diagnostic. The
+// client is a parameter so the test can watch the request without the
+// network.
+func resolveCommit(version string, client *http.Client) (string, error) {
 	ref := version
 	if m := pseudoVersionPattern.FindStringSubmatch(version); m != nil {
 		ref = m[1]
 	}
 	url := fmt.Sprintf("https://api.github.com/repos/openshift/api/commits/%s", ref)
-	client := &http.Client{Timeout: apiTimeout}
-	resp, err := client.Get(url)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		// The URL is built from validated shapes above; deterministic.
+		return "", fmt.Errorf("resolving %s to a commit via %s: building the request: %w", version, url, err)
+	}
+	if h := ghtoken.Authorization(); h != "" {
+		req.Header.Set("Authorization", h)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("resolving %s to a commit via %s: %w", version, url, err)
 	}
