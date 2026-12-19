@@ -5,6 +5,47 @@ optional credential, and nothing else changes. Standing design:
 docs/design/pins-staleness-job.md (the job's workflow contract);
 PLAN.md §7 holds the round's roadmap item.
 
+## 2026-12-19 — increment 5: the placed-only resolution (run_00mxv05jzy_9e35fc593d75, branch github-api-token)
+
+**Status:** increment 5 closed — the placement plus the guard flip;
+the round's draft PR follows the full gate cycle on the final head
+**Commits:** this commit (the flip), on the orchestrator's placement
+`1724914` and the main merge `0fb021d`
+
+### What
+- The placement half is the orchestrator's `1724914`:
+  `workflow-staging/pins-stale.yaml` moved byte-identically to
+  `.github/workflows/pins-stale.yaml`, `GITHUB_TOKEN: ${{ github.token }}`
+  on the run step.
+- `resolveWorkflow` (tools/check-pins/workflow_test.go) is
+  placed-only now, parameterized like `readPlacedWorkflow`
+  (test/integration/ci_contract_test.go): any entry at the retired
+  staging path — a file, a directory, even a dangling symlink, which
+  a read would report as absence — is a refusal naming both paths;
+  the staged body is never returned or validated; only a clean
+  ErrNotExist falls through to the operative file, and no workflow
+  at all fails the same way.
+- `TestPinsStaleWorkflowResolutionPaths` proves the resolution
+  hermetically against temp directories: staged-alone,
+  staged-beside-placed, dangling symlink, and directory each refuse
+  naming both paths; placed-alone serves; neither refuses.
+- The staged-wins commentary became placed-only: workflow_test.go's
+  header, staged-path constant, and test docs;
+  docs/design/pins-staleness-job.md's resolution bullet; PLAN.md §7
+  increment 5 is checked off, and the `0fb021d` merge's leftover
+  marker in PLAN.md is removed.
+
+### Verification
+- `go test -count=1 ./tools/check-pins/` green — the contract
+  against the operative file, the mutation table, and the new
+  resolution-paths test.
+- Live leftover proof on the real tree: a planted
+  `workflow-staging/pins-stale.yaml` fails
+  `TestPinsStaleWorkflowContract` naming both paths (the staged body
+  is never validated); removed after.
+- `go test -timeout 10m ./...` green; `go build`/`go vet ./...`
+  clean; `make lint` 0 issues.
+
 ## 2026-12-19 — the fourth review rework: no idle pool on the authenticated ride, the probe's argv claim narrowed to what it proves (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
 
 **Status:** gate-feedback remediation inside the round's increments

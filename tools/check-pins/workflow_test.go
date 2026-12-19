@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -15,27 +16,26 @@ import (
 )
 
 // The pins-stale workflow's structural contract (PLAN.md §7,
-// increment 5): the workflow must be exactly the job the authorized
-// session will move into .github/workflows/ — one daily job
-// (same-tag re-publishes garbage-collect pinned digests; a weekly
-// gap was long enough to lose one), read-only permissions, no
-// secrets-store secret, ci.yaml's own SHA-pinned actions, and the
-// run step wired with the job's own read-scoped github.token (the
-// api.github.com rate-limit lift) — and nothing in it may depend on
-// where it lives, so the move stays a pure git mv.
+// increment 5): the operative workflow must be exactly one daily
+// job (same-tag re-publishes garbage-collect pinned digests; a
+// weekly gap was long enough to lose one), read-only permissions,
+// no secrets-store secret, ci.yaml's own SHA-pinned actions, and
+// the run step wired with the job's own read-scoped github.token
+// (the api.github.com rate-limit lift) — and nothing in it may
+// depend on where it lives, so the placement stays a pure git mv.
 //
-// TestPinsStaleWorkflowContract checks the real workflow at
-// whichever path it occupies — staged at workflow-staging/ while a
-// round holds the next version there, operative under
-// .github/workflows/ after the move — against the repository's real
-// ci.yaml (reading .github is allowed; writing it is what these
-// sessions must not do). TestPinsStaleWorkflowContractMutations
-// proves every invariant the check asserts actually bites, by
-// breaking a fixed valid fixture of the workflow and requiring the
-// check to refuse each break naming the broken invariant.
+// TestPinsStaleWorkflowContract checks the operative workflow
+// against the repository's real ci.yaml (reading .github is
+// allowed; writing it is what these sessions must not do). The
+// placed file is the only valid subject: any entry at the retired
+// staging path fails the resolution.
+// TestPinsStaleWorkflowContractMutations proves every invariant the
+// check asserts actually bites, by breaking a fixed valid fixture
+// of the workflow and requiring the check to refuse each break
+// naming the broken invariant.
 
-// workflowStagedPath is the pre-placement authoring path, relative
-// to this package. workflowPlacedPath is the operative file GitHub runs.
+// workflowStagedPath is the retired authoring path, relative to
+// this package. workflowPlacedPath is the operative file GitHub runs.
 const (
 	workflowStagedPath = "../../workflow-staging/pins-stale.yaml"
 	workflowPlacedPath = "../../.github/workflows/pins-stale.yaml"
@@ -178,28 +178,31 @@ func parseLiteralInt(field string, lo, hi int) (int, bool) {
 	return n, true
 }
 
-// resolveWorkflow returns the path and bytes of the pins-stale
-// workflow the contract validates: the staged copy while it exists —
-// it is the complete next workflow — else the operative file. Neither
-// existing fails closed: the contract must never pass vacuously on a
-// missing workflow.
-func resolveWorkflow(t *testing.T) (string, []byte) {
-	t.Helper()
-	body, err := os.ReadFile(workflowStagedPath)
+// resolveWorkflow returns the bytes of the pins-stale workflow the
+// contract validates: the operative placed file, the one GitHub
+// runs. Any entry at the retired staging path — a file, a directory,
+// even a dangling symlink, which a read would report as absence — is
+// a refusal naming both paths, whether the placed file exists or not:
+// the placement removed the staging copy, so an entry there now is a
+// leftover or a reappearance that must never silently shadow the
+// live workflow. The probe is os.Lstat, so only a clean ErrNotExist
+// falls through; any other lookup error is the same refusal. The
+// staged body is never returned. Neither file present fails the same
+// way: the contract must never pass vacuously on a missing workflow.
+func resolveWorkflow(staged, placed string) ([]byte, error) {
+	if _, err := os.Lstat(staged); err == nil {
+		return nil, fmt.Errorf("an entry exists at the staging path %s — the placement removed that path, and an entry there must never shadow the placed workflow %s", staged, placed)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("checking the staging path %s: %v — refusing to guard the placed workflow %s while the check fails", staged, err, placed)
+	}
+	body, err := os.ReadFile(placed)
 	if err == nil {
-		return workflowStagedPath, body
+		return body, nil
 	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("reading %s: %v", workflowStagedPath, err)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("no pins-stale workflow to guard: neither the staged %s nor the placed %s exists — the placed file must", staged, placed)
 	}
-	body, err = os.ReadFile(workflowPlacedPath)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("the pins-stale workflow exists at neither %s nor %s", workflowStagedPath, workflowPlacedPath)
-		}
-		t.Fatalf("reading %s: %v", workflowPlacedPath, err)
-	}
-	return workflowPlacedPath, body
+	return nil, fmt.Errorf("reading %s: %v", placed, err)
 }
 
 // checkWorkflowContract asserts the pins-stale workflow's structural
@@ -361,14 +364,86 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 	return nil
 }
 
-// TestPinsStaleWorkflowContract holds the staged (or, after the
-// authorized move, operative) pins-stale workflow to its structural
-// contract against the repository's real ci.yaml.
+// TestPinsStaleWorkflowContract holds the operative pins-stale
+// workflow to its structural contract against the repository's
+// real ci.yaml.
 func TestPinsStaleWorkflowContract(t *testing.T) {
-	path, body := resolveWorkflow(t)
-	if err := checkWorkflowContract(body, readCIFacts(t)); err != nil {
-		t.Fatalf("%s violates the pins-stale workflow contract:\n%s", path, err)
+	body, err := resolveWorkflow(workflowStagedPath, workflowPlacedPath)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if err := checkWorkflowContract(body, readCIFacts(t)); err != nil {
+		t.Fatalf("%s violates the pins-stale workflow contract:\n%s", workflowPlacedPath, err)
+	}
+}
+
+// TestPinsStaleWorkflowResolutionPaths pins the placed-file-only
+// resolution against temp directories instead of the repository's
+// real files: a staging entry is a refusal naming both paths whether
+// the placed file exists (the shadow shape) or not, the placed file
+// alone serves, and neither present fails the same way. The staging
+// probe is pinned beyond a plain file: a dangling symlink (a read
+// would report absence) and a directory are refusals too — only a
+// missing entry falls through.
+func TestPinsStaleWorkflowResolutionPaths(t *testing.T) {
+	dir := t.TempDir()
+	staged := filepath.Join(dir, "pins-stale-staged.yaml")
+	placed := filepath.Join(dir, "pins-stale.yaml")
+
+	refusalMustNameBoth := func(state string) {
+		t.Helper()
+		body, err := resolveWorkflow(staged, placed)
+		if err == nil {
+			t.Fatalf("%s: the resolution served a body — it must refuse: body=%q", state, body)
+		}
+		if len(body) != 0 {
+			t.Errorf("%s: a refusal must return no body: body=%q", state, body)
+		}
+		for _, path := range []string{staged, placed} {
+			if !strings.Contains(err.Error(), path) {
+				t.Errorf("%s: the refusal must name %s: %v", state, path, err)
+			}
+		}
+	}
+
+	if err := os.WriteFile(staged, []byte("staged body\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refusalMustNameBoth("with the staging copy alone")
+
+	if err := os.WriteFile(placed, []byte("placed body\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refusalMustNameBoth("with a staging copy beside the placed workflow")
+
+	if err := os.Remove(staged); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "nothing-at-this-target"), staged); err != nil {
+		t.Fatal(err)
+	}
+	refusalMustNameBoth("with a dangling staging symlink beside the placed workflow")
+
+	if err := os.Remove(staged); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(staged, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refusalMustNameBoth("with a directory at the staging path")
+
+	if err := os.Remove(staged); err != nil {
+		t.Fatal(err)
+	}
+	body, err := resolveWorkflow(staged, placed)
+	if err != nil || string(body) != "placed body\n" {
+		t.Fatalf("with the staging copy gone the placed file must serve: body=%q err=%v", body, err)
+	}
+
+	if err := os.Remove(placed); err != nil {
+		t.Fatal(err)
+	}
+	refusalMustNameBoth("with neither file")
 }
 
 // mutationWorkflow is the mutation table's subject: a small, fixed,

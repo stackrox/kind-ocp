@@ -57,10 +57,11 @@ fixture:
   requests only (`internal/ghtoken` holds the 60-per-hour-per-IP
   rate-limit rationale; locally the same lift reads GITHUB_TOKEN,
   else GH_TOKEN). Without a token every request stays anonymous.
-- Nothing in the file names its own location. The test resolves the
-  workflow staged-wins: the copy at `workflow-staging/pins-stale.yaml`
-  is the subject while it exists, else the operative file; neither
-  existing fails.
+- Nothing in the file names its own location. The test guards the
+  operative file alone: an entry at the retired
+  `workflow-staging/pins-stale.yaml` path is a refusal naming both
+  paths — a leftover there would shadow the live workflow for the
+  guard. Neither path existing fails.
 
 ## Per-source choices
 
