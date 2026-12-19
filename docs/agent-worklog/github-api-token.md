@@ -5,6 +5,42 @@ optional credential, and nothing else changes. Standing design:
 docs/design/pins-staleness-job.md (the job's workflow contract);
 PLAN.md §7 holds the round's roadmap item.
 
+## 2026-12-19 — security-gate fix: the merge's scratch gate-mutation copies leave the tree (run_00mxv05jzy_9e35fc593d75, branch github-api-token)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit (removal only)
+
+### What
+- The `0fb021d` merge's conflict resolution swept four gate-mutation
+  copies into the tree (`scratch/gate-{anon,noq,notoken,xtrace}.sh`,
+  3560 lines each). They were the verify pass's throwaway scaffolding
+  for mutation-proving the tokenprobe assertions, meant to stay
+  untracked; no checked-in file references them. `git rm` removes
+  them.
+- The security gate's blocker, on record: the variants carry the
+  credential-unsafe shapes the real gate removed — xtrace expansion
+  of `GITHUB_TOKEN`/`GH_TOKEN`, and an Authorization curl without
+  `-q` — as executable files in the PR diff. Static finding; no live
+  token was ever used with them.
+
+### Verification
+- `git diff ea853dc -- scratch/` empty: the base-to-head diff adds
+  no scratch script.
+- `go test -count=1 -timeout 10m ./...` green (49 packages, zero
+  failures, `./test/...` included); `go build`/`go vet` clean;
+  `make lint` 0 issues; `bash -n` clean.
+- `bash tools/local-gate.sh tokenprobe` ALL PASS hermetically,
+  including the no-staging-copy-shadow assertion.
+
+### Follow-ups
+- The earlier entries' scratch/ cleanup follow-up is closed for the
+  tracked copies; `/tmp/opencode/ghtoken-node-cleanup` (the pass's
+  throwaway mutation copies and run logs) still needs a normal
+  session's rm — workflow nodes cannot run it.
+- The review gate's P2 (a non-ErrNotExist staging lookup error, from
+  a regular file on the staging parent path) and the concise gate's
+  P3 tightenings stay deferred to a future touch, per their gates.
+
 ## 2026-12-19 — increment 5: the placed-only resolution (run_00mxv05jzy_9e35fc593d75, branch github-api-token)
 
 **Status:** increment 5 closed — the placement plus the guard flip;
