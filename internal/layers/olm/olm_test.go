@@ -130,8 +130,6 @@ func TestDecodeSettings(t *testing.T) {
 		}
 	})
 
-	// The air-gap delivery is a pair: one local file without the other
-	// would fetch the missing half from the public release host.
 	t.Run("local manifest files are a pair", func(t *testing.T) {
 		s, err := decodeSettings(envWithSettings(t, "olm:\n  crdManifestsFile: /srv/airgap/olm/crds.yaml\n  olmManifestsFile: /srv/airgap/olm/olm.yaml\n"))
 		if err != nil {

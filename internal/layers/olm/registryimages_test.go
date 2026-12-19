@@ -195,10 +195,6 @@ func (t *hangingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	return nil, req.Context().Err()
 }
 
-// Locally delivered manifests feed the preflight the same way a fetch
-// does: the configured files are verified — a certain failure refuses
-// before anything is provisioned — and an overridden release's image
-// set is read out of the local olm.yaml with no request.
 func TestPinnedImagesWithLocalManifestFiles(t *testing.T) {
 	t.Run("an overridden release's images come from the local olm.yaml", func(t *testing.T) {
 		sharedImage := "quay.io/operator-framework/olm:v0.47.0@sha256:" + strings.Repeat("a", 64)
