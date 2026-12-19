@@ -35,8 +35,7 @@ import (
 // check to refuse each break naming the broken invariant.
 
 // workflowStagedPath is the pre-placement authoring path, relative
-// to this package: the complete next workflow while a round stages
-// it. workflowPlacedPath is the operative file GitHub runs.
+// to this package. workflowPlacedPath is the operative file GitHub runs.
 const (
 	workflowStagedPath = "../../workflow-staging/pins-stale.yaml"
 	workflowPlacedPath = "../../.github/workflows/pins-stale.yaml"
@@ -337,11 +336,11 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 	if s.Run != "make check-pins" {
 		return fmt.Errorf("step 3: the run must be exactly make check-pins, got %q", s.Run)
 	}
-	// The run step passes the job's own read-scoped token through env:
-	// api.github.com's anonymous 60/hour-per-IP budget cannot back a
-	// full report, and the token github.token provides is bounded by
-	// the workflow-level contents: read grant — never a secrets-store
-	// secret (the byte-level ban above).
+	// The run step passes the job's own read-scoped token through env
+	// (internal/ghtoken holds the rate-limit rationale). The token
+	// github.token provides is bounded by the workflow-level
+	// contents: read grant — never a secrets-store secret (the
+	// byte-level ban above).
 	if !reflect.DeepEqual(s.Env, map[string]string{"GITHUB_TOKEN": "${{ github.token }}"}) {
 		return fmt.Errorf("step 3: the run must carry exactly one env entry, GITHUB_TOKEN: ${{ github.token }} (the job's own read-scoped token, lifting api.github.com's anonymous rate limit), got %v", s.Env)
 	}

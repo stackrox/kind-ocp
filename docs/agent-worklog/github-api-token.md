@@ -5,6 +5,38 @@ optional credential, and nothing else changes. Standing design:
 docs/design/pins-staleness-job.md (the job's workflow contract);
 PLAN.md §7 holds the round's roadmap item.
 
+## 2026-12-19 — the second concise pass: one description per scenario, present-tense comments (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit (commentary only; no behavior change)
+
+### What
+The concise gate's second pass found narration and history clauses
+the code or a single home already carries:
+
+- local-gate: `gate_tokenprobe`'s seven-line function header is
+  deleted — the scenario index is each scenario's one description,
+  and no other scenario driver carries a header. One line at the
+  curl shim's stdin capture keeps the non-obvious fact (`-H @-`
+  feeds the header on stdin, so the shim records stdin beside argv
+  for the probe to count). `gate_pins_resolve`'s header lost the
+  curl-count narration and the "pre-token gate" history clause.
+- httpclient: `apiGitHubHost`'s doc keeps the ghtoken pointer and
+  drops the credential restatement the file-header invariant bullet
+  carries.
+- workflow_test: the staged-path const doc drops its third
+  statement of the staged-wins protocol; the env check points at
+  internal/ghtoken instead of restating the 60/hour budget.
+- pin-openshift-api: the "pre-token" clauses became present facts;
+  the `http.NewRequest` comment now states why `%w` is safe there
+  even authenticated (local text only); the fake transport's doc
+  stops narrating net/http's redirect following.
+
+### Verification
+- `go test -count=1 ./tools/check-pins/ ./tools/pin-openshift-api/`
+  green; `make lint` 0 issues; `bash -n` clean; `gofmt` clean.
+- `bash tools/local-gate.sh tokenprobe` ALL PASS hermetically.
+
 ## 2026-12-19 — the review rework: fixed-reason authenticated diagnostics, the exact-origin redirect rule, and a standalone tokenprobe scenario (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
 
 **Status:** gate-feedback remediation inside the round's increments

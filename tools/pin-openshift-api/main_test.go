@@ -10,9 +10,7 @@ import (
 
 // fakeTransport answers the GitHub API request without dialing,
 // recording each request's URL and Authorization header. redirect,
-// when set, is served once as the first response's Location; the
-// client's redirect policy then decides whether the hop is re-issued
-// with the header still attached.
+// when set, is served once as the first response's Location.
 type fakeTransport struct {
 	status   int
 	body     string

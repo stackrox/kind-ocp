@@ -145,8 +145,7 @@ func (c *boundedClient) getWith(ctx context.Context, rawURL, accept string) ([]b
 }
 
 // apiGitHubHost is the one host the environment's GitHub API token
-// is attached to (internal/ghtoken holds the rate-limit rationale);
-// no other consulted source is ever sent a credential.
+// is attached to (internal/ghtoken holds the rate-limit rationale).
 const apiGitHubHost = "api.github.com"
 
 // getAuthorized is getWith with one optional Authorization header.

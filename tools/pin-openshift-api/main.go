@@ -162,9 +162,9 @@ func requiredVersion(root string) (string, error) {
 // reports failures as fixed reasons and the numeric status alone:
 // response bodies, reason phrases, served SHAs, and wrapped transport
 // errors are upstream text that can echo the token, so none is quoted.
-// Anonymous requests keep the pre-token behavior byte for byte. The
-// client is a parameter so the test can watch the request without the
-// network.
+// Anonymous requests behave byte-identically to a run without a
+// token. The client is a parameter so the test can watch the request
+// without the network.
 func resolveCommit(version string, client *http.Client) (string, error) {
 	ref := version
 	if m := pseudoVersionPattern.FindStringSubmatch(version); m != nil {
@@ -173,7 +173,8 @@ func resolveCommit(version string, client *http.Client) (string, error) {
 	url := fmt.Sprintf("https://api.github.com/repos/openshift/api/commits/%s", ref)
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-		// The URL is built from validated shapes above; deterministic.
+		// NewRequest's failure text is local (the built URL), never
+		// upstream or credential text, so %w is safe even authenticated.
 		return "", fmt.Errorf("resolving %s to a commit via %s: building the request: %w", version, url, err)
 	}
 	auth := ghtoken.Authorization()

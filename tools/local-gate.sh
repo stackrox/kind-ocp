@@ -1079,19 +1079,18 @@ preflight_docker() {
 }
 
 # gate_pins_resolve — the remote-uses: pin resolution the yaml
-# scenario runs: one curl per distinct repo@sha across the four
-# actions and the self-test. A correctly-shaped SHA can still name
-# no commit (a typo), and such a pin loads nowhere on a runner;
+# scenario runs. A correctly-shaped SHA can still name no commit
+# (a typo), and such a pin loads nowhere on a runner;
 # each repo must sit at ONE SHA, so the two setup-go pins cannot
 # drift apart. A GitHub token in the environment (GITHUB_TOKEN, else
 # GH_TOKEN; set-but-empty reads as absent) rides the Authorization
 # header so the resolution cannot exhaust api.github.com's anonymous
 # 60/hour-per-IP budget; without one the request stays anonymous —
-# the same curl invocation the pre-token gate ran. xtrace is off
-# while the value is in scope (it prints expanded values), the
-# header crosses to curl on stdin (never argv, where ps would see
-# it), and -q — first argument — skips curlrc, whose config a
-# --verbose or --trace entry could log the header from.
+# the curl invocation byte-identical to a run without a token.
+# xtrace is off while the value is in scope (it prints expanded
+# values), the header crosses to curl on stdin (never argv, where
+# ps would see it), and -q — first argument — skips curlrc, whose
+# config a --verbose or --trace entry could log the header from.
 gate_pins_resolve() {
   local xtrace_was=0
   case "$-" in *x*) xtrace_was=1 ;; esac
@@ -1226,13 +1225,6 @@ $declared"
   pass "source installation stays default; the opt-in branch reuses the repository's install.sh through the log wrapper"
 }
 
-# gate_tokenprobe — the pin resolution's token contract, hermetic:
-# gate_pins_resolve runs against a curl shim (no network), once with
-# a marker token planted and xtrace forced on, once token-free. The
-# shim records argv and — for a header fed via -H @- — stdin, so the
-# probe asserts the marker rode the Authorization header into curl
-# alone and reached no captured output, xtrace included; token-free,
-# no Authorization is recorded and the anonymous curl is unchanged.
 gate_tokenprobe() {
   local shimdir record marker out with_auth total_calls
   shimdir="$GATE_ROOT/curl-shim"
@@ -1240,6 +1232,7 @@ gate_tokenprobe() {
   printf '%s\n' \
     '#!/usr/bin/env bash' \
     'printf "%s\n" "$@" >>"${GATE_SHIM_RECORD:?GATE_SHIM_RECORD is not set}"' \
+    '# -H @- feeds the header on stdin; record it beside argv' \
     'for arg in "$@"; do' \
     '  [ "$arg" = "@-" ] || continue' \
     '  cat >>"${GATE_SHIM_RECORD:?GATE_SHIM_RECORD is not set}"' \
