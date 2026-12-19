@@ -1,4 +1,4 @@
-# Pins-staleness CI (PLAN.md §7, design record §9): a weekly,
+# Pins-staleness CI (PLAN.md §7, design record §9): a daily,
 # advisory, check-only job that compares every pinned external input
 # against its upstream source and prints the drift report into this
 # job's log. Drift never fails the run — the tool exits 0 on any
@@ -13,8 +13,11 @@
 #     repository contents, the job grants nothing more, and the
 #     checkout is configured to leave its token off the runner: no
 #     step of this job ever holds a write credential.
-#   - No secret is referenced: the checks read public upstream APIs
-#     only.
+#   - No secret from the repository's secrets store is referenced.
+#     The run step receives the job's own github.token (read-scoped
+#     by the grant above) as GITHUB_TOKEN, lifting api.github.com's
+#     anonymous 60/hour per-IP rate limit: check-pins attaches it to
+#     api.github.com requests only and never logs it.
 #   - The schedule minute (23) differs from ci.yaml's nightly minute
 #     (17), so the two jobs never share a slot.
 #   - The timeout exceeds the tool's own 15-minute run budget, so a
@@ -50,8 +53,9 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Nothing after the checkout needs the token; leaving it out
-          # keeps it off the runner and out of the job's git config.
+          # Nothing after the checkout runs git, so nothing reads its
+          # persisted credential back; leaving it out keeps it off the
+          # runner and out of the job's git config.
           persist-credentials: false
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -59,3 +63,5 @@ jobs:
           go-version-file: go.mod
       - name: Report pinned-input staleness
         run: make check-pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
