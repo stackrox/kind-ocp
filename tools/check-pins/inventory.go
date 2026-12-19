@@ -96,28 +96,24 @@ type result struct {
 	details []driftDetail // drifted: what moved, per drift kind
 }
 
-// checkFunc runs one entry's source check over the bounded client the
-// driver builds for it. It returns an error only for a broken tool
+// Runs one entry's source check. Error return means a broken tool
 // constant; every upstream problem is an unknown result.
 type checkFunc func(ctx context.Context, c *boundedClient) (result, error)
 
-// sourceCheck is one landed source check: the checker function and
-// the reviewed hosts its client is built from. The driver builds the
-// bounded client over the injected transport and the entry's
-// allowlist, so a checker's allowlist never widens another's. The one
-// exception: a checker whose pin lives in a file run() reads (the
-// kind library version, from go.mod) binds that one pin value when
-// the inventory is built — a pin value, never a transport or an
-// allowlist.
+// One landed source check: the checker and the reviewed hosts its
+// client is built from, so a checker's allowlist never widens
+// another's. The one exception: a checker whose pin lives in a file
+// run() reads (the kind library version, from go.mod) binds that one
+// pin value when the inventory is built — a pin value, never a
+// transport or an allowlist.
 type sourceCheck struct {
 	check checkFunc
 	hosts []string
 }
 
-// entry is one pinned external input with its outcome. An entry whose
-// source checker has landed carries it in check; entries whose
-// checker has not landed carry the pending-checker note instead, and
-// excluded entries carry the recorded reason.
+// One pinned external input with its outcome. An entry whose checker
+// has landed carries it in check; others carry the pending-checker
+// note or the excluded reason.
 type entry struct {
 	name      string   // report heading
 	pins      []string // the pinned values, read from the enforcing code
@@ -128,10 +124,8 @@ type entry struct {
 	outcome result       // placeholder until the driver runs check
 }
 
-// inventory is the full pin inventory, in report order. Every pin
-// value is read from the code that enforces it — the single source —
-// so a bump lands here without this tool noticing anything but the
-// report text.
+// The full pin inventory, in report order. Every pin value is read
+// from the code that enforces it — the single source.
 func inventory(kindLibrary string, actions consumerActionPins) []entry {
 	olmReviewed := make([]string, 0, len(olm.ReviewedReleaseDigests()))
 	for file, digest := range olm.ReviewedReleaseDigests() {
@@ -496,9 +490,9 @@ func inventory(kindLibrary string, actions consumerActionPins) []entry {
 		},
 		{
 			name:      "kind-ocp release (consumer actions)",
-			pins:      inputDefaultLines(actions.kindOCPRelease, "kind_ocp_version default"),
-			enforcing: ".github/actions/create/action.yml and .github/actions/delete/action.yml (kind_ocp_version)",
-			bump:      "edit both action.yml defaults, run tools/local-gate.sh all, and dispatch the self-test workflow remotely (docs/maintenance.md)",
+			pins:      []string{fmt.Sprintf("VERSION %s", actions.kindOCPVersion)},
+			enforcing: "VERSION (the repository root; the value an empty kind_ocp_version input resolves at run time through the ACTION_VERSION_FILE mapping) and .github/actions/create/action.yml, .github/actions/delete/action.yml (the kind_ocp_version input: declared, no default)",
+			bump:      "edit VERSION, run tools/local-gate.sh all, and dispatch the self-test workflow remotely (docs/maintenance.md)",
 			outcome: result{
 				state:  stateExcluded,
 				reason: "the repository's own release; no self-update",
@@ -517,8 +511,6 @@ func inventory(kindLibrary string, actions consumerActionPins) []entry {
 	}
 }
 
-// inputDefaultLines renders one report pin line per input default:
-// the value and the file that enforces it.
 func inputDefaultLines(defaults []inputDefault, label string) []string {
 	lines := make([]string, 0, len(defaults))
 	for _, d := range defaults {
@@ -527,8 +519,6 @@ func inputDefaultLines(defaults []inputDefault, label string) []string {
 	return lines
 }
 
-// actionUseLines renders one report pin line per remote action
-// reference: the reference and the files that pin it.
 func actionUseLines(uses []actionUse) []string {
 	lines := make([]string, 0, len(uses))
 	for _, u := range uses {
@@ -537,7 +527,6 @@ func actionUseLines(uses []actionUse) []string {
 	return lines
 }
 
-// abbrev shortens a hex digest for a report line, README-style.
 func abbrev(digest string) string {
 	if len(digest) <= 8 {
 		return digest

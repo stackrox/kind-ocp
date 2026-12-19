@@ -1095,11 +1095,8 @@ verify checks.
   pinned, externally-run crane. Measured cold, the full uncached
   suite (including the proof's per-cluster image pulls) runs in
   ~26-27 minutes against the `integration` target's 180m Go budget.
-  CI runs the suite sharded (Section 7, review must-4): the core
-  share measured 63.7 min hosted serial and now runs as four ~16 min
-  shards (a 30m Go budget each, partition enforced by the untagged
-  contract test), the proofs against 150m, with every job's
-  timeout-minutes strictly above its Go deadline.
+  CI sharding and job budgets: docs/design/ci-sharding.md,
+  docs/design/ci-failure-diagnostics.md.
 - Manual evidence: real `create`/`verify`/`delete` runs with command
   output recorded.
 
@@ -1154,7 +1151,7 @@ deliberate scope cut).
 ## 6. Risks and mitigations
 
 - Upstream pin drift breaks create or the CO proof → pins are defaults,
-  bump procedure documented (README). The machine-config and service-ca
+  bump procedures: docs/maintenance.md. The machine-config and service-ca
   operator images (and the MCO's kube-rbac-proxy sidecar) are overridable
   by config, digest-only; every other pin moves only through its
   documented bump procedure.
@@ -1283,55 +1280,57 @@ docs/agent-worklog/ (rules: docs/README.md).
   - [x] Increment 3 — local-gate: the yaml scenario's uses: pin curl sends the header when a token resolves — on curl's stdin with `-q` first, xtrace off only inside the authenticated substitution, so a tokenless run keeps the pin-resolution trace; the tokenprobe scenario proves the contract hermetically against a curl shim with xtrace forced on: a planted marker token rides every api.github.com call's stdin header only — never argv, never the captured output — each authenticated call opening `-q`, while the no-token run keeps the original anonymous curl's flags. tokenprobe runs standalone, outside `all`, whose output stays the listed scenarios' own.
   - [x] Increment 4 — staged pins-stale wiring: `workflow-staging/pins-stale.yaml` is the complete next workflow — `GITHUB_TOKEN: ${{ github.token }}` on the run step (the job's own read-scoped token; no secrets-store secret); the contract guard resolves staged-wins (the staged copy is the subject while it exists, the operative file after the placement) and asserts the env wiring with refusal mutations.
   - [ ] Increment 5 — BLOCKED (owner placement): git mv `workflow-staging/pins-stale.yaml` to `.github/workflows/pins-stale.yaml` byte-identically and flip `resolveWorkflow` to refuse a staging leftover (readPlacedWorkflow precedent, test/integration/ci_contract_test.go) in the same commit.
+=======
 
+- [x] **Single-source the repository's own version into a VERSION file (owner-ordered).** The kind-ocp release is hardcoded in the create/delete actions' `kind_ocp_version` defaults and spelled again in the docs examples, and it lags every release (v0.5.0 shipped defaulting v0.4.4). One repository-root `VERSION` file becomes the single source: the actions resolve their default from it at run time (composite-action input defaults are static YAML and cannot read files), the explicit `kind_ocp_version` input stays a working override, check-pins reads the file instead of the action defaults, and a release bump becomes one edit. `internal/version` stays build-info-derived — the tag is the build identity; the file feeds actions and docs only. External dependency pins stay per-family in their enforcing files, audited by check-pins where they live; nothing centralizes. install.sh (resolves the newest published release) and the README (its `--version` example is a consumer's explicit pin; the README-recipe round owns that file, fail-closed pinned by tools/release/install_test.go) are untouched. Lands as a draft PR; this round never merges to main itself. History: docs/agent-worklog/version-single-source.md.
 ## 8. Consumer GitHub Actions — design record
 
-Design record moved to docs/design/consumer-github-actions.md (2026-12-15 split; content unchanged — the §8 number is kept so
+Design record: docs/design/consumer-github-actions.md (§8 kept so
 existing references resolve).
 
 ## 9. Pins-staleness CI job — design record
 
-Design record moved to docs/design/pins-staleness-job.md (2026-12-15 split; content unchanged — the §9 number is kept so
+Design record: docs/design/pins-staleness-job.md (§9 kept so
 existing references resolve).
 
 - [x] **Per-layer image overrides through layer settings (review P0-2's escape hatch).** Standing behavior: reference.md's Configuration; the digest-only policy is §3.2's; history: docs/agent-worklog/image-overrides.md.
 
 ## 10. Strimzi operator starter — design record
 
-Design record moved to docs/design/strimzi-operator-starter.md (2026-12-15 split; content unchanged — the §10 number is kept so
+Design record: docs/design/strimzi-operator-starter.md (§10 kept so
 existing references resolve).
 
 ## 11. Release binaries — design record
 
-Design record moved to docs/design/release-binaries.md (2026-12-15 split; content unchanged — the §11 number is kept so
+Design record: docs/design/release-binaries.md (§11 kept so
 existing references resolve).
 
 ## 12. README rework — design record
 
-Design record moved to docs/design/readme-rework.md (2026-12-15 split; content unchanged — the §12 number is kept so
+Design record: docs/design/readme-rework.md (§12 kept so
 existing references resolve).
 
 ## 13. OpenShift deployment-mode enablement — design record
 
-Design record moved to docs/design/ocp-deployment-mode.md (2026-12-15 split; content unchanged — the §13 number is kept so
+Design record: docs/design/ocp-deployment-mode.md (§13 kept so
 existing references resolve).
 
 ## 14. Service-serving-cert layer — design record
 
-Design record moved to docs/design/service-serving-cert.md (2026-12-15 split; content unchanged — the §14 number is kept so
+Design record: docs/design/service-serving-cert.md (§14 kept so
 existing references resolve).
 
 ## 15. Machine Config Operator layer — design record
 
-Design record moved to docs/design/machine-config-operator.md (2026-12-15 split; content unchanged — the §15 number is kept so
+Design record: docs/design/machine-config-operator.md (§15 kept so
 existing references resolve).
 
 ## 16. Daemon-preflight narrowing — design record
 
-Design record moved to docs/design/daemon-preflight.md (2026-12-15 split; content unchanged — the §16 number is kept so
+Design record: docs/design/daemon-preflight.md (§16 kept so
 existing references resolve).
 
 ## 17. Released-payload pins — design record
 
-Design record moved to docs/design/released-payload-pins.md (2026-12-15 split; content unchanged — the §17 number is kept so
+Design record: docs/design/released-payload-pins.md (§17 kept so
 existing references resolve).
