@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -191,4 +193,64 @@ func (t *hangingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	close(t.started)
 	<-req.Context().Done()
 	return nil, req.Context().Err()
+}
+
+// Locally delivered manifests feed the preflight the same way a fetch
+// does: the configured files are verified — a certain failure refuses
+// before anything is provisioned — and an overridden release's image
+// set is read out of the local olm.yaml with no request.
+func TestPinnedImagesWithLocalManifestFiles(t *testing.T) {
+	t.Run("an overridden release's images come from the local olm.yaml", func(t *testing.T) {
+		sharedImage := "quay.io/operator-framework/olm:v0.47.0@sha256:" + strings.Repeat("a", 64)
+		crdBody := "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: clusterserviceversions.operators.coreos.com\n"
+		olmBody := strings.Join([]string{
+			"apiVersion: apps/v1",
+			"kind: Deployment",
+			"metadata:",
+			"  name: olm-operator",
+			"  namespace: olm",
+			"spec:",
+			"  template:",
+			"    spec:",
+			"      containers:",
+			"        - name: olm-operator",
+			"          image: " + sharedImage,
+			"",
+		}, "\n")
+		dir := t.TempDir()
+		crdPath := filepath.Join(dir, crdsManifest)
+		olmPath := filepath.Join(dir, olmManifest)
+		if err := os.WriteFile(crdPath, []byte(crdBody), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(olmPath, []byte(olmBody), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		settingsYAML := fmt.Sprintf("olm:\n  version: v0.47.0\n  crdManifestsDigest: %s\n  olmManifestsDigest: %s\n  crdManifestsFile: %s\n  olmManifestsFile: %s\n",
+			sha256Hex([]byte(crdBody)), sha256Hex([]byte(olmBody)), crdPath, olmPath)
+		images, err := Layer{}.PinnedImages(context.Background(), envWithSettings(t, settingsYAML))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(images, []layers.PinnedImage{{Ref: sharedImage}}) {
+			t.Errorf("PinnedImages = %v, want the local manifest's operator image %q", images, sharedImage)
+		}
+	})
+
+	t.Run("a corrupt local manifest refuses before any probe", func(t *testing.T) {
+		dir := t.TempDir()
+		crdPath := filepath.Join(dir, crdsManifest)
+		if err := os.WriteFile(crdPath, []byte("not the reviewed default release"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		settingsYAML := fmt.Sprintf("olm:\n  crdManifestsFile: %s\n  olmManifestsFile: %s\n",
+			crdPath, filepath.Join(dir, olmManifest))
+		_, err := Layer{}.PinnedImages(context.Background(), envWithSettings(t, settingsYAML))
+		if err == nil || !strings.Contains(err.Error(), "digest") {
+			t.Fatalf("PinnedImages(corrupt local crds.yaml, default version) = %v, want the digest mismatch to refuse before any probe", err)
+		}
+		if !strings.Contains(err.Error(), reviewedReleaseDigests[crdsManifest]) {
+			t.Errorf("error = %v, want it to name the compiled reviewed digest", err)
+		}
+	})
 }

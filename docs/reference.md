@@ -35,7 +35,7 @@ explicit host, so it does not test hostless admission.
 |---|---|---|---|
 | 1 | `config-openshift` | the 13 `config.openshift.io` CRDs as placeholders (superseded by the real schemas in `openshift-api-crds`) and the APIServer, Infrastructure, and ClusterVersion singletons | `Infrastructure/cluster` readable with `status.platformStatus` |
 | 2 | `node-labels` | `node-role.kubernetes.io/master=""` on control-plane nodes (the value OLM's CSV nodeSelectors match) | every control-plane node carries the label |
-| 3 | `olm` | upstream OLM: the release's two manifests, verified against reviewed SHA-256 digests — the compiled table for the default release, the `crdManifestsDigest`/`olmManifestsDigest` settings a non-default version must carry; the catalog-operator's registry image pinned, the release's community CatalogSource dropped | both deployments Available; `operators.coreos.com/v1alpha1` served |
+| 3 | `olm` | upstream OLM: the release's two manifests, verified against reviewed SHA-256 digests — the compiled table for the default release, the `crdManifestsDigest`/`olmManifestsDigest` settings a non-default version must carry — fetched from the release host, or read from the `crdManifestsFile`/`olmManifestsFile` pair when it is set (the air-gapped path: same digest verification, no request); the catalog-operator's registry image pinned, the release's community CatalogSource dropped | both deployments Available; `operators.coreos.com/v1alpha1` served |
 | 4 | `openshift-api-crds` | the real OpenShift CRDs, fetched at create time over HTTPS from the `openshift/api` commit go.mod pins, digest-verified, cached under the prefix's state directory | every CRD Established and carrying the real schema's shape — properties defined, no unknown fields preserved — not the placeholder's; the served schema is the check, not the pinned bytes |
 | 5 | `platform-objects` | platform singletons and the standard SCC set, regenerated from pinned upstream commits | the SCC set, the control-plane ConfigMaps, populated singleton status |
 | 6 | `scc-admission` | a Go mutating webhook emulating SCC UID injection (see below) | a probe pod in a watched namespace runs with the injected UID |
@@ -123,6 +123,8 @@ layers:                     # per-layer settings
     version: v0.46.0        # default; a non-default version needs the digests below
     crdManifestsDigest: "0123…"   # only valid with a non-default version
     olmManifestsDigest: "0123…"   # only valid with a non-default version
+    crdManifestsFile: ""    # air-gap: absolute path to the release's crds.yaml (both keys together)
+    olmManifestsFile: ""    # air-gap: absolute path to the release's olm.yaml
   scc-admission:
     watchedNamespaces: [scc-probe]
     runAsUser: 1001
@@ -149,7 +151,12 @@ non-default `version` reproducible: GitHub release assets are
 mutable under a tag and the manifests are applied with cluster-admin
 credentials, so every fetch is verified against the digests before
 anything is decoded. The default release is verified against the
-compiled, reviewed table.
+compiled, reviewed table. The local-file override changes where the
+bytes come from, never what is accepted: `crdManifestsFile`/
+`olmManifestsFile` (absolute paths, set together) read both manifests
+from disk — no request — and a missing file or a digest mismatch
+refuses create at the preflight, before anything is provisioned, on
+the plans that create a fresh cluster, and at apply otherwise.
 
 The `machine-config` and `service-ca` layers' `images` maps are the
 escape hatch for consumers with restricted networks or their own
@@ -206,7 +213,8 @@ provisioner calls; unselected layers' settings are decoded when the
 layer applies, and `verify` decodes the settings of the layers it
 checks. The `olm` layer's digest rule is one such setting: a
 non-default version without both manifest digests, digest settings
-beside the default version, or a malformed digest fails create at
+beside the default version, a malformed digest, one local-file key
+without its pair, or a relative local-file path fails create at
 plan time, before any state exists. A composition missing a
 prerequisite is refused naming the missing layer (the dependencies
 in [The layers](#the-layers)); kind-ocp never adds a layer the

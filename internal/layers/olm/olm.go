@@ -18,8 +18,12 @@
 //
 // Settings (`layers.olm`, all optional): version (default v0.46.0),
 // configmapRegistryImage, and — for a non-default version only — the
-// two manifest digests. Waits are bounded by fixed budgets, not
-// settings (AC-3.1).
+// two manifest digests. crdManifestsFile/olmManifestsFile (both or
+// neither, absolute paths) deliver the release's two manifests from
+// local files instead of the release host — the air-gapped path: the
+// bytes answer to the same digest table a fetch does, so a local file
+// delivers reviewed bytes or fails closed. Waits are bounded by fixed
+// budgets, not settings (AC-3.1).
 package olm
 
 import (
@@ -34,6 +38,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -132,6 +138,8 @@ type settings struct {
 	ConfigmapRegistryImage string `yaml:"configmapRegistryImage"`
 	CrdManifestsDigest     string `yaml:"crdManifestsDigest"`
 	OlmManifestsDigest     string `yaml:"olmManifestsDigest"`
+	CrdManifestsFile       string `yaml:"crdManifestsFile"`
+	OlmManifestsFile       string `yaml:"olmManifestsFile"`
 }
 
 func defaultSettings() settings {
@@ -153,6 +161,9 @@ func decodeSettings(env layers.Env) (settings, error) {
 		return settings{}, errors.New("configmapRegistryImage must be a non-empty image reference")
 	}
 	if err := s.validateDigests(); err != nil {
+		return settings{}, err
+	}
+	if err := s.validateLocalManifests(); err != nil {
 		return settings{}, err
 	}
 	return s, nil
@@ -202,6 +213,63 @@ func (s settings) manifestDigests() map[string]string {
 	return reviewedReleaseDigests
 }
 
+// validateLocalManifests keeps the local-delivery override a pair and
+// absolute: one file without the other would fetch the missing half
+// from the public release host — the exact egress an air-gapped create
+// must not make — and a relative path would resolve against whatever
+// directory create runs in. Plan-time validation, pure: the bytes are
+// read and verified at preflight and apply time.
+func (s settings) validateLocalManifests() error {
+	if (s.CrdManifestsFile == "") != (s.OlmManifestsFile == "") {
+		return fmt.Errorf("layers.olm.crdManifestsFile/olmManifestsFile must be set together: the release's %s and %s come from one source — set both to local files, or drop both to fetch the pinned release", crdsManifest, olmManifest)
+	}
+	for _, f := range []struct{ key, path string }{
+		{"crdManifestsFile", s.CrdManifestsFile},
+		{"olmManifestsFile", s.OlmManifestsFile},
+	} {
+		if f.path != "" && !filepath.IsAbs(f.path) {
+			return fmt.Errorf("layers.olm.%s must be an absolute path, got %q", f.key, f.path)
+		}
+	}
+	return nil
+}
+
+// localManifests reports whether the release's manifests are delivered
+// from configured local files (both are: validateLocalManifests
+// refuses the one-key shape).
+func (s settings) localManifests() bool {
+	return s.CrdManifestsFile != "" || s.OlmManifestsFile != ""
+}
+
+// localManifestPath returns the configured local path for one release
+// file, or "" when the file is fetched.
+func (s settings) localManifestPath(file string) string {
+	switch file {
+	case crdsManifest:
+		return s.CrdManifestsFile
+	case olmManifest:
+		return s.OlmManifestsFile
+	}
+	return ""
+}
+
+// readLocalManifest reads one release manifest from its configured
+// local path and verifies it against the effective digest table — the
+// same table fetched bytes answer to, so the override changes where
+// the bytes come from, never what is accepted.
+func readLocalManifest(s settings, file string) ([]byte, error) {
+	path := s.localManifestPath(file)
+	want := s.manifestDigests()[file]
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("OLM %s %s: reading the local file %s (want sha256:%s): %w", s.Version, file, path, want, err)
+	}
+	if err := verifyReviewedDigest(s.manifestDigests(), s.Version, file, body); err != nil {
+		return nil, fmt.Errorf("the local %s: %w", path, err)
+	}
+	return body, nil
+}
+
 // releaseManifestURL builds the download URL for one file of an OLM
 // release and validates the version (see versionPattern).
 func releaseManifestURL(version, file string) (string, error) {
@@ -237,10 +305,21 @@ const preflightFetchWindow = 30 * time.Second
 // the settings' reviewed digest before the Deployment images are read
 // out. The configmap-registry image stays out: no built-in target
 // creates a ConfigMap-based CatalogSource, so a create never pulls it.
+// Locally delivered manifests are verified here too: a configured file
+// that is missing or fails its digest is a certain failure, and the
+// preflight's job is refusing those before anything is provisioned —
+// local reads, no egress.
 func (Layer) PinnedImages(ctx context.Context, env layers.Env) ([]layers.PinnedImage, error) {
 	s, err := decodeSettings(env)
 	if err != nil {
 		return nil, err
+	}
+	if s.localManifests() {
+		for _, file := range []string{crdsManifest, olmManifest} {
+			if _, err := readLocalManifest(s, file); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if s.Version == DefaultVersion {
 		return []layers.PinnedImage{{Ref: DefaultOperatorImage}}, nil
@@ -258,31 +337,45 @@ func (Layer) PinnedImages(ctx context.Context, env layers.Env) ([]layers.PinnedI
 
 // overrideReleaseImages reads the selected non-default release's
 // Deployment images out of its own verified olm.yaml — the compiled
-// mirror belongs to the default release alone. A fetch failure is
-// advisory (no probe targets; Apply refetches with its own bounds); a
-// digest mismatch or a decode failure of verified bytes is a
-// deterministic settings mistake and refuses the create. transport is
-// the injection point the unit tests replay fixtures through.
+// mirror belongs to the default release alone. The manifest comes from
+// the configured local file when one is set (a deterministic input: a
+// missing or unverified file is a settings mistake that refuses, never
+// an advisory skip) and from the release host otherwise, where a fetch
+// failure is advisory (no probe targets; Apply refetches with its own
+// bounds) while a digest mismatch or a decode failure of verified
+// bytes is a deterministic settings mistake and refuses the create.
+// transport is the injection point the unit tests replay fixtures
+// through.
 func overrideReleaseImages(ctx context.Context, log *slog.Logger, transport http.RoundTripper, s settings) ([]string, error) {
-	url, err := releaseManifestURL(s.Version, olmManifest)
-	if err != nil {
-		// decodeSettings already validated the version; guard anyway.
-		return nil, err
-	}
-	body, err := fetchManifestWithRetry(ctx, transport, url, preflightFetchWindow, fetchRetryInterval)
-	if err != nil {
-		if log != nil {
-			log.Warn("could not read the selected OLM release's manifest at preflight; skipping its image probe (Apply refetches with its own bounds)",
-				"version", s.Version, "reason", preflightFetchReason(err))
+	var body []byte
+	if s.localManifestPath(olmManifest) != "" {
+		b, err := readLocalManifest(s, olmManifest)
+		if err != nil {
+			return nil, err
 		}
-		return nil, nil
-	}
-	if err := verifyReviewedDigest(s.manifestDigests(), s.Version, olmManifest, body); err != nil {
-		return nil, err
+		body = b
+	} else {
+		url, err := releaseManifestURL(s.Version, olmManifest)
+		if err != nil {
+			// decodeSettings already validated the version; guard anyway.
+			return nil, err
+		}
+		fetched, err := fetchManifestWithRetry(ctx, transport, url, preflightFetchWindow, fetchRetryInterval)
+		if err != nil {
+			if log != nil {
+				log.Warn("could not read the selected OLM release's manifest at preflight; skipping its image probe (Apply refetches with its own bounds)",
+					"version", s.Version, "reason", preflightFetchReason(err))
+			}
+			return nil, nil
+		}
+		if err := verifyReviewedDigest(s.manifestDigests(), s.Version, olmManifest, fetched); err != nil {
+			return nil, err
+		}
+		body = fetched
 	}
 	objs, err := kube.DecodeManifests(bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("manifest %s: %w", url, err)
+		return nil, fmt.Errorf("manifest %s: %w", olmManifest, err)
 	}
 	return deploymentImages(objs), nil
 }
@@ -440,33 +533,49 @@ func (l Layer) verify(ctx context.Context, env layers.Env, readTimeout time.Dura
 	return nil
 }
 
-// fetchRelease downloads both manifests of the pinned release, verifies
+// fetchRelease delivers both manifests of the pinned release, verifies
 // them against the settings' effective digest table before decoding,
-// and decodes them into objects, CRD manifest first. Each manifest's
-// GET goes through fetchManifestWithRetry. The retry budgets and the
-// transport are parameters so the unit tests can shorten and replay.
+// and decodes them into objects, CRD manifest first. Each fetched
+// manifest's GET goes through fetchManifestWithRetry; a configured
+// local file is read and verified instead, with no request. The retry
+// budgets and the transport are parameters so the unit tests can
+// shorten and replay.
 func fetchRelease(ctx context.Context, transport http.RoundTripper, s settings, retryWindow, retryInterval time.Duration) ([]*unstructured.Unstructured, error) {
-	digests := s.manifestDigests()
 	var objs []*unstructured.Unstructured
 	for _, file := range []string{crdsManifest, olmManifest} {
-		url, err := releaseManifestURL(s.Version, file)
+		body, err := manifestBytes(ctx, transport, s, file, retryWindow, retryInterval)
 		if err != nil {
-			return nil, err
-		}
-		body, err := fetchManifestWithRetry(ctx, transport, url, retryWindow, retryInterval)
-		if err != nil {
-			return nil, err
-		}
-		if err := verifyReviewedDigest(digests, s.Version, file, body); err != nil {
 			return nil, err
 		}
 		fileObjs, err := kube.DecodeManifests(bytes.NewReader(body))
 		if err != nil {
-			return nil, fmt.Errorf("manifest %s: %w", url, err)
+			return nil, fmt.Errorf("manifest %s: %w", file, err)
 		}
 		objs = append(objs, fileObjs...)
 	}
 	return objs, nil
+}
+
+// manifestBytes delivers one release manifest's verified bytes: from
+// the configured local file when one is set (no egress), from the
+// release host otherwise, verified against the same effective digest
+// table either way.
+func manifestBytes(ctx context.Context, transport http.RoundTripper, s settings, file string, retryWindow, retryInterval time.Duration) ([]byte, error) {
+	if s.localManifestPath(file) != "" {
+		return readLocalManifest(s, file)
+	}
+	url, err := releaseManifestURL(s.Version, file)
+	if err != nil {
+		return nil, err
+	}
+	body, err := fetchManifestWithRetry(ctx, transport, url, retryWindow, retryInterval)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyReviewedDigest(s.manifestDigests(), s.Version, file, body); err != nil {
+		return nil, err
+	}
+	return body, nil
 }
 
 // fetchRetryWindow bounds one manifest fetch's whole retry sequence —

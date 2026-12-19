@@ -1,0 +1,63 @@
+# Air-gap support — local manifest inputs and mirror configuration
+
+Standing behavior lives in PLAN §3.2 (the override delivery rule) and
+docs/reference.md (Configuration); this file records the change events.
+
+## 2026-12-19 — Increment 1: OLM local manifest files (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; round continues (increments 2–5 pending), draft PR to follow the gate cycle
+**Commits:** see the branch
+
+### What
+- `layers.olm` gained `crdManifestsFile`/`olmManifestsFile` (both or
+  neither, absolute paths): the release's crds.yaml and olm.yaml are
+  read from disk instead of fetched, verified against the same
+  effective digest table the fetch answers to — the compiled table for
+  the default version, the settings digests for an override.
+- create's digest preflight verifies the configured files before
+  anything is provisioned; the override-release image read takes its
+  bytes locally too; Apply reads local bytes with no request.
+
+### Why
+Air-gapped consumers cannot reach the GitHub release host. The round's
+binding constraint (scope brief, run_00mxv0z2ve): an override changes
+where verified bytes come from, never what is accepted — defaults stay
+byte-identical, the airgap path is opt-in, and a local file delivers
+digest-verified bytes or fails closed.
+
+### How
+- `readLocalManifest` is the single local-read path (read + digest
+  verify); `manifestBytes` routes each file to it or to the existing
+  fetch+verify; `fetchRelease`, `overrideReleaseImages`, and
+  `PinnedImages` all route through them, so no reader skips the table.
+- Pair and absolute-path validation is plan-time (pure); file reads and
+  verification happen at preflight and apply time, like the digests.
+- PLAN §7 carries the round's increment checklist; §3.2 records the
+  override delivery rule; reference.md documents the keys.
+
+### Decisions & trade-offs
+- Both keys or neither: one file without the other would fetch the
+  missing half from the public host — the exact egress an air-gapped
+  create must not make.
+- Absolute paths only: a relative path would resolve against create's
+  working directory (the config's no-CWD-magic rule).
+- A missing or unreadable local file refuses, never advisory: the HTTP
+  fetch failure stays advisory because an unreachable network may be
+  transient; a configured file is deterministic.
+- `os.ReadFile` without an fscheck boundary, matching `--config`'s own
+  read: the digest table is the content boundary for these bytes.
+
+### Testing / verification
+- `go test ./internal/layers/olm/` green: decode matrix (pair,
+  one-key, relative path), local delivery against a transport that
+  fails the test on any request, missing-file and mismatch refusals
+  naming path + file + expected digest, default-version verification
+  against the compiled table, the preflight's local read for an
+  overridden release, and the corrupt-file preflight refusal; existing
+  suites unchanged in meaning.
+- `make test` green; `make lint` 0 issues (this increment adds no
+  integration test, so no SHARD_N_TESTS change).
+
+### Follow-ups
+- Increments 2–5 (PLAN §7): openshift-api-crds local directory,
+  image-ref completion, live integration proof, air-gapped quickstart.
