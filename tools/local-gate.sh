@@ -65,8 +65,9 @@
 #             against a curl shim with xtrace forced on — a planted
 #             marker token rides the stdin header into curl alone,
 #             never argv, and reaches no captured output; token-free,
-#             no Authorization is sent, the recorded argv is the
-#             anonymous original's, and the curl's xtrace line survives
+#             no Authorization is sent, the recorded argv keeps the
+#             anonymous original's flags, and the curl's xtrace line
+#             survives
 #   smoke   A: exact per-step wiring (id, shell, env mapping, no
 #             conditions or overrides) and the action outputs
 #             mapping; supplied and default inputs behave; the
@@ -1227,7 +1228,7 @@ $declared"
 }
 
 gate_tokenprobe() {
-  local shimdir record stdin_record marker out with_auth total_calls with_q
+  local shimdir record stdin_record marker out with_auth total_calls with_q anon_open anon_urls anon_args
   shimdir="$GATE_ROOT/curl-shim"
   mkdir -p "$shimdir"
   printf '%s\n' \
@@ -1276,21 +1277,21 @@ gate_tokenprobe() {
     gate_pins_resolve
   ) >"$out" 2>&1 \
     || die "the pin resolution failed under the curl shim without a token (captured output kept at $out)"
-  # A bash -x run must trace the resolution as before the token round:
-  # silencing xtrace wholesale loses the tokenless curl's trace.
+  # A bash -x run must trace the resolution: silencing xtrace
+  # wholesale loses the tokenless curl's trace.
   grep -qF -- "curl -s -o /dev/null" "$out" \
     || die "the token-free pin resolution's curl is missing from the xtrace (captured output kept at $out)"
-  # The anonymous argv is the original invocation's, exactly: every
-  # call opens -s and the non-URL arguments are precisely the
-  # original flag set.
+  # The argv record has no call boundaries, so these checks pin a
+  # flag set, not per-call argv: every anonymous call opens -s and
+  # draws its non-URL arguments from the original invocation's flags.
   anon_open="$(grep -c '^first:-s$' "$record" || true)"
   anon_urls="$(grep -cF "https://api.github.com/repos/" "$record" || true)"
   [ "$anon_open" -gt 0 ] && [ "$anon_open" = "$anon_urls" ] \
     || die "the token-free pin resolution did not run the original anonymous curl (recorded argv kept at $record)"
   anon_args="$(grep -v '^first:' "$record" | grep -vF 'https://api.github.com/repos/' | sort -u)"
   [ "$anon_args" = "$(printf '%s\n' '%{http_code}' -o -s -w /dev/null | sort)" ] \
-    || die "the token-free pin resolution's curl argv is not the original invocation's (recorded argv kept at $record)"
-  pass "without a token the pin resolution stays anonymous — the original curl argv and trace"
+    || die "the token-free pin resolution's curl argv drew outside the original invocation's flag set (recorded argv kept at $record)"
+  pass "without a token the pin resolution stays anonymous — the original curl flags and trace"
 }
 
 gate_smoke() {

@@ -31,10 +31,14 @@ func Authorization() string {
 }
 
 // Transport returns the transport an authenticated GitHub API request
-// rides: base with HTTP/2 disabled. Go's bundled HTTP/2 client prints
-// every header value when GODEBUG names http2debug, before any
-// application error filtering runs, so a credential must never reach
-// an h2-capable transport. Anonymous requests keep base untouched
+// rides: base with HTTP/2 disabled and keep-alives off. Two standard
+// library paths print wire data straight to stderr before any
+// application error filtering runs: the bundled HTTP/2 client prints
+// every header value when GODEBUG names http2debug, and net/http
+// prints bytes an idle pooled connection receives ("Unsolicited
+// response received on idle HTTP channel") — bytes a peer can echo
+// from what it was sent, credential included. The authenticated ride
+// must offer neither surface. Anonymous requests keep base untouched
 // (nil means http.DefaultTransport); a base that is not an
 // *http.Transport — a test double — is returned as is, with no
 // HTTP/2 machinery to disable.
@@ -48,6 +52,7 @@ func Transport(base http.RoundTripper) http.RoundTripper {
 	}
 	h1 := t.Clone()
 	h1.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	h1.DisableKeepAlives = true
 	// Clone copies a configured base's ALPN offer; without this the
 	// server upgrades a connection the stripped transport can no
 	// longer speak.

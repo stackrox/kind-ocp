@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -136,5 +137,51 @@ func TestTransportKeepsTheCredentialOffTheHTTP2Tracer(t *testing.T) {
 					leaked, leg.wantMarker, out)
 			}
 		})
+	}
+}
+
+// TestTransportLeavesNoIdlePooledConnections pins the keep-alive half
+// of Transport's contract: net/http prints bytes an idle pooled
+// connection receives ("Unsolicited response received on idle HTTP
+// channel", log.Printf, before any caller error filtering), so the
+// authenticated ride must pool nothing — every request on its own
+// connection, closed after the response. The base transport stays
+// untouched: its two requests reuse one pooled connection.
+func TestTransportLeavesNoIdlePooledConnections(t *testing.T) {
+	var mu sync.Mutex
+	remotes := make(map[string]bool)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		remotes[r.RemoteAddr] = true
+		mu.Unlock()
+	}))
+	defer srv.Close()
+
+	twoGets := func(rt http.RoundTripper) {
+		client := &http.Client{Transport: rt, Timeout: 10 * time.Second}
+		for i := 0; i < 2; i++ {
+			resp, err := client.Get(srv.URL)
+			if err != nil {
+				t.Fatalf("request %d failed: %v", i, err)
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+		}
+	}
+
+	twoGets(Transport(nil))
+	mu.Lock()
+	authConns := len(remotes)
+	mu.Unlock()
+	if authConns != 2 {
+		t.Errorf("the authenticated ride used %d connections for 2 requests, want 2 — nothing may be pooled", authConns)
+	}
+
+	twoGets(nil) // http.DefaultTransport: the anonymous ride
+	mu.Lock()
+	total := len(remotes)
+	mu.Unlock()
+	if got := total - authConns; got != 1 {
+		t.Errorf("the base transport opened %d connections for 2 requests, want 1 — its keep-alives must stay", got)
 	}
 }

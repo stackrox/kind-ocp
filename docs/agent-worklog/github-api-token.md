@@ -5,6 +5,48 @@ optional credential, and nothing else changes. Standing design:
 docs/design/pins-staleness-job.md (the job's workflow contract);
 PLAN.md §7 holds the round's roadmap item.
 
+## 2026-12-19 — the fourth review rework: no idle pool on the authenticated ride, the probe's argv claim narrowed to what it proves (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit (review round on `7408aef`)
+
+### What
+The review gate found one P1 and one P2 on `7408aef`:
+
+- **internal/ghtoken**: `Transport`'s clone now sets
+  `DisableKeepAlives` — net/http prints bytes an idle pooled
+  connection receives (`Unsolicited response received on idle HTTP
+  channel`, log.Printf, before any caller error filtering), and a
+  peer can echo what it was sent, credential included. No idle pool
+  means no such log path can run. Anonymous requests never ride the
+  clone, and check-pins swaps it in per api.github.com request only,
+  so every other host keeps its keep-alives. The new
+  `TestTransportLeavesNoIdlePooledConnections` pins both sides: two
+  authenticated requests arrive on two server-side connections, two
+  base-transport requests on one.
+- **local-gate.sh**: the tokenless probe's argv checks claimed more
+  than they prove — the record carries no call boundaries, so they
+  pin a flag set (every anonymous call opens -s and draws its
+  non-URL arguments from the original invocation's flags), not
+  per-call order. The block's comment, die message, pass line, and
+  scenario-index entry now say exactly that. The three undeclared
+  probe locals joined the `local` line.
+- The concise gate's five fold-ins landed: the gate's history clause
+  and argv restatement, PLAN's "became"/"pre-token" narration, and
+  the security-posture-comment bullet.
+
+### Testing / verification
+- `go test -count=1 -race ./internal/ghtoken/` green — both
+  transport tests, the new keep-alive one included, under the race
+  detector; `go test -count=1 ./tools/check-pins/ ./tools/pin-openshift-api/` green.
+- `bash tools/local-gate.sh tokenprobe` ALL PASS hermetically.
+- gofmt and vet clean; `bash -n` clean.
+
+### Follow-ups
+- scratch/ and the /tmp throwaway copies still need a normal
+  session's `git clean -f scratch/` and rm — workflow nodes cannot
+  run them.
+
 ## 2026-12-19 — the third review rework: the tokenless trace restored, the probe splits argv from stdin (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
 
 **Status:** gate-feedback remediation inside the round's increments
