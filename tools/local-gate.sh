@@ -51,7 +51,9 @@
 # array (yaml fails) or has no driver branch (the run dies) — it
 # cannot silently never run.
 #
-# Scenarios (argument; `all` runs them in order):
+# Scenarios (argument; `all` runs them in order, tokenprobe excepted —
+# its two extra PASS lines would change the all run's output, which
+# stays byte-identical to a token-free run of the listed scenarios):
 #   yaml    A: staged YAML parses; the shared lib parses; remote
 #             pins resolve on GitHub — a token from the environment
 #             rides the Authorization header; injection,
@@ -1231,6 +1233,7 @@ gate_tokenprobe() {
   mkdir -p "$shimdir"
   printf '%s\n' \
     '#!/usr/bin/env bash' \
+    'printf "first:%s\n" "$1" >>"${GATE_SHIM_RECORD:?GATE_SHIM_RECORD is not set}"' \
     'printf "%s\n" "$@" >>"${GATE_SHIM_RECORD:?GATE_SHIM_RECORD is not set}"' \
     '# -H @- feeds the header on stdin; record it beside argv' \
     'for arg in "$@"; do' \
@@ -1254,10 +1257,13 @@ gate_tokenprobe() {
   total_calls="$(grep -cF "https://api.github.com/repos/" "$record" || true)"
   [ "$with_auth" = "$total_calls" ] && [ "$with_auth" -gt 0 ] \
     || die "the pin resolution did not attach the planted GitHub token to every api.github.com curl call (recorded argv kept at $record)"
+  with_q="$(grep -c '^first:-q$' "$record" || true)"
+  [ "$with_q" = "$total_calls" ] \
+    || die "the authenticated curl calls did not open with -q, so curlrc tracing could log the header (recorded argv kept at $record)"
   if grep -Fq -- "$marker" "$out"; then
     die "the planted GitHub token reached the gate's output, xtrace included (captured output kept at $out)"
   fi
-  pass "a planted GitHub token reaches every curl's Authorization header only — never the gate's output, xtrace included"
+  pass "a planted GitHub token reaches every curl's Authorization header only, each call opening -q — never the gate's output, xtrace included"
   : >"$record"
   out="$GATE_ROOT/pins-without-token.out"
   ( export GITHUB_TOKEN="" GH_TOKEN=""
@@ -3543,7 +3549,7 @@ case "${1:-}" in
   verifykill) preflight_docker; gate_failure_verifykill ;;
   spaced) preflight_docker; gate_spaced ;;
   lb) preflight_docker; gate_lb ;;
-  all) gate_yaml; gate_tokenprobe; gate_smoke; preflight_docker; gate_e2e; gate_failure; gate_failure_verifykill; gate_spaced; gate_lb ;;
+  all) gate_yaml; gate_smoke; preflight_docker; gate_e2e; gate_failure; gate_failure_verifykill; gate_spaced; gate_lb ;;
   *) usage; exit 2 ;;
 esac
 # go marks its module cache read-only (0444 files, 0555 dirs); make

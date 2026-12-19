@@ -5,6 +5,68 @@ optional credential, and nothing else changes. Standing design:
 docs/design/pins-staleness-job.md (the job's workflow contract);
 PLAN.md §7 holds the round's roadmap item.
 
+## 2026-12-19 — the second review rework: the HTTP/1-only authenticated transport, and `all` keeps its output (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit (review round on `3f385e0`)
+
+### What
+The review gate found the token reaching Go's bundled HTTP/2 tracer —
+GODEBUG=http2debug prints every header value before any application
+error filtering, and a live check-pins run counted seven
+Authorization lines — and `gate_tokenprobe` in the `all` scenario
+changing that run's output. Each finding is closed with its proof:
+
+- **internal/ghtoken** gains `Transport(base)`: the base transport
+  with HTTP/2 disabled — an empty `TLSNextProto` map plus the ALPN
+  offer cleared, because `Clone` copies a configured base's offer
+  and the server would otherwise upgrade a connection the stripped
+  transport can no longer speak. Authenticated GitHub API requests
+  ride it; anonymous requests keep base untouched (nil means
+  http.DefaultTransport), and a non-`*http.Transport` test double
+  passes through unchanged.
+- **check-pins**: `getAuthorized` swaps the transport only inside
+  the injection branch, so the quay handshake's explicit
+  Authorization keeps both its copying semantics and its transport.
+- **pin-openshift-api**: `resolveCommit` takes a RoundTripper (nil
+  means http.DefaultTransport) and builds its one client inside; the
+  authenticated branch rides `ghtoken.Transport`, the anonymous
+  branch keeps the default following and verbose diagnostics.
+- **local-gate.sh**: `gate_tokenprobe` runs standalone, outside
+  `all`, whose output stays the listed scenarios' own; the curl shim
+  records each call's first argument and the probe asserts every
+  authenticated call opens with `-q`, so a regression that
+  re-enables curlrc tracing fails the probe.
+
+### Decisions & trade-offs
+- The tracer regression runs the real transport in a subprocess
+  (http2debug is read at package init, so only a fresh process can
+  arm the tracer) against a local TLS server that offers h2. One leg
+  rides `ghtoken.Transport`: the marker never appears in the
+  process output and the request arrives HTTP/1.1. A control leg
+  rides a default-shaped transport: the marker appears in the trace
+  and the request arrives HTTP/2.0 — the tracer is proven armed, so
+  the first leg's silence is not vacuous. The two tool-level wiring
+  tests (dial override onto the local h2 server, URL kept on
+  api.github.com so the injection branch runs) pin the swap where
+  the ghtoken suite cannot: in `getAuthorized` and `resolveCommit`.
+- `Transport` clones per call: check-pins makes roughly ten
+  api.github.com requests inside a 15-minute-bounded run, so
+  per-request connection churn beats a shared-transport cache
+  nothing asked for.
+
+### Verification
+- `go test -count=1 ./internal/ghtoken/ ./tools/check-pins/
+  ./tools/pin-openshift-api/` green, and `go test -timeout 10m ./...`
+  green. Mutation runs each failed the asserting test before the
+  restore: `Transport` returning base untouched (the probe leg saw
+  the marker over HTTP/2.0), `getAuthorized` not swapping (its
+  wiring test saw HTTP/2.0), `resolveCommit` not swapping (same).
+- `bash tools/local-gate.sh tokenprobe` ALL PASS hermetically,
+  including the new `-q` first-argument assertion.
+- `make lint` 0 issues; `bash -n` and `gofmt` clean; `.github/`
+  untouched by this pass.
+
 ## 2026-12-19 — the second concise pass: one description per scenario, present-tense comments (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
 
 **Status:** gate-feedback remediation inside the round's increments

@@ -45,10 +45,11 @@ import (
 //     hop — upstream-derived text once a redirect is followed — so
 //     checkRedirect deletes it.
 //   - the GitHub API token from the environment (internal/ghtoken) is
-//     attached as a Bearer header to api.github.com requests only —
-//     no other host is sent a credential — and never survives a
-//     redirect hop off that host; the header value enters no
-//     diagnostic.
+//     attached as a Bearer header to api.github.com requests only,
+//     over ghtoken.Transport — HTTP/1 only, because the bundled
+//     HTTP/2 debug tracer prints header values; no other host is
+//     sent a credential, and the header never survives a redirect
+//     hop off that host; the header value enters no diagnostic.
 //   - diagnostics carry fixed reasons, never upstream response text.
 //     Redirect Locations and error pages can echo signed query values
 //     back, so non-200 bodies are discarded unread and every failure
@@ -162,9 +163,11 @@ func (c *boundedClient) getAuthorized(ctx context.Context, rawURL, accept, autho
 	if err != nil {
 		return nil, fmt.Errorf("fetching %s: %w", rawURL, err)
 	}
+	transport := c.transport
 	if authorization == "" && u.Host == apiGitHubHost {
 		if h := ghtoken.Authorization(); h != "" {
 			authorization = h
+			transport = ghtoken.Transport(transport)
 		}
 	}
 	// The standard client follows redirects itself; every per-hop rule
@@ -172,7 +175,7 @@ func (c *boundedClient) getAuthorized(ctx context.Context, rawURL, accept, autho
 	// copying the original request's headers onto the hop request and
 	// before the hop is sent. Client.Timeout spans the whole attempt.
 	client := &http.Client{
-		Transport:     c.transport,
+		Transport:     transport,
 		Timeout:       c.timeout,
 		CheckRedirect: c.checkRedirect,
 	}

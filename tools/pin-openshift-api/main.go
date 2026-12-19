@@ -93,7 +93,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	commit, err := resolveCommit(version, &http.Client{Timeout: apiTimeout})
+	commit, err := resolveCommit(version, nil)
 	if err != nil {
 		return err
 	}
@@ -157,15 +157,17 @@ func requiredVersion(root string) (string, error) {
 // pseudo-version, must extend that version's own commit prefix. A
 // GitHub API token in the environment (internal/ghtoken) is attached
 // to the one request as a Bearer header — the same anonymous-rate-limit
-// lift the pin checks use. An authenticated request forwards the
-// token only to the exact https API origin (keepTokenOnAPIOrigin) and
-// reports failures as fixed reasons and the numeric status alone:
-// response bodies, reason phrases, served SHAs, and wrapped transport
-// errors are upstream text that can echo the token, so none is quoted.
-// Anonymous requests behave byte-identically to a run without a
-// token. The client is a parameter so the test can watch the request
-// without the network.
-func resolveCommit(version string, client *http.Client) (string, error) {
+// lift the pin checks use — and it rides ghtoken.Transport, so the
+// bundled HTTP/2 debug tracer never sees the header. An
+// authenticated request forwards the token only to the exact https
+// API origin (keepTokenOnAPIOrigin) and reports failures as fixed
+// reasons and the numeric status alone: response bodies, reason
+// phrases, served SHAs, and wrapped transport errors are upstream
+// text that can echo the token, so none is quoted. Anonymous
+// requests behave byte-identically to a run without a token. The
+// transport is a parameter so the tests can watch the request
+// without the network; nil means http.DefaultTransport.
+func resolveCommit(version string, transport http.RoundTripper) (string, error) {
 	ref := version
 	if m := pseudoVersionPattern.FindStringSubmatch(version); m != nil {
 		ref = m[1]
@@ -177,14 +179,12 @@ func resolveCommit(version string, client *http.Client) (string, error) {
 		// upstream or credential text, so %w is safe even authenticated.
 		return "", fmt.Errorf("resolving %s to a commit via %s: building the request: %w", version, url, err)
 	}
+	client := &http.Client{Timeout: apiTimeout, Transport: transport}
 	auth := ghtoken.Authorization()
 	if auth != "" {
 		req.Header.Set("Authorization", auth)
-		client = &http.Client{
-			Timeout:       client.Timeout,
-			Transport:     client.Transport,
-			CheckRedirect: keepTokenOnAPIOrigin,
-		}
+		client.Transport = ghtoken.Transport(transport)
+		client.CheckRedirect = keepTokenOnAPIOrigin
 	}
 	resp, err := client.Do(req)
 	if err != nil {

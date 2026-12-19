@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -1332,6 +1333,48 @@ func TestGitHubTokenInjection(t *testing.T) {
 			})
 		}
 	})
+}
+
+// The transport the injected token rides, end to end over real TLS:
+// ghtoken.Transport strips the HTTP/2 machinery whose debug tracer
+// prints header values, so the request must arrive on HTTP/1.1, never
+// on a negotiable h2 connection. The URL keeps api.github.com so the
+// injection branch itself runs; the dial override lands the request
+// on the local h2-capable server instead of GitHub.
+func TestGitHubTokenRidesAnHTTP1Transport(t *testing.T) {
+	const marker = "ghp_H1-WIRING-PROBE-51f0a2"
+	t.Setenv("GITHUB_TOKEN", marker)
+	observations := make(chan string, 1)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case observations <- r.Proto + "|" + r.Header.Get("Authorization"):
+		default:
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	// The throwaway test CA is not in the system pool; the TLS layer
+	// is not what this test exercises.
+	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, srv.Listener.Addr().String())
+	}
+	c := newBoundedClient(tr, "api.github.com")
+	if _, err := c.get(context.Background(), "https://api.github.com/repos/o/r/releases"); err != nil {
+		t.Fatalf("the authenticated fetch through the local server failed: %v", err)
+	}
+	select {
+	case got := <-observations:
+		if want := "HTTP/1.1|Bearer " + marker; got != want {
+			t.Errorf("the server saw %q, want %q — the request left the HTTP/1-only transport or lost its header", got, want)
+		}
+	default:
+		t.Fatal("the local server was never reached, so nothing proved the transport swap")
+	}
 }
 
 // The diagnostics rule over real TLS servers: a redirected 403 whose

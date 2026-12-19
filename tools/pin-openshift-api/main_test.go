@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -57,14 +61,10 @@ func TestResolveCommitGitHubToken(t *testing.T) {
 	const version = "v0.0.0-20240101000000-abcdef123456"
 	servedSHA := "abcdef123456" + strings.Repeat("0", 28)
 
-	client := func(rt *fakeTransport) *http.Client {
-		return &http.Client{Transport: rt, Timeout: apiTimeout}
-	}
-
 	t.Run("header present with a token", func(t *testing.T) {
 		t.Setenv("GITHUB_TOKEN", marker)
 		rt := &fakeTransport{status: http.StatusOK, body: `{"sha":"` + servedSHA + `"}`}
-		commit, err := resolveCommit(version, client(rt))
+		commit, err := resolveCommit(version, rt)
 		if err != nil {
 			t.Fatalf("resolveCommit: %v", err)
 		}
@@ -83,7 +83,7 @@ func TestResolveCommitGitHubToken(t *testing.T) {
 		t.Setenv("GITHUB_TOKEN", "")
 		t.Setenv("GH_TOKEN", "")
 		rt := &fakeTransport{status: http.StatusOK, body: `{"sha":"` + servedSHA + `"}`}
-		if _, err := resolveCommit(version, client(rt)); err != nil {
+		if _, err := resolveCommit(version, rt); err != nil {
 			t.Fatalf("resolveCommit: %v", err)
 		}
 		if len(rt.gotAuths) != 1 || rt.gotAuths[0] != "" {
@@ -108,7 +108,7 @@ func TestResolveCommitGitHubToken(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				_, err := resolveCommit(version, client(tc.rt))
+				_, err := resolveCommit(version, tc.rt)
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("resolveCommit returned %v, want an error naming %q", err, tc.wantErr)
 				}
@@ -132,7 +132,7 @@ func TestResolveCommitGitHubToken(t *testing.T) {
 			"http://api.github.com/repos/openshift/api/commits/abcdef123456",
 		} {
 			rt := &fakeTransport{status: http.StatusOK, body: `{"sha":"` + servedSHA + `"}`, redirect: target}
-			if _, err := resolveCommit(version, client(rt)); err != nil {
+			if _, err := resolveCommit(version, rt); err != nil {
 				t.Fatalf("resolveCommit through %s: %v", target, err)
 			}
 			if len(rt.gotAuths) != 2 || rt.gotAuths[0] != "Bearer "+marker || rt.gotAuths[1] != "" {
@@ -145,7 +145,7 @@ func TestResolveCommitGitHubToken(t *testing.T) {
 		t.Setenv("GITHUB_TOKEN", marker)
 		rt := &fakeTransport{status: http.StatusOK, body: `{"sha":"` + servedSHA + `"}`,
 			redirect: "https://api.github.com/repos/openshift/api/commits/abcdef123456"}
-		if _, err := resolveCommit(version, client(rt)); err != nil {
+		if _, err := resolveCommit(version, rt); err != nil {
 			t.Fatalf("resolveCommit: %v", err)
 		}
 		if len(rt.gotAuths) != 2 || rt.gotAuths[0] != "Bearer "+marker || rt.gotAuths[1] != "Bearer "+marker {
@@ -158,7 +158,7 @@ func TestResolveCommitGitHubToken(t *testing.T) {
 		t.Setenv("GH_TOKEN", "")
 		rt := &fakeTransport{status: http.StatusOK, body: `{"sha":"` + servedSHA + `"}`,
 			redirect: "https://hop.api.github.com/repos/openshift/api/commits/abcdef123456"}
-		if _, err := resolveCommit(version, client(rt)); err != nil {
+		if _, err := resolveCommit(version, rt); err != nil {
 			t.Fatalf("resolveCommit: %v", err)
 		}
 		if len(rt.gotURLs) != 2 {
@@ -170,4 +170,50 @@ func TestResolveCommitGitHubToken(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The transport the token rides, over a real TLS exchange:
+// ghtoken.Transport strips the HTTP/2 machinery whose debug tracer
+// prints header values, so the lookup must arrive on HTTP/1.1, never
+// on a negotiable h2 connection. The URL keeps api.github.com so the
+// token branch itself runs; the dial override lands the request on
+// the local h2-capable server instead of GitHub.
+func TestResolveCommitRidesAnHTTP1Transport(t *testing.T) {
+	const marker = "ghp_H1-WIRING-PROBE-3b9d77"
+	t.Setenv("GITHUB_TOKEN", marker)
+	servedSHA := "abcdef123456" + strings.Repeat("0", 28)
+	observations := make(chan string, 1)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case observations <- r.Proto + "|" + r.Header.Get("Authorization"):
+		default:
+		}
+		_, _ = w.Write([]byte(`{"sha":"` + servedSHA + `"}`))
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	// The throwaway test CA is not in the system pool; the TLS layer
+	// is not what this test exercises.
+	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, srv.Listener.Addr().String())
+	}
+	commit, err := resolveCommit("v0.0.0-20240101000000-abcdef123456", tr)
+	if err != nil {
+		t.Fatalf("resolveCommit through the local server: %v", err)
+	}
+	if commit != servedSHA {
+		t.Errorf("commit = %s, want the served SHA %s", commit, servedSHA)
+	}
+	select {
+	case got := <-observations:
+		if want := "HTTP/1.1|Bearer " + marker; got != want {
+			t.Errorf("the server saw %q, want %q — the request left the HTTP/1-only transport or lost its header", got, want)
+		}
+	default:
+		t.Fatal("the local server was never reached, so nothing proved the transport ride")
+	}
 }
