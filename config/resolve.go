@@ -67,9 +67,9 @@ func ValidatePrefix(prefix string) error {
 }
 
 // LoadFile reads and strictly decodes a config file. Unknown keys are
-// errors (a typo must not silently fall back to a default); so is a
-// file with more than one YAML document, and a float literal where an
-// integer is required (yaml.v3 would truncate count: 2.9 into 2).
+// errors (a typo must not silently fall back to a default); so are a
+// file with more than one YAML document and a float literal where an
+// integer is required.
 func LoadFile(path string) (*File, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -90,30 +90,21 @@ func LoadFile(path string) (*File, error) {
 	return &f, nil
 }
 
-// refuseFloatLiterals re-decodes the file's integer fields through
-// strictInt: yaml.v3 truncates float scalars silently into int fields
-// (count: 2.9 would become 2 clusters), the one decode defect the
-// strict pass above cannot raise. It runs only after that pass
-// succeeded, so every error yaml itself raises keeps its message, and
-// the values it decodes are discarded — the re-decodes exist to
-// refuse, not to read. One pass per field path, so the error carries
-// the field name.
+// refuseFloatLiterals re-decodes the file through fileGate, raising
+// the one defect the strict pass above cannot: yaml.v3 truncates float
+// scalars silently into int fields, so count: 2.9 would build 2
+// clusters and workers: 1.5 one worker node. It runs only after the
+// strict pass succeeded, so the only error it can add is a float
+// refusal; everything yaml itself raises keeps its message and
+// precedence. The gate exists to refuse, not to read — nothing it
+// decodes is kept. Its schema mirrors File in full because yaml.v3
+// guards against alias bombs as a ratio over the nodes a decode
+// visits: a partial gate visits fewer nodes and rejects alias-heavy
+// files the strict pass accepts. TestFileGateMirrorsFileSchema pins
+// the mirror.
 func refuseFloatLiterals(b []byte) error {
-	var countDoc struct {
-		Count *strictInt `yaml:"count"`
-	}
-	if err := decodeLenient(b, &countDoc); err != nil {
-		return fmt.Errorf("count: %w", err)
-	}
-	var workersDoc struct {
-		Clusters map[string]struct {
-			Workers *strictInt `yaml:"workers"`
-		} `yaml:"clusters"`
-	}
-	if err := decodeLenient(b, &workersDoc); err != nil {
-		return fmt.Errorf("clusters.*.workers: %w", err)
-	}
-	return nil
+	var gate fileGate
+	return decodeLenient(b, &gate)
 }
 
 // decodeLenient decodes the first YAML document of b without
@@ -126,21 +117,50 @@ func decodeLenient(b []byte, out any) error {
 	return nil
 }
 
-// strictInt is the decode gate for File's integer fields: a scalar
-// that resolves as a YAML float — decimal point, exponent, leading
-// dot, explicit !!float tag — is refused instead of truncated. Every
-// other scalar decodes exactly as a plain int field would.
-type strictInt int
+// fileGate mirrors File field-for-field, its two integer fields
+// swapped for refusing gate types. The mirror must track File exactly;
+// see refuseFloatLiterals for why a partial gate breaks.
+type fileGate struct {
+	Prefix        string                 `yaml:"prefix"`
+	Count         *strictCount           `yaml:"count"`
+	Profile       string                 `yaml:"profile"`
+	KindNodeImage string                 `yaml:"kindNodeImage"`
+	StateRoot     string                 `yaml:"stateRoot"`
+	Timeouts      Timeouts               `yaml:"timeouts"`
+	Clusters      map[string]clusterGate `yaml:"clusters"`
+	Profiles      map[string]Profile     `yaml:"profiles"`
+	Layers        map[string]yaml.Node   `yaml:"layers"`
+}
 
-func (s *strictInt) UnmarshalYAML(node *yaml.Node) error {
+// clusterGate mirrors ClusterOverride the same way.
+type clusterGate struct {
+	Profile string        `yaml:"profile"`
+	Workers strictWorkers `yaml:"workers"`
+}
+
+// strictCount and strictWorkers refuse the one scalar class yaml.v3
+// silently truncates into an int: anything resolving as a YAML float —
+// decimal point, exponent, leading dot, explicit !!float tag. Every
+// other node they accept untouched, because the strict pass has
+// already type-checked it and the gate keeps nothing it decodes. One
+// type per field: a single gate decode cannot tell an unmarshaler its
+// path, so each type bakes its field name into the refusal message.
+type strictCount struct{}
+
+func (*strictCount) UnmarshalYAML(node *yaml.Node) error {
+	return refuseFloat(node, "count")
+}
+
+type strictWorkers struct{}
+
+func (*strictWorkers) UnmarshalYAML(node *yaml.Node) error {
+	return refuseFloat(node, "clusters.*.workers")
+}
+
+func refuseFloat(node *yaml.Node, field string) error {
 	if node.ShortTag() == "!!float" {
-		return fmt.Errorf("the literal %q resolves as a floating-point number, not an integer", node.Value)
+		return fmt.Errorf("%s: the literal %q resolves as a floating-point number, not an integer", field, node.Value)
 	}
-	var v int
-	if err := node.Decode(&v); err != nil {
-		return err
-	}
-	*s = strictInt(v)
 	return nil
 }
 
