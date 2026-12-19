@@ -8,21 +8,36 @@ import (
 	"testing"
 )
 
-// fakeTransport answers the one GitHub API request without dialing,
-// recording the URL and the Authorization header it was called with.
+// fakeTransport answers the GitHub API request without dialing,
+// recording each request's URL and Authorization header. redirect,
+// when set, is served once as the first response's Location; the
+// client's redirect policy then decides whether the hop is re-issued
+// with the header still attached.
 type fakeTransport struct {
-	status  int
-	body    string
-	err     error
-	gotURL  string
-	gotAuth string
+	status   int
+	body     string
+	err      error
+	redirect string
+	gotURLs  []string
+	gotAuths []string
 }
 
 func (f *fakeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	f.gotURL = req.URL.String()
-	f.gotAuth = req.Header.Get("Authorization")
+	f.gotURLs = append(f.gotURLs, req.URL.String())
+	f.gotAuths = append(f.gotAuths, req.Header.Get("Authorization"))
 	if f.err != nil {
 		return nil, f.err
+	}
+	if f.redirect != "" {
+		location := f.redirect
+		f.redirect = ""
+		return &http.Response{
+			StatusCode: http.StatusFound,
+			Status:     fmt.Sprintf("%d %s", http.StatusFound, http.StatusText(http.StatusFound)),
+			Header:     http.Header{"Location": {location}},
+			Body:       io.NopCloser(strings.NewReader("")),
+			Request:    req,
+		}, nil
 	}
 	return &http.Response{
 		StatusCode: f.status,
@@ -35,7 +50,8 @@ func (f *fakeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // TestResolveCommitGitHubToken pins the commit lookup's token
 // contract: a token from the environment is attached as the
-// request's Bearer header, and no failure path ever echoes it.
+// request's Bearer header, forwarded only to the exact https API
+// origin, and no failure path ever echoes it.
 func TestResolveCommitGitHubToken(t *testing.T) {
 	const marker = "ghp-RESOLVE-TEST-MARKER-7c1e44"
 	// A pseudo-version: the lookup resolves its 12-hex suffix, and the
@@ -57,11 +73,11 @@ func TestResolveCommitGitHubToken(t *testing.T) {
 		if commit != servedSHA {
 			t.Errorf("commit = %s, want %s", commit, servedSHA)
 		}
-		if rt.gotURL != "https://api.github.com/repos/openshift/api/commits/abcdef123456" {
-			t.Errorf("the request addressed %s, want the pseudo-version's commit prefix on the commits API", rt.gotURL)
+		if len(rt.gotURLs) != 1 || rt.gotURLs[0] != "https://api.github.com/repos/openshift/api/commits/abcdef123456" {
+			t.Errorf("the request addressed %q, want the pseudo-version's commit prefix on the commits API", rt.gotURLs)
 		}
-		if rt.gotAuth != "Bearer "+marker {
-			t.Errorf("Authorization header = %q, want the planted token", rt.gotAuth)
+		if len(rt.gotAuths) != 1 || rt.gotAuths[0] != "Bearer "+marker {
+			t.Errorf("Authorization header = %q, want the planted token", rt.gotAuths)
 		}
 	})
 
@@ -72,19 +88,24 @@ func TestResolveCommitGitHubToken(t *testing.T) {
 		if _, err := resolveCommit(version, client(rt)); err != nil {
 			t.Fatalf("resolveCommit: %v", err)
 		}
-		if rt.gotAuth != "" {
-			t.Errorf("Authorization header = %q, want none without a token", rt.gotAuth)
+		if len(rt.gotAuths) != 1 || rt.gotAuths[0] != "" {
+			t.Errorf("Authorization header = %q, want none without a token", rt.gotAuths)
 		}
 	})
 
 	t.Run("never in any diagnostic", func(t *testing.T) {
 		t.Setenv("GITHUB_TOKEN", marker)
+		// Each response echoes the token back — the shape a hostile
+		// or broken endpoint produces. An authenticated failure must
+		// answer with the fixed reason alone.
 		cases := []struct {
 			name    string
 			rt      *fakeTransport
 			wantErr string
 		}{
-			{"a non-200 status", &fakeTransport{status: http.StatusNotFound, body: "Not Found"}, "unexpected status 404"},
+			{"a non-200 body echoing the token", &fakeTransport{status: http.StatusUnauthorized, body: "bad credentials: " + marker + " rejected"}, "unexpected status 401"},
+			{"a served sha echoing the token", &fakeTransport{status: http.StatusOK, body: `{"sha":"Bearer ` + marker + `"}`}, "did not return a full SHA"},
+			{"a redirect Location echoing the token", &fakeTransport{status: http.StatusFound, redirect: "https://api.github.com/leak\x07" + marker}, "the request failed"},
 			{"a transport failure", &fakeTransport{err: fmt.Errorf("connection reset by peer")}, "resolving v0.0.0"},
 		}
 		for _, tc := range cases {
@@ -96,10 +117,59 @@ func TestResolveCommitGitHubToken(t *testing.T) {
 				if strings.Contains(err.Error(), marker) {
 					t.Errorf("the failure leaked the planted token: %v", err)
 				}
-				if tc.rt.gotAuth != "Bearer "+marker {
-					t.Errorf("the failing exchange never carried the token, so nothing proved the no-leak rule: %q", tc.rt.gotAuth)
+				if len(tc.rt.gotAuths) != 1 || tc.rt.gotAuths[0] != "Bearer "+marker {
+					t.Errorf("the failing exchange never carried the token, so nothing proved the no-leak rule: %q", tc.rt.gotAuths)
 				}
 			})
+		}
+	})
+
+	t.Run("redirects keep the token on the exact API origin", func(t *testing.T) {
+		// net/http's own copying rule forwards Authorization to a
+		// subdomain of the original host and across a same-host
+		// scheme change — both hops must arrive without the header.
+		t.Setenv("GITHUB_TOKEN", marker)
+		for _, target := range []string{
+			"https://hop.api.github.com/repos/openshift/api/commits/abcdef123456",
+			"http://api.github.com/repos/openshift/api/commits/abcdef123456",
+		} {
+			rt := &fakeTransport{status: http.StatusOK, body: `{"sha":"` + servedSHA + `"}`, redirect: target}
+			if _, err := resolveCommit(version, client(rt)); err != nil {
+				t.Fatalf("resolveCommit through %s: %v", target, err)
+			}
+			if len(rt.gotAuths) != 2 || rt.gotAuths[0] != "Bearer "+marker || rt.gotAuths[1] != "" {
+				t.Errorf("Authorization headers after the redirect to %s = %q, want the token on the origin request and none on the hop", target, rt.gotAuths)
+			}
+		}
+	})
+
+	t.Run("a hop back to the API origin keeps the token", func(t *testing.T) {
+		t.Setenv("GITHUB_TOKEN", marker)
+		rt := &fakeTransport{status: http.StatusOK, body: `{"sha":"` + servedSHA + `"}`,
+			redirect: "https://api.github.com/repos/openshift/api/commits/abcdef123456"}
+		if _, err := resolveCommit(version, client(rt)); err != nil {
+			t.Fatalf("resolveCommit: %v", err)
+		}
+		if len(rt.gotAuths) != 2 || rt.gotAuths[0] != "Bearer "+marker || rt.gotAuths[1] != "Bearer "+marker {
+			t.Errorf("Authorization headers = %q, want the token on both api.github.com requests", rt.gotAuths)
+		}
+	})
+
+	t.Run("anonymous redirects keep the client's default following", func(t *testing.T) {
+		t.Setenv("GITHUB_TOKEN", "")
+		t.Setenv("GH_TOKEN", "")
+		rt := &fakeTransport{status: http.StatusOK, body: `{"sha":"` + servedSHA + `"}`,
+			redirect: "https://hop.api.github.com/repos/openshift/api/commits/abcdef123456"}
+		if _, err := resolveCommit(version, client(rt)); err != nil {
+			t.Fatalf("resolveCommit: %v", err)
+		}
+		if len(rt.gotURLs) != 2 {
+			t.Fatalf("the anonymous request made %d requests, want the redirect followed under the default policy", len(rt.gotURLs))
+		}
+		for i, auth := range rt.gotAuths {
+			if auth != "" {
+				t.Errorf("request %d carried Authorization %q, want none without a token", i, auth)
+			}
 		}
 	})
 }

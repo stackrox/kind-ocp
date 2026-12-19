@@ -1223,20 +1223,23 @@ func TestGitHubTokenInjection(t *testing.T) {
 		singleAuth(t, tr, "Bearer quay-anonymous-token", "the explicitly authorized request")
 	})
 
-	t.Run("stripped on a redirect hop off api.github.com", func(t *testing.T) {
+	t.Run("stripped on a redirect hop to a subdomain of api.github.com", func(t *testing.T) {
+		// net/http's own copying rule forwards Authorization to a
+		// subdomain of the original host, so this hop is the one
+		// that distinguishes the package's strip from the default.
 		t.Setenv("GITHUB_TOKEN", marker)
-		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.github.com", "hop.example.test")
+		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.github.com", "hop.api.github.com")
 		tr.files["https://api.github.com/redirect"] = fakeResponse{
 			status: 302,
-			header: http.Header{"Location": {"https://hop.example.test/target"}},
+			header: http.Header{"Location": {"https://hop.api.github.com/target"}},
 		}
-		tr.files["https://hop.example.test/target"] = fakeResponse{status: 200, body: "ok"}
+		tr.files["https://hop.api.github.com/target"] = fakeResponse{status: 200, body: "ok"}
 		if _, err := c.get(context.Background(), "https://api.github.com/redirect"); err != nil {
-			t.Fatalf("the off-host redirect was refused: %v", err)
+			t.Fatalf("the subdomain redirect was refused: %v", err)
 		}
 		auths := tr.sentAuthorizations()
 		if len(auths) != 2 || auths[0] != "Bearer "+marker || auths[1] != "" {
-			t.Errorf("Authorization headers = %q, want the token on the api.github.com request and none on the hop", auths)
+			t.Errorf("Authorization headers = %q, want the token on the api.github.com request and none on the subdomain hop", auths)
 		}
 	})
 
@@ -1259,8 +1262,8 @@ func TestGitHubTokenInjection(t *testing.T) {
 
 	t.Run("an explicit Authorization keeps its redirect semantics", func(t *testing.T) {
 		// The quay handshake's token must survive a same-domain hop
-		// untouched — the per-hop strip is keyed on the injected
-		// header alone.
+		// untouched — the strip is keyed on a chain that started on
+		// api.github.com, and this one started on quay.io.
 		t.Setenv("GITHUB_TOKEN", marker)
 		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "quay.io", "*.quay.io")
 		tr.files["https://quay.io/v2/o/r/manifests/tag"] = fakeResponse{

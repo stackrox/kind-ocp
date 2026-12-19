@@ -163,11 +163,9 @@ func (c *boundedClient) getAuthorized(ctx context.Context, rawURL, accept, autho
 	if err != nil {
 		return nil, fmt.Errorf("fetching %s: %w", rawURL, err)
 	}
-	injectedAuth := false
 	if authorization == "" && u.Host == apiGitHubHost {
 		if h := ghtoken.Authorization(); h != "" {
 			authorization = h
-			injectedAuth = true
 		}
 	}
 	// The standard client follows redirects itself; every per-hop rule
@@ -175,11 +173,9 @@ func (c *boundedClient) getAuthorized(ctx context.Context, rawURL, accept, autho
 	// copying the original request's headers onto the hop request and
 	// before the hop is sent. Client.Timeout spans the whole attempt.
 	client := &http.Client{
-		Transport: c.transport,
-		Timeout:   c.timeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return c.checkRedirect(req, via, injectedAuth)
-		},
+		Transport:     c.transport,
+		Timeout:       c.timeout,
+		CheckRedirect: c.checkRedirect,
 	}
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -267,18 +263,20 @@ var (
 // the previous hop, and before the hop is sent. That ordering makes
 // this the right place for the per-hop rules: the derived Referer
 // is upstream-controlled text once a redirect has been followed, so it
-// is deleted; the injected GitHub token must stay on api.github.com
+// is deleted; the injected GitHub token is attached only to a chain
+// whose first request went to api.github.com, and it must stay there
 // whatever net/http's own sensitive-header copying rule or the
-// allowlist would let onto a hop, so it is deleted there (an explicit
-// authorization — the registry handshake's token — keeps its exact
-// copying semantics); and the hop must pass the same destination rule
-// as the original URL. The chain is bounded at maxRedirects requests.
-func (c *boundedClient) checkRedirect(req *http.Request, via []*http.Request, injectedAuth bool) error {
+// allowlist would let onto a hop, so a hop off that host deletes the
+// header — a chain that started anywhere else, the registry
+// handshake's explicit token included, keeps net/http's own copying
+// semantics; and the hop must pass the same destination rule as the
+// original URL. The chain is bounded at maxRedirects requests.
+func (c *boundedClient) checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return errRedirectsExhausted
 	}
 	req.Header.Del("Referer")
-	if injectedAuth && req.URL.Host != apiGitHubHost {
+	if via[0].URL.Host == apiGitHubHost && req.URL.Host != apiGitHubHost {
 		req.Header.Del("Authorization")
 	}
 	return allowedDestination(req.URL, c.allowedHosts)

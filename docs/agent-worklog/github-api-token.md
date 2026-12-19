@@ -5,6 +5,61 @@ optional credential, and nothing else changes. Standing design:
 docs/design/pins-staleness-job.md (the job's workflow contract);
 PLAN.md §7 holds the round's roadmap item.
 
+## 2026-12-19 — the review rework: fixed-reason authenticated diagnostics, the exact-origin redirect rule, and a standalone tokenprobe scenario (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit (review round on `2498adf`)
+
+### What
+The review gate found the token could still escape in four places;
+each P1 is closed with its proof:
+
+- **pin-openshift-api**: an authenticated lookup now forwards the
+  token only to the exact `https://api.github.com` origin — net/http
+  would otherwise forward Authorization to subdomains and across
+  same-host scheme changes (a custom CheckRedirect drops the header
+  off-origin; the anonymous request keeps the passed client and its
+  default following untouched). Authenticated failures report fixed
+  reasons and the numeric status alone: a non-200 body, a reason
+  phrase, a served SHA, or a wrapped Do error quoting a malformed
+  Location are upstream text that can echo the token, so none is
+  quoted; anonymous diagnostics keep their pre-round shape. Tests
+  feed responses that echo the planted marker through each path, and
+  the redirect assertions were mutation-proven to fail if the custom
+  rule is removed (net/http's own copying would forward the token).
+- **local-gate.sh**: the pin-resolution curl now suppresses xtrace
+  while the token is in scope (xtrace prints expanded values), feeds
+  the header on stdin via `-H @-` (never argv, where ps would see
+  it), and puts `-q` first so a curlrc `--verbose`/`--trace` entry
+  cannot log it; the anonymous curl stays the pre-round invocation.
+  The hermetic probe no longer recurses into the whole yaml scenario
+  on every run: it is the `tokenprobe` scenario (also part of `all`),
+  running only `gate_pins_resolve` — the extracted pin-resolution
+  function the yaml scenario itself calls — against a curl shim with
+  xtrace forced on. A normal `yaml` run is byte-identical to the
+  pre-round gate (diffed live).
+- **check-pins**: `checkRedirect` derives the GitHub strip rule from
+  the chain's first request (`via[0]`) instead of a threaded
+  `injectedAuth` flag, per review; the redirect-strip test now uses
+  an allowed subdomain of api.github.com — a hop net/http itself
+  would forward to — so the assertion fails if the custom rule is
+  removed (mutation-proven).
+- **workflow contract**: the location-independence ban now refuses
+  both `tools/check-pins` and `workflow-staging`, with a mutation
+  per string.
+
+### Verification
+- `go test ./tools/pin-openshift-api/ ./tools/check-pins/` green,
+  including the marker-echo failure cases and the redirect-policy
+  subtests; mutation runs (strip disabled, suppression removed, ban
+  narrowed) each failed the asserting test before the restore.
+- `bash tools/local-gate.sh tokenprobe` ALL PASS hermetically;
+  `bash tools/local-gate.sh yaml` (token-free) ALL PASS and its
+  output diffs empty against the 35c85e1 gate script run side by
+  side; a live `bash -x` run with a planted fake token dies on the
+  expected HTTP 401 with the marker in neither output nor trace.
+- `make test` and `make lint` green.
+
 ## 2026-12-19 — the concise pass: one home per commentary fact (run_00mxu1etrj_a19df1822bd7, branch github-api-token)
 
 **Status:** gate-feedback remediation inside the round's increments

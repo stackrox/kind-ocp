@@ -36,10 +36,7 @@ import (
 
 // workflowStagedPath is the pre-placement authoring path, relative
 // to this package: the complete next workflow while a round stages
-// it. workflowPlacedPath is the operative file GitHub runs. While
-// both exist the staged copy is the contract's subject — it is the
-// bytes the owner session will git mv into place byte-identically,
-// and the operative file is the pre-round version it will replace.
+// it. workflowPlacedPath is the operative file GitHub runs.
 const (
 	workflowStagedPath = "../../workflow-staging/pins-stale.yaml"
 	workflowPlacedPath = "../../.github/workflows/pins-stale.yaml"
@@ -218,8 +215,8 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 	if strings.Contains(string(body), "secrets.") {
 		return fmt.Errorf("the workflow must not reference secrets — the checks read public upstream APIs only")
 	}
-	if strings.Contains(string(body), "tools/check-pins") {
-		return fmt.Errorf(`the workflow must not contain the string "tools/check-pins" — the job works from the repository root through make, and the authorized move must stay a pure git mv`)
+	if strings.Contains(string(body), "tools/check-pins") || strings.Contains(string(body), "workflow-staging") {
+		return fmt.Errorf(`the workflow must not contain the strings "tools/check-pins" or "workflow-staging" — the job works from the repository root through make, and the authorized move must stay a pure git mv`)
 	}
 
 	var wf workflowShape
@@ -535,7 +532,10 @@ func TestPinsStaleWorkflowContractMutations(t *testing.T) {
 		}, want: "must not reference secrets"},
 		{name: "staged path named in the file", mutate: func() string {
 			return mutationWorkflow + "# staged at tools/check-pins/workflow.yaml\n"
-		}, want: `must not contain the string "tools/check-pins"`},
+		}, want: `must not contain the strings "tools/check-pins" or "workflow-staging"`},
+		{name: "staging directory named in the file", mutate: func() string {
+			return mutationWorkflow + "# staged under workflow-staging/pins-stale.yaml\n"
+		}, want: `must not contain the strings "tools/check-pins" or "workflow-staging"`},
 	}
 
 	for _, tc := range cases {
