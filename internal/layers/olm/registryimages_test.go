@@ -249,4 +249,47 @@ func TestPinnedImagesWithLocalManifestFiles(t *testing.T) {
 			t.Errorf("error = %v, want it to name the compiled reviewed digest", err)
 		}
 	})
+
+	// The preflight reads each local file once, in the place that owns
+	// it: crds.yaml in the loop here, a non-default version's olm.yaml
+	// in the override image lookup. Corrupt bytes in either must still
+	// refuse the create — the split must not drop a check.
+	t.Run("a non-default version's corrupt local crds.yaml refuses", func(t *testing.T) {
+		dir := t.TempDir()
+		crdPath := filepath.Join(dir, crdsManifest)
+		if err := os.WriteFile(crdPath, []byte("not the reviewed crds"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		settingsYAML := fmt.Sprintf("olm:\n  version: v0.47.0\n  crdManifestsDigest: %s\n  olmManifestsDigest: %s\n  crdManifestsFile: %s\n  olmManifestsFile: %s\n",
+			sha256Hex([]byte("reviewed crds bytes")), sha256Hex([]byte("unused")), crdPath, filepath.Join(dir, olmManifest))
+		_, err := Layer{}.PinnedImages(context.Background(), envWithSettings(t, settingsYAML))
+		if err == nil || !strings.Contains(err.Error(), "digest") {
+			t.Fatalf("PinnedImages(corrupt local crds.yaml, override) = %v, want the digest mismatch to refuse", err)
+		}
+		if !strings.Contains(err.Error(), crdPath) {
+			t.Errorf("error = %v, want it to name the configured path", err)
+		}
+	})
+
+	t.Run("a non-default version's corrupt local olm.yaml refuses", func(t *testing.T) {
+		dir := t.TempDir()
+		crdPath := filepath.Join(dir, crdsManifest)
+		olmPath := filepath.Join(dir, olmManifest)
+		crdBody := "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: clusterserviceversions.operators.coreos.com\n"
+		if err := os.WriteFile(crdPath, []byte(crdBody), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(olmPath, []byte("not the reviewed olm"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		settingsYAML := fmt.Sprintf("olm:\n  version: v0.47.0\n  crdManifestsDigest: %s\n  olmManifestsDigest: %s\n  crdManifestsFile: %s\n  olmManifestsFile: %s\n",
+			sha256Hex([]byte(crdBody)), sha256Hex([]byte("reviewed olm bytes")), crdPath, olmPath)
+		_, err := Layer{}.PinnedImages(context.Background(), envWithSettings(t, settingsYAML))
+		if err == nil || !strings.Contains(err.Error(), "digest") {
+			t.Fatalf("PinnedImages(corrupt local olm.yaml, override) = %v, want the digest mismatch to refuse", err)
+		}
+		if !strings.Contains(err.Error(), olmPath) {
+			t.Errorf("error = %v, want it to name the configured path", err)
+		}
+	})
 }

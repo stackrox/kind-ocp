@@ -811,6 +811,78 @@ func TestFetchRelease(t *testing.T) {
 			t.Errorf("error = %v, want it to name the compiled reviewed digest %q", err, reviewedReleaseDigests[crdsManifest])
 		}
 	})
+
+	// The fetch path caps a manifest body at kube.MaxManifestBytes; a
+	// configured local file above the cap is the same wrong-file shape
+	// and must be refused during the read, not buffered whole.
+	t.Run("a local manifest file over the fetch cap refuses", func(t *testing.T) {
+		dir := t.TempDir()
+		s := overrideSettings(strings.Repeat("c", 64), strings.Repeat("d", 64))
+		s.CrdManifestsFile = filepath.Join(dir, crdsManifest)
+		s.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		f, err := os.Create(s.CrdManifestsFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Truncate, not write: the bytes are never read past the cap.
+		if err := f.Truncate(kube.MaxManifestBytes + 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		_, err = fetchRelease(context.Background(), &refusingTransport{t: t}, s, testRetryWindow, testRetryInterval)
+		if err == nil || !strings.Contains(err.Error(), "exceeds") {
+			t.Fatalf("fetchRelease(oversized local file) = %v, want the size refusal", err)
+		}
+		for _, want := range []string{s.CrdManifestsFile, s.CrdManifestsDigest} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %v, want it to name %q", err, want)
+			}
+		}
+	})
+
+	// A directory at the configured path must refuse without a request:
+	// the delivery takes regular files, and a read of a directory is a
+	// platform error at best.
+	t.Run("a directory as a local manifest refuses", func(t *testing.T) {
+		dir := t.TempDir()
+		s := overrideSettings(strings.Repeat("c", 64), strings.Repeat("d", 64))
+		s.CrdManifestsFile = dir
+		s.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		_, err := fetchRelease(context.Background(), &refusingTransport{t: t}, s, testRetryWindow, testRetryInterval)
+		if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("fetchRelease(directory) = %v, want the regular-file refusal", err)
+		}
+	})
+
+	// Bytes that verify but do not decode must name their source — the
+	// URL for a fetch, the configured path for a local file — or the
+	// error points nowhere.
+	t.Run("an undecodable manifest names its source", func(t *testing.T) {
+		const undecodable = "apiVersion: [\n"
+		tr := &fileTransport{bodies: map[string]string{crdsManifest: undecodable}}
+		s := overrideSettings(sha256Hex([]byte(undecodable)), sha256Hex([]byte("unused")))
+		_, err := fetchRelease(context.Background(), tr, s, testRetryWindow, testRetryInterval)
+		if err == nil {
+			t.Fatal("fetchRelease(undecodable body) succeeded, want a decode refusal")
+		}
+		const wantURL = "https://github.com/operator-framework/operator-lifecycle-manager/releases/download/v0.47.0/crds.yaml"
+		if !strings.Contains(err.Error(), wantURL) {
+			t.Errorf("error = %v, want it to name the fetched URL %q", err, wantURL)
+		}
+
+		dir := t.TempDir()
+		s.CrdManifestsFile = filepath.Join(dir, crdsManifest)
+		s.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		if err := os.WriteFile(s.CrdManifestsFile, []byte(undecodable), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = fetchRelease(context.Background(), &refusingTransport{t: t}, s, testRetryWindow, testRetryInterval)
+		if err == nil || !strings.Contains(err.Error(), s.CrdManifestsFile) {
+			t.Fatalf("fetchRelease(undecodable local file) = %v, want the configured path named", err)
+		}
+	})
 }
 
 // refusingTransport fails the test on any request: the proof that a

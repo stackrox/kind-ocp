@@ -124,12 +124,13 @@ of renaming them — the identifier is also the registry and config key.
   unverified. An override changes where verified bytes come from,
   never what is accepted: the olm layer's local-manifest settings
   (`crdManifestsFile`/`olmManifestsFile`, both or neither, absolute
-  paths) deliver the release's two files from disk with no request,
-  and the bytes answer to the same effective digest table — a missing
-  file or a mismatch is a hard error, refusing the create at the
-  preflight on plans that create a fresh cluster and at apply
-  otherwise (a local file is a deterministic input, so the
-  certain-failure rule applies).
+  paths) deliver the release's two files from disk with no request —
+  a regular file, read without blocking under the fetch path's byte
+  cap — and the bytes answer to the same effective digest table: a
+  missing, non-regular, oversized, or mismatching file is a hard
+  error, refusing the create at the preflight on plans that create a
+  fresh cluster and at apply otherwise (a local file is a
+  deterministic input, so the certain-failure rule applies).
 
   Pinned upstream content is applied verbatim, never edited: the
   openshift/api CRDs are digest-verified bytes, so upstream shapes carry

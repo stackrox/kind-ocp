@@ -33,12 +33,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -253,7 +253,7 @@ func (s settings) localManifestPath(file string) string {
 func readLocalManifest(s settings, file string) ([]byte, error) {
 	path := s.localManifestPath(file)
 	want := s.manifestDigests()[file]
-	body, err := os.ReadFile(path)
+	body, err := readLocalFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("OLM %s %s: reading the local file %s (want sha256:%s): %w", s.Version, file, path, want, err)
 	}
@@ -261,6 +261,50 @@ func readLocalManifest(s settings, file string) ([]byte, error) {
 		return nil, fmt.Errorf("the local %s: %w", path, err)
 	}
 	return body, nil
+}
+
+// readLocalFile reads one configured manifest file under the fetch
+// path's byte cap. The regular-file check runs against the opened file,
+// not the path — the path could be swapped between a stat and the open;
+// the opened file cannot.
+func readLocalFile(path string) ([]byte, error) {
+	f, err := openLocalFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file (mode %s)", path, info.Mode())
+	}
+	// One byte past the bound distinguishes "at the bound" from "over
+	// it" without a second read.
+	b, err := io.ReadAll(io.LimitReader(f, kube.MaxManifestBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > kube.MaxManifestBytes {
+		return nil, fmt.Errorf("%s exceeds the %d-byte manifest cap", path, kube.MaxManifestBytes)
+	}
+	return b, nil
+}
+
+// manifestSource names where one manifest's bytes came from — the
+// configured local path, or the release URL — so a decode failure
+// points at the bytes that failed to decode.
+func manifestSource(s settings, file string) string {
+	if path := s.localManifestPath(file); path != "" {
+		return path
+	}
+	if url, err := releaseManifestURL(s.Version, file); err == nil {
+		return url
+	}
+	// decodeSettings already validated the version; the filename is the
+	// defensive fallback.
+	return file
 }
 
 // releaseManifestURL builds the download URL for one file of an OLM
@@ -308,7 +352,14 @@ func (Layer) PinnedImages(ctx context.Context, env layers.Env) ([]layers.PinnedI
 		return nil, err
 	}
 	if s.localManifests() {
-		for _, file := range []string{crdsManifest, olmManifest} {
+		// The non-default version's olm.yaml gets its one verified read
+		// from the override image lookup below; the default release has
+		// no such read, so this loop verifies both of its files.
+		files := []string{crdsManifest}
+		if s.Version == DefaultVersion {
+			files = append(files, olmManifest)
+		}
+		for _, file := range files {
 			if _, err := readLocalManifest(s, file); err != nil {
 				return nil, err
 			}
@@ -364,7 +415,7 @@ func overrideReleaseImages(ctx context.Context, log *slog.Logger, transport http
 	}
 	objs, err := kube.DecodeManifests(bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("manifest %s: %w", olmManifest, err)
+		return nil, fmt.Errorf("manifest %s: %w", manifestSource(s, olmManifest), err)
 	}
 	return deploymentImages(objs), nil
 }
@@ -536,7 +587,7 @@ func fetchRelease(ctx context.Context, transport http.RoundTripper, s settings, 
 		}
 		fileObjs, err := kube.DecodeManifests(bytes.NewReader(body))
 		if err != nil {
-			return nil, fmt.Errorf("manifest %s: %w", file, err)
+			return nil, fmt.Errorf("manifest %s: %w", manifestSource(s, file), err)
 		}
 		objs = append(objs, fileObjs...)
 	}

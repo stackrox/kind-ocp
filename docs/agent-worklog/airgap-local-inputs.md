@@ -3,6 +3,48 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 1 review-gate fixes: bounded, non-blocking local reads (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- The local manifest read requires a regular file and reads at most
+  the fetch path's cap: `kube.MaxManifestBytes` (64 MiB) is now
+  exported and shared by the fetch and the local path.
+- The open is non-blocking (`O_NONBLOCK`, build-tagged unix like the
+  fscheck ownership stubs): a FIFO at the configured path refuses
+  instead of stalling preflight despite cancellation.
+- The preflight no longer reads and hashes a non-default version's
+  local olm.yaml twice — the loop checks crds.yaml (plus the default
+  release's olm.yaml), the override image lookup performs olm.yaml's
+  one verified read.
+- Manifest decode failures name their source: the URL for a fetch, the
+  configured path for a local file.
+
+### Why
+Review-gate findings on increment 1 at e8d9a6c: P1 — `os.ReadFile`
+could block on a FIFO and buffer a file past the fetch cap; P2 — the
+duplicate local olm.yaml read; P3 — decode errors named only the
+release filename.
+
+### How
+- `readLocalFile`: non-blocking open, fstat of the opened file (the
+  type check covers what is actually read, not the racy path), bounded
+  `LimitReader`+1 read — the openshift/api cache reader's shape.
+- No private-ownership check on OLM inputs (review: read-only assets,
+  not state credentials; increment 2's CRD entries carry that rule).
+
+### Testing / verification
+- New unit tests: FIFO refusal fast (mutation-proven: a plain open
+  fails the test at its 5s bound), directory refusal, over-cap
+  refusal, decode-source naming (URL and local path), non-default
+  corrupt local crds.yaml/olm.yaml preflight refusals. Suite and lint
+  re-run green.
+
+### Follow-ups
+- Increments 2–5 (PLAN §7) unchanged.
+
 ## 2026-12-19 — Increment 1: OLM local manifest files (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; round continues (increments 2–5 pending), draft PR to follow the gate cycle
