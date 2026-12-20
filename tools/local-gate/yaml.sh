@@ -7,6 +7,12 @@
 #             environment rides the Authorization header; injection,
 #             pin-shape, and step-sequence invariants hold — over
 #             the four actions and the self-test explicitly, by name
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs. The disable: the check patterns quote ${{ }} (and
+# the fixed strings the install step must carry) verbatim in single
+# quotes; expansion is exactly what they must not do.
+# shellcheck shell=bash disable=SC2016
 
 # gate_pins_resolve — the remote-uses: pin resolution the yaml
 # scenario runs. A correctly-shaped SHA can still name no commit

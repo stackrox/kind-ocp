@@ -3,6 +3,12 @@
 # the action drivers, and the shared fixtures. Sourced by
 # tools/local-gate.sh, which sets REPO and runs everything under its
 # own `set -euo pipefail`; never executed standalone.
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs. The disable: the recorded wiring quotes GitHub's
+# ${{ }} expressions verbatim in single quotes; expansion is
+# exactly the bug those literals exist to catch.
+# shellcheck shell=bash disable=SC2016
 
 # The operative action tree: create, delete, the LoadBalancer pair,
 # and the shared lib live here, and nothing remains under a
@@ -15,7 +21,10 @@ SELF_TEST_STAGED_YML="$REPO/tools/ci/action-self-test-staging.yaml"
 STAGED_ACTIONS="$REPO/tools/ci/action-staging"
 CREATE_YML="$OPERATIVE_ACTIONS/create/action.yml"
 DELETE_YML="$OPERATIVE_ACTIONS/delete/action.yml"
+# Read by the lb scenario only; the linter checks one file at a time.
+# shellcheck disable=SC2034
 START_YML="$OPERATIVE_ACTIONS/start-load-balancer/action.yml"
+# shellcheck disable=SC2034
 STOP_YML="$OPERATIVE_ACTIONS/stop-load-balancer/action.yml"
 
 die() {
@@ -591,7 +600,10 @@ $supplied_keys"
         export CLOUD_PROVIDER_KIND_REGISTRY_URL=ambient-registry.invalid
         ;;
     esac
-    export PATH="${GATE_PATH_PREPEND:+${GATE_PATH_PREPEND}:}$(gate_path "$work")"
+    # Resolve before exporting: an inline export would mask a
+    # gate_path failure and hand the step a half-built PATH.
+    step_path="${GATE_PATH_PREPEND:+${GATE_PATH_PREPEND}:}$(gate_path "$work")"
+    export PATH="$step_path"
     cd "$work" || exit 1
     bash -c "$script"
   ) >"$log" 2>&1 || rc=$?

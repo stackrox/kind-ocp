@@ -4,6 +4,10 @@
 #
 #   spaced  D: a state root containing a space keeps the clusters
 #             JSON valid and usable
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs.
+# shellcheck shell=bash
 
 gate_spaced() {
   local work="$GATE_ROOT/spaced" rid="${RUN_ID}3"
@@ -12,7 +16,10 @@ gate_spaced() {
   run_create_action "$work" "$rid" "profile=minimal" "state_root=$spaced_root" \
     || die "the create action failed under the spaced state root (see the step log above)"
 
-  export PATH="$(gate_path "$work")"
+  # Resolve before exporting: an inline export would mask a
+  # gate_path failure and hand the steps a half-built PATH.
+  gate_path_value="$(gate_path "$work")"
+  export PATH="$gate_path_value"
   local prefix clusters name kc
   prefix="$(github_output_get "$work/step-outputs/scope.output" prefix)"
   clusters="$(github_output_get "$work/step-outputs/clusters.output" clusters)"

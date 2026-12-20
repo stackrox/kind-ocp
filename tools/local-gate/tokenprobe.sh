@@ -9,6 +9,12 @@
 #             no Authorization is sent, the recorded argv keeps the
 #             anonymous original's flags, and the curl's xtrace line
 #             survives
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs. The disable: the shim heredoc lines are shell source
+# quoted verbatim in single quotes; expanding them at gate runtime
+# would build a different shim than the probe pins.
+# shellcheck shell=bash disable=SC2016
 
 gate_tokenprobe() {
   local shimdir record stdin_record marker out with_auth total_calls with_q anon_open anon_urls anon_args
@@ -33,6 +39,9 @@ gate_tokenprobe() {
   : >"$record"; : >"$stdin_record"
   out="$GATE_ROOT/pins-with-token.out"
   ( export GITHUB_TOKEN="$marker" GH_TOKEN=""
+    # The subshell confines the shim PATH — that is the point —
+    # so the linter's lost-modification notes are read here, not fixed.
+    # shellcheck disable=SC2030,SC2031
     export GATE_SHIM_RECORD="$record" GATE_SHIM_STDIN="$stdin_record" PATH="$shimdir:$PATH"
     set -x
     gate_pins_resolve
@@ -55,6 +64,8 @@ gate_tokenprobe() {
   : >"$record"; : >"$stdin_record"
   out="$GATE_ROOT/pins-without-token.out"
   ( export GITHUB_TOKEN="" GH_TOKEN=""
+    # As above: the shim PATH stays inside the subshell by design.
+    # shellcheck disable=SC2030,SC2031
     export GATE_SHIM_RECORD="$record" GATE_SHIM_STDIN="$stdin_record" PATH="$shimdir:$PATH"
     set -x
     gate_pins_resolve

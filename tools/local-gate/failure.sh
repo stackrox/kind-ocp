@@ -8,6 +8,10 @@
 #             record, so no ownership proof: the refusal names the
 #             prefix, deletes nothing, offers the scoped --recover
 #             command), and the documented --recover path cleans it
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs.
+# shellcheck shell=bash
 
 gate_failure() {
   local work="$GATE_ROOT/failure" rid="${RUN_ID}2"
@@ -84,7 +88,7 @@ gate_failure() {
   # not set equality: a late arrival under the prefix (a create the
   # kill never reached, still finishing in the daemon) is none of the
   # delete's doing.
-  local dwork="$GATE_ROOT/failure-delete" half after refusal_log missing expected_hint
+  local dwork="$GATE_ROOT/failure-delete" half after refusal_log missing expected_hint cleaned_root
   half="$(grep "^${prefix}-" <<<"$names" | LC_ALL=C sort)"
   run_delete_action "$dwork" "$prefix" "$work/runner-temp/kind-ocp" expect-refusal
   # run_step's log name: the step name with ' ' mangled to '_'; the
@@ -105,9 +109,15 @@ gate_failure() {
   # step's log (lib.sh sourced in a subshell): a '#' in the state
   # root arrives escaped on both sides of the match, and the
   # sanitizer can never diverge from the copy the log went through.
-  # Matched whole (-x). Matched, never executed.
+  # Matched whole (-x). Matched, never executed. The cleaned root
+  # resolves into a variable BEFORE the hint is built: a failed
+  # lookup then fails this assignment (set -e) with cli_path's own
+  # clear error, instead of feeding the pipeline an empty word
+  # that surfaces later as a match failure.
+  cleaned_root="$(cli_path "$work/runner-temp/kind-ocp")"
+  # shellcheck source=../../.github/actions/lib.sh
   expected_hint="$(printf '%s\n' \
-    "  kind-ocp delete --recover --config '' --prefix $prefix --state-root $(posix_word "$(cli_path "$work/runner-temp/kind-ocp")")" \
+    "  kind-ocp delete --recover --config '' --prefix $prefix --state-root $(posix_word "$cleaned_root")" \
     | (source "$OPERATIVE_ACTIONS/lib.sh" && ko_neutralize_log))" \
     || die "cannot render the expected recovery hint through the lib's sanitizer"
   grep -qxF "$expected_hint" "$refusal_log" \

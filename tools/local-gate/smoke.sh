@@ -36,9 +36,16 @@
 #             machinery with the sanitizer, with tool exit
 #             statuses preserved; delete enforces its required
 #             prefix
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs.
+# shellcheck shell=bash
 
 gate_smoke() {
   echo "=== smoke: exact step wiring; supplied/default inputs; reserved default prefix; input refusals; inert tool diagnostics; the install step's branch contract"
+  # Local mirrors of the harness constants; the misspelling heuristic
+  # cannot see the convention.
+  # shellcheck disable=SC2153
   local create_yml="$CREATE_YML" delete_yml="$DELETE_YML"
 
   # 1. Static wiring, per step and per action — purely structural,
@@ -450,6 +457,8 @@ line2" || rc=$?
   write_marker_fixtures "$payload" "$expected"
   fresh_work "$lw"
   (
+    # The operative lib the actions source, at its real path.
+    # shellcheck source=../../.github/actions/lib.sh
     source "$OPERATIVE_ACTIONS/lib.sh"
     llog="$(mktemp "$lw/wrapped.XXXXXXXX")"
     lrc=0
@@ -741,6 +750,9 @@ FAKE_SH
     fresh_work "$iw"
     mgod="$iw/go-invoked" msh="$iw/sh-invoked"
     export KO_GO_STUB_MARKER="$mgod" KO_SH_STUB_MARKER="$msh"
+    # Read by lib.sh's run_step (the step runner below); the linter
+    # checks one file at a time.
+    # shellcheck disable=SC2034
     CURRENT_RUN_ID="$rid"
     rc=0
     GATE_PATH_PREPEND="$fakes"
@@ -763,7 +775,9 @@ FAKE_SH
     KO_FAKE_GO_EXIT=44
     export KO_FAKE_GO_EXIT
     rc=0
+    # shellcheck disable=SC2034
     GATE_PATH_PREPEND="$fakes"
+    # shellcheck disable=SC2034
     GATE_ACTION_VERSION_FILE="$fiw/VERSION-fixture"
     run_step "$action" "Install kind-ocp" "$iw" "-install-resolve-rel" \
       "INPUT_KIND_OCP_VERSION=" "INPUT_USE_RELEASE_BINARY=true" || rc=$?

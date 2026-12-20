@@ -80,6 +80,12 @@
 #             interrupted-between-writes shape: nothing signaled,
 #             nothing removed, the record untouched) → delete,
 #             clean
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs. The disable: the banner-guard and wiring patterns
+# quote ${{ }} expressions verbatim in single quotes; expansion is
+# exactly what they must not do.
+# shellcheck shell=bash disable=SC2016
 
 gate_lb() {
   echo "=== lb: the opt-in LoadBalancer pair — wiring, refusals, probes, lifecycle, partial failure"
@@ -479,6 +485,9 @@ FAKE_KUBECTL_RECORD
   [ "${#snapfiles[@]}" -eq 1 ] \
     || die "expected exactly one clusters snapshot under RUNNER_TEMP, found ${#snapfiles[@]}"
   snap="${snapfiles[0]}"
+  # The mode string is the byte-exact contract (mktemp's 600); stat
+  # spelling is platform-split, so the ls column shape is pinned here.
+  # shellcheck disable=SC2012
   mode="$(ls -ld "$snap" | cut -c1-10)"
   [ "$mode" = -rw------- ] \
     || die "the clusters snapshot permissions are $mode, expected mktemp's private mode 600"
@@ -724,6 +733,9 @@ FAKE_UNAME
     || die "the clusters_file output does not point to a readable file"
   [ "$(cat "$clusters_file")" = "$clusters" ] \
     || die "the clusters_file content differs from the compatibility clusters output"
+  # The mode string is the byte-exact contract (mktemp's 600); stat
+  # spelling is platform-split, so the ls column shape is pinned here.
+  # shellcheck disable=SC2012
   mode="$(ls -ld "$clusters_file" | cut -c1-10)"
   [ "$mode" = -rw------- ] \
     || die "the clusters_file permissions are $mode, expected mktemp's private mode 600"
@@ -1185,7 +1197,11 @@ FAKE_DOCKER_B_RETRY
   printf '%s\n' "$cwstep/runner-temp/cloud-provider-kind/cloud-provider-kind" \
     >"$cwstep/runner-temp/cloud-provider-kind/launched"
   printf '%s\n' "$cscope" >"$cwstep/runner-temp/cloud-provider-kind/cleanup-scope"
+  # Read by lib.sh's run_step (the step runner below); the linter
+  # checks one file at a time.
+  # shellcheck disable=SC2034
   CURRENT_RUN_ID="$rid"
+  # shellcheck disable=SC2034
   GATE_PATH_PREPEND="$dbin"
   rc=0
   run_step start-load-balancer "Start the cloud provider" "$cwstep" "-crafted" || rc=$?
@@ -1310,6 +1326,9 @@ FAKE_PROVIDER
   #      final probe (five sleeps run at least five seconds).
   local dw="$GATE_ROOT/lb-delayedexit"
   fresh_work "$dw"
+  # Read by lib.sh's run_step (the step runner below); the linter
+  # checks one file at a time.
+  # shellcheck disable=SC2034
   CURRENT_RUN_ID="$rid"
   mkdir -p "$dw/runner-temp/cloud-provider-kind"
   cat >"$dw/runner-temp/cloud-provider-kind/cloud-provider-kind" <<'FAKE_PROVIDER_DELAYED'

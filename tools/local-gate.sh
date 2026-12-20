@@ -103,14 +103,27 @@ GATE_DIR="$SCRIPT_DIR/local-gate"
 
 # The harness first, then every scenario: sourcing only defines the
 # gate functions; nothing runs until the dispatch at the bottom.
+# The source directives mirror this graph for `make lint-shell`
+# (GATE_DIR is composed at run time, so the linter cannot find the
+# files itself); --source-path=SCRIPTDIR resolves them beside this
+# script, and -x makes it follow them, so cross-file uses count.
+# shellcheck source=local-gate/lib.sh
 source "$GATE_DIR/lib.sh"
+# shellcheck source=local-gate/yaml.sh
 source "$GATE_DIR/yaml.sh"
+# shellcheck source=local-gate/tokenprobe.sh
 source "$GATE_DIR/tokenprobe.sh"
+# shellcheck source=local-gate/smoke.sh
 source "$GATE_DIR/smoke.sh"
+# shellcheck source=local-gate/e2e.sh
 source "$GATE_DIR/e2e.sh"
+# shellcheck source=local-gate/failure.sh
 source "$GATE_DIR/failure.sh"
+# shellcheck source=local-gate/verifykill.sh
 source "$GATE_DIR/verifykill.sh"
+# shellcheck source=local-gate/spaced.sh
 source "$GATE_DIR/spaced.sh"
+# shellcheck source=local-gate/lb.sh
 source "$GATE_DIR/lb.sh"
 
 usage() {

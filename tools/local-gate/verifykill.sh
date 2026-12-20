@@ -8,6 +8,10 @@
 #             proves ownership of the written records and cleans
 #             the prefix (complements failure C: records bound vs
 #             unproven candidates)
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs.
+# shellcheck shell=bash
 
 gate_failure_verifykill() {
   local work="$GATE_ROOT/failure-verifykill" rid="${RUN_ID}5"
