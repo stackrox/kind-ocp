@@ -3,6 +3,28 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 2 concise pass: one canonical home per rule (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- Four duplication cuts on 94188ac, comments and docs only. The
+  loadLocalCRDs doc comment keeps only its certain-failure why (the
+  package doc holds the contract); PLAN's increment-2 Done clause is
+  trimmed to the increment-1 density, leaving the detail to the
+  increment-2 entry below; reference.md's CRD paragraph keeps its two
+  CRD-specific facts and points to PLAN §3.2's override-delivery
+  rule; the digest-table comment loadLocalCRDs duplicated from load()
+  is gone (the error string already carries the instruction).
+
+### Why
+Concise gate on increment 2: every restated fact had a canonical home.
+
+### Testing / verification
+No behavior change: gofmt clean, `make lint` 0 issues, the
+openshiftapicrds package tests green.
+
 ## 2026-12-20 — Increment 2: openshift-api-crds local manifests directory (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues

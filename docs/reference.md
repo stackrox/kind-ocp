@@ -160,10 +160,9 @@ instead of the release host — no request — and is governed by PLAN
 
 The `openshift-api-crds` layer's `manifestsDir` (absolute path) is its
 air-gap counterpart: the directory carries the cache's
-`<crd name>.crd.yaml` file names, every entry is verified against the
-pin's digests, and a missing, mismatching, or unsafe entry — a
-symlink, a non-private or foreign file — is a hard error, never a
-fetch. The state cache is left untouched.
+`<crd name>.crd.yaml` file names, reads them instead of the fetch —
+no request — and is governed by PLAN §3.2's override-delivery rule.
+The state cache is left untouched.
 
 The `machine-config` and `service-ca` layers' `images` maps are the
 escape hatch for consumers with restricted networks or their own

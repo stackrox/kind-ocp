@@ -165,22 +165,14 @@ func loadCRDs(ctx context.Context, env layers.Env, transport http.RoundTripper) 
 	}
 }
 
-// loadLocalCRDs delivers the layer's 33 CRD manifests from the
-// configured local directory — the air-gapped path. The directory
-// carries the cache's `<crd name>.crd.yaml` names, and every entry
-// must verify against the pin's digests exactly like a download: a
-// missing, mismatching, or unsafe entry is a hard error, never a
-// fetch — a configured directory is a deterministic input, so the
-// certain-failure rule applies, and an air-gapped create must not
-// make the egress a fetch would. Nothing is written: the cache
-// directory stays untouched.
+// A configured directory is a deterministic input, so the
+// certain-failure rule applies — an air-gapped create must not make
+// the egress a fetch would.
 func loadLocalCRDs(dir string) ([]*unstructured.Unstructured, error) {
 	objs := make([]*unstructured.Unstructured, len(CRDSources))
 	for i, src := range CRDSources {
 		want, ok := ModuleDigests[src.Name]
 		if !ok {
-			// The digest table is generated from this very table; a
-			// missing entry means the pin file is stale.
 			return nil, fmt.Errorf("the pin file records no expected digest for %s — regenerate it (go generate ./internal/layers/openshiftapicrds)", src.Name)
 		}
 		path := filepath.Join(dir, fileName(src.Name))
