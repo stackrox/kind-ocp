@@ -162,8 +162,9 @@ wait_plant() {
 
 # The gate's step sequences: every run step of each action, by
 # name, in order — the single source of the call sequence. The
-# yaml scenario asserts each array equals the action.yml's run
-# steps; the drivers iterate the arrays.
+# untagged Go statics (test/integration/gate_statics_test.go, under
+# make test) assert each array equals the action.yml's run steps;
+# the drivers iterate the arrays.
 CREATE_RUN_STEPS=(
   "Validate the inputs"
   "Resolve the scope"
@@ -284,26 +285,10 @@ expected_step_env() {
   esac
 }
 
-# expected_action_outputs ACTION — the exact outputs section the
-# action must declare (KEY=VALUE lines, the VALUE verbatim); the
-# delete action and the LoadBalancer pair declare none.
-expected_action_outputs() {
-  case "$1" in
-    create)
-      printf '%s\n' \
-        'prefix=${{ steps.scope.outputs.prefix }}' \
-        'state_root=${{ steps.scope.outputs.state_root }}' \
-        'clusters=${{ steps.clusters.outputs.clusters }}' \
-        'clusters_file=${{ steps.clusters.outputs.clusters_file }}'
-      ;;
-    delete | start-load-balancer | stop-load-balancer) : ;;
-  esac
-}
-
 # --------------------------------------------------------- static checks
 
 # check_step ACTION STEP_JSON YML — asserts ONE run step carries
-# exactly the gate's recorded wiring, before anything runs (it
+# exactly the gate's recorded wiring, before its script runs (it
 # fails with empty default inputs and nothing supplied):
 #   - shell: bash exactly;
 #   - no `if:` condition, no `continue-on-error:` override, no
@@ -401,23 +386,6 @@ $got"
         ;;
     esac
   done < <(expected_step_env "$action" "$name" | sed 's/^[^=]*=//')
-}
-
-# check_action_outputs ACTION YML — the action's outputs section
-# equals the gate's recorded expectation, verbatim: this is the
-# mapping a consumer's steps.<id>.outputs.<name> reads, so a wrong
-# step id or key here breaks consumers while every step still runs
-# green.
-check_action_outputs() {
-  local expected got
-  expected="$(expected_action_outputs "$1" | LC_ALL=C sort)"
-  got="$(yq -r '(.outputs // {}) | to_entries[] | .key + "=" + .value.value' "$2" | LC_ALL=C sort)"
-  [ "$expected" = "$got" ] \
-    || die "$2: the outputs section differs from the gate's recorded expectation:
---- recorded ---
-$expected
---- declared ---
-$got"
 }
 
 # ------------------------------------------------------------ execution

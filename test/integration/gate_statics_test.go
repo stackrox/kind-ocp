@@ -1,0 +1,680 @@
+package integration
+
+// No build tag: this file runs in `make test` (no Docker) and in the
+// tagged suites alike. It holds the offline static checks the local
+// gate ran inside its scenarios — the yaml scenario's file-level
+// invariants plus the per-step wiring preflights the smoke and lb
+// scenarios ran before anything live — so they hold as a floor under
+// `make test`, independent of which scenario a machine runs:
+//
+//   - every action.yml and the self-test parse;
+//   - no ${{ }} inside any run: script (values cross through env:
+//     mappings, never script language), in the four actions, the
+//     self-test, and the operative lib.sh (it is sourced into run:
+//     scripts), which must also parse under bash -n;
+//   - no pull_request_target anywhere in the five files;
+//   - every remote uses: is SHA-pinned with a version comment;
+//   - each gate step array (CREATE/DELETE/START/STOP_RUN_STEPS in
+//     tools/local-gate/lib.sh) equals the declared run steps, in
+//     order — the arrays are the drivers' call sequence, so a step
+//     the action declares is either missing from its array (fails
+//     here) or has no driver branch (dies at run);
+//   - EVERY declared run step of all four actions carries exactly
+//     the recorded wiring: shell bash; no if:, continue-on-error:,
+//     or working-directory:; the recorded id; the whole env mapping
+//     verbatim; every INPUT_*/ACTION_LIB/ACTION_INSTALLER the
+//     script references mapped; every recorded ${{ inputs.* }} /
+//     ${{ steps.<id>.outputs.* }} naming a declared input / step id
+//     and every github.action_path reference pointing at a real
+//     file — the fidelity gap the live scenarios could not close:
+//     run_step asserted wiring per invocation, so a step no
+//     scenario reached was never statically checked;
+//   - the create/delete defaults: use_release_binary false,
+//     setup-go gated on its absence, the install step's branch
+//     contract, kind_ocp_version present with no YAML default (the
+//     repository-root VERSION file is the single source).
+//
+// The recorded wiring tables here transcribe lib.sh's
+// expected_step_id/expected_step_env/expected_action_outputs and the
+// step arrays. A drift between the two copies is caught live, not
+// here: lib.sh's run_step re-checks its own tables against the
+// action.yml on every invocation, while this file only ever sees its
+// own copy — the residual, recorded in docs/agent-worklog/
+// local-gate-testinfra.md. What the Go side rejects, the permanent
+// mutation test below proves per check against the real files; the
+// bash originals rejected the same mutations live before they were
+// deleted (the parity evidence is in the worklog entry).
+//
+// What stays in bash: gate_pins_resolve (network resolution of every
+// remote pin), the live scenarios in their entirety, and run_step's
+// per-invocation check_step. tools/local-gate.sh's header documents
+// the split.
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// gateFileKey names one body the statics check reads. The five YAML
+// files the yaml scenario checked by name (a directory scan could
+// lose files), plus the operative lib.sh.
+type gateFileKey string
+
+const (
+	gateCreateYML    gateFileKey = "../../.github/actions/create/action.yml"
+	gateDeleteYML    gateFileKey = "../../.github/actions/delete/action.yml"
+	gateStartYML     gateFileKey = "../../.github/actions/start-load-balancer/action.yml"
+	gateStopYML      gateFileKey = "../../.github/actions/stop-load-balancer/action.yml"
+	gateSelfTest     gateFileKey = "../../.github/workflows/action-self-test.yaml"
+	gateActionLib    gateFileKey = "../../.github/actions/lib.sh"
+	gateVersionRef               = "../../VERSION"
+	gateInstallerRef             = "../../install.sh"
+)
+
+// The only expression forms the recorded expectations carry (checked
+// against the declared inputs and step ids, never resolved).
+const (
+	gatePInputs     = "${{ inputs."
+	gatePSteps      = "${{ steps."
+	gatePActionPath = "${{ github.action_path }}"
+	gatePEnd        = " }}"
+)
+
+// gateRunSteps transcribes the four step arrays from
+// tools/local-gate/lib.sh: every run step of each action, by name, in
+// order — the single source of the drivers' call sequence.
+var gateRunSteps = map[string][]string{
+	"create": {
+		"Validate the inputs",
+		"Resolve the scope",
+		"Install kind-ocp",
+		"Create the clusters",
+		"Emit the clusters output",
+		"Verify the clusters",
+	},
+	"delete": {
+		"Validate the inputs",
+		"Install kind-ocp",
+		"Delete the clusters",
+	},
+	"start-load-balancer": {
+		"Validate the inputs and unexclude the cluster nodes",
+		"Install the cloud provider",
+		"Start the cloud provider",
+	},
+	"stop-load-balancer": {
+		"Stop the cloud provider",
+		"Clean up the load balancer containers",
+	},
+}
+
+// gateStepIDs transcribes expected_step_id: the id the named run step
+// must declare. The later steps' env and the create action's outputs
+// reference steps.scope / steps.clusters, so the ids are part of the
+// wiring.
+var gateStepIDs = map[string]string{
+	"create/Resolve the scope":        "scope",
+	"create/Emit the clusters output": "clusters",
+}
+
+// gateStepEnv transcribes expected_step_env: the exact env mapping
+// the named run step must declare, one KEY=VALUE line per entry, the
+// VALUE verbatim from the action.yml. No expression is ever
+// resolved; ACTION_LIB/ACTION_VERSION_FILE/ACTION_INSTALLER are the
+// non-input mappings.
+var gateStepEnv = map[string][]string{
+	"create/Validate the inputs": {
+		"INPUT_CONFIG=${{ inputs.config }}",
+		"INPUT_KIND_OCP_VERSION=${{ inputs.kind_ocp_version }}",
+		"INPUT_GO_VERSION=${{ inputs.go_version }}",
+		"INPUT_USE_RELEASE_BINARY=${{ inputs.use_release_binary }}",
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+		"ACTION_VERSION_FILE=${{ github.action_path }}/../../../VERSION",
+	},
+	"create/Resolve the scope": {
+		"INPUT_PREFIX=${{ inputs.prefix }}",
+		"INPUT_STATE_ROOT=${{ inputs.state_root }}",
+	},
+	"create/Install kind-ocp": {
+		"INPUT_KIND_OCP_VERSION=${{ inputs.kind_ocp_version }}",
+		"INPUT_USE_RELEASE_BINARY=${{ inputs.use_release_binary }}",
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+		"ACTION_VERSION_FILE=${{ github.action_path }}/../../../VERSION",
+		"ACTION_INSTALLER=${{ github.action_path }}/../../../install.sh",
+	},
+	"create/Create the clusters": {
+		"INPUT_COUNT=${{ inputs.count }}",
+		"INPUT_PROFILE=${{ inputs.profile }}",
+		"INPUT_CONFIG=${{ inputs.config }}",
+		"KIND_OCP_ACTION_PREFIX=${{ steps.scope.outputs.prefix }}",
+		"KIND_OCP_ACTION_STATE_ROOT=${{ steps.scope.outputs.state_root }}",
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+	},
+	"create/Emit the clusters output": {
+		"INPUT_CONFIG=${{ inputs.config }}",
+		"KIND_OCP_ACTION_PREFIX=${{ steps.scope.outputs.prefix }}",
+		"KIND_OCP_ACTION_STATE_ROOT=${{ steps.scope.outputs.state_root }}",
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+	},
+	"create/Verify the clusters": {
+		"INPUT_CONFIG=${{ inputs.config }}",
+		"KIND_OCP_ACTION_PREFIX=${{ steps.scope.outputs.prefix }}",
+		"KIND_OCP_ACTION_STATE_ROOT=${{ steps.scope.outputs.state_root }}",
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+	},
+	"start-load-balancer/Validate the inputs and unexclude the cluster nodes": {
+		"INPUT_CLUSTERS_FILE=${{ inputs.clusters_file }}",
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+	},
+	"start-load-balancer/Install the cloud provider": {
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+	},
+	"start-load-balancer/Start the cloud provider": {
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+	},
+	"stop-load-balancer/Stop the cloud provider": {
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+	},
+	"stop-load-balancer/Clean up the load balancer containers": {
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+	},
+	"delete/Validate the inputs": {
+		"INPUT_PREFIX=${{ inputs.prefix }}",
+		"INPUT_STATE_ROOT=${{ inputs.state_root }}",
+		"INPUT_KIND_OCP_VERSION=${{ inputs.kind_ocp_version }}",
+		"INPUT_GO_VERSION=${{ inputs.go_version }}",
+		"INPUT_USE_RELEASE_BINARY=${{ inputs.use_release_binary }}",
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+		"ACTION_VERSION_FILE=${{ github.action_path }}/../../../VERSION",
+	},
+	"delete/Install kind-ocp": {
+		"INPUT_KIND_OCP_VERSION=${{ inputs.kind_ocp_version }}",
+		"INPUT_USE_RELEASE_BINARY=${{ inputs.use_release_binary }}",
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+		"ACTION_VERSION_FILE=${{ github.action_path }}/../../../VERSION",
+		"ACTION_INSTALLER=${{ github.action_path }}/../../../install.sh",
+	},
+	"delete/Delete the clusters": {
+		"INPUT_PREFIX=${{ inputs.prefix }}",
+		"INPUT_STATE_ROOT=${{ inputs.state_root }}",
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
+	},
+}
+
+// gateActionOutputs transcribes expected_action_outputs: the exact
+// outputs section each action must declare; the delete action and the
+// LoadBalancer pair declare none.
+var gateActionOutputs = map[string][]string{
+	"create": {
+		"prefix=${{ steps.scope.outputs.prefix }}",
+		"state_root=${{ steps.scope.outputs.state_root }}",
+		"clusters=${{ steps.clusters.outputs.clusters }}",
+		"clusters_file=${{ steps.clusters.outputs.clusters_file }}",
+	},
+	"delete":              nil,
+	"start-load-balancer": nil,
+	"stop-load-balancer":  nil,
+}
+
+// gateInputShape/gateStepShape/gateActionShape are the subsets of an
+// action document the check asserts. If, ContinueOnError, and
+// WorkingDirectory stay `any`: a present key of any value is the
+// refusal (the gate runs every step unconditionally in its own
+// scratch directory and takes every failure), so a decoded `false`
+// must not read as absence the way a typed bool would.
+type gateInputShape struct {
+	Default string `yaml:"default"`
+}
+
+type gateStepShape struct {
+	Name             string            `yaml:"name"`
+	ID               string            `yaml:"id"`
+	Uses             string            `yaml:"uses"`
+	If               any               `yaml:"if"`
+	Shell            string            `yaml:"shell"`
+	Run              string            `yaml:"run"`
+	WorkingDirectory any               `yaml:"working-directory"`
+	ContinueOnError  any               `yaml:"continue-on-error"`
+	Env              map[string]string `yaml:"env"`
+}
+
+type gateActionShape struct {
+	Inputs  map[string]gateInputShape `yaml:"inputs"`
+	Outputs map[string]struct {
+		Value string `yaml:"value"`
+	} `yaml:"outputs"`
+	Runs struct {
+		Steps []gateStepShape `yaml:"steps"`
+	} `yaml:"runs"`
+}
+
+// gateEnvTokenRe finds every INPUT_*/ACTION_LIB/ACTION_INSTALLER a
+// run script references — the transcription of check_step's grep,
+// which is the contract: composite run steps get no automatic INPUT_*
+// variables, so an unmapped reference is an unset variable on a real
+// runner. ACTION_VERSION_FILE is not in the set, matching the bash
+// original.
+var gateEnvTokenRe = regexp.MustCompile(`(INPUT_[A-Z0-9_]+|ACTION_LIB|ACTION_INSTALLER)`)
+
+var (
+	gateUsesLineRe = regexp.MustCompile(`^[[:space:]]*-?[[:space:]]*uses:`)
+	gatePinnedRe   = regexp.MustCompile(`uses: [^@[:space:]]+@[0-9a-f]{40} # .+$`)
+	gateCommentRe  = regexp.MustCompile(`^[[:space:]]*#`)
+)
+
+// gateActionFile pairs each action's yml body with its gate name (the
+// key the recorded wiring tables use and the step arrays hang off).
+var gateActionFiles = []struct {
+	name string
+	key  gateFileKey
+}{
+	{"create", gateCreateYML},
+	{"delete", gateDeleteYML},
+	{"start-load-balancer", gateStartYML},
+	{"stop-load-balancer", gateStopYML},
+}
+
+// readGateStatics loads the six bodies, fail-closed: a missing file
+// is an error naming it, never a vacuous pass.
+func readGateStatics(t *testing.T) map[gateFileKey]string {
+	t.Helper()
+	bodies := map[gateFileKey]string{}
+	for _, key := range []gateFileKey{gateCreateYML, gateDeleteYML, gateStartYML, gateStopYML, gateSelfTest, gateActionLib} {
+		body, err := os.ReadFile(string(key))
+		if err != nil {
+			t.Fatalf("reading %s: %v — the statics check must never pass vacuously", key, err)
+		}
+		bodies[key] = string(body)
+	}
+	return bodies
+}
+
+// checkGateStatics asserts every ported invariant and returns each
+// violation it finds. It takes the bodies so the mutation test can
+// feed deliberate breaks; the real-files test passes the tree's own.
+func checkGateStatics(bodies map[gateFileKey]string) []string {
+	var violations []string
+	addf := func(format string, args ...any) {
+		violations = append(violations, fmt.Sprintf(format, args...))
+	}
+	path := func(key gateFileKey) string { return strings.TrimPrefix(string(key), "../../") }
+
+	// -- file-level invariants, the yaml scenario's own checks -----
+	var shapes []gateActionShape
+	for _, af := range gateActionFiles {
+		var shape gateActionShape
+		if err := yaml.Unmarshal([]byte(bodies[af.key]), &shape); err != nil {
+			addf("%s must parse as YAML: %v", path(af.key), err)
+			shapes = append(shapes, gateActionShape{})
+			continue
+		}
+		shapes = append(shapes, shape)
+	}
+	var wf selfTestShape
+	if err := yaml.Unmarshal([]byte(bodies[gateSelfTest]), &wf); err != nil {
+		addf("%s must parse as YAML: %v", path(gateSelfTest), err)
+	}
+
+	// No ${{ }} inside any run: script. By design the actions keep
+	// ${{ }} out of run: scripts (values cross as environment
+	// variables); the self-test keeps it out of run: too — its env:
+	// blocks do use it, which is safe. The operative lib is sourced
+	// into run: scripts, so the same rule covers it — and it must
+	// parse under bash -n so a typo'd leg fails here, not at a
+	// scenario run.
+	for i, af := range gateActionFiles {
+		for _, step := range shapes[i].Runs.Steps {
+			if step.Run != "" && strings.Contains(step.Run, "${{") {
+				addf("%s: step '%s' carries a ${{ }} expression inside a run: script — values cross through env: mappings, never script language", path(af.key), step.Name)
+			}
+		}
+	}
+	if job, ok := wf.Jobs[selfTestJobName]; ok {
+		for _, step := range job.Steps {
+			if step.Run != "" && strings.Contains(step.Run, "${{") {
+				addf("%s: step '%s' carries a ${{ }} expression inside a run: script — values cross through env: mappings, never script language", path(gateSelfTest), step.Name)
+			}
+		}
+	}
+	if strings.Contains(bodies[gateActionLib], "${{") {
+		addf("%s carries a ${{ }} expression — it is sourced into run: scripts", path(gateActionLib))
+	}
+	if errText := bashSyntaxError(bodies[gateActionLib]); errText != "" {
+		addf("%s: %s", path(gateActionLib), errText)
+	}
+
+	// The trigger and pin checks run over the five files
+	// EXPLICITLY: the named files are the whole set a directory scan
+	// could lose.
+	for _, key := range []gateFileKey{gateCreateYML, gateDeleteYML, gateStartYML, gateStopYML, gateSelfTest} {
+		for _, line := range strings.Split(bodies[key], "\n") {
+			if strings.Contains(line, "pull_request_target") && !gateCommentRe.MatchString(line) {
+				addf("pull_request_target in %s", path(key))
+			}
+		}
+	}
+	// Every non-local uses: is SHA-pinned with a version comment —
+	// a text scan, because the version comment is a YAML comment the
+	// decoded tree cannot see.
+	for _, key := range []gateFileKey{gateCreateYML, gateDeleteYML, gateStartYML, gateStopYML, gateSelfTest} {
+		var bad []string
+		for _, line := range strings.Split(bodies[key], "\n") {
+			if !gateUsesLineRe.MatchString(line) || strings.Contains(line, "uses: ./") {
+				continue
+			}
+			if !gatePinnedRe.MatchString(line) {
+				bad = append(bad, line)
+			}
+		}
+		if len(bad) > 0 {
+			addf("%s: uses: lines not SHA-pinned with a version comment:\n%s", path(key), strings.Join(bad, "\n"))
+		}
+	}
+
+	// -- per-action: step arrays, per-step wiring, outputs ----------
+	for i, af := range gateActionFiles {
+		shape := shapes[i]
+		yml := path(af.key)
+
+		// The step arrays are the single source of the driver call
+		// sequence (the drivers iterate them): a step the action
+		// declares is either missing from its array (fails here) or
+		// has no driver branch (dies at the first run). It cannot
+		// silently never run.
+		var declared []string
+		for _, step := range shape.Runs.Steps {
+			if step.Run != "" {
+				declared = append(declared, step.Name)
+			}
+		}
+		recorded := gateRunSteps[af.name]
+		if !equalStrings(declared, recorded) {
+			addf("%s: the declared run steps and the gate's recorded step array for %s differ:\n%s", yml, af.name, strings.Join(declared, "\n"))
+		}
+
+		declaredInputs := map[string]bool{}
+		for name := range shape.Inputs {
+			declaredInputs[name] = true
+		}
+		declaredIDs := map[string]bool{}
+		for _, step := range shape.Runs.Steps {
+			if step.ID != "" {
+				declaredIDs[step.ID] = true
+			}
+		}
+
+		for _, step := range shape.Runs.Steps {
+			if step.Run == "" {
+				continue
+			}
+			gateCheckStep(af.name, step, yml, declaredInputs, declaredIDs, addf)
+		}
+
+		// The outputs section is the mapping a consumer's
+		// steps.<id>.outputs.<name> reads, so a wrong step id or key
+		// here breaks consumers while every step still runs green.
+		var gotOutputs []string
+		for name, out := range shape.Outputs {
+			gotOutputs = append(gotOutputs, name+"="+out.Value)
+		}
+		sort.Strings(gotOutputs)
+		wantOutputs := append([]string(nil), gateActionOutputs[af.name]...)
+		sort.Strings(wantOutputs)
+		if !equalStrings(gotOutputs, wantOutputs) {
+			addf("%s: the outputs section differs from the gate's recorded expectation:\n--- recorded ---\n%s\n--- declared ---\n%s", yml, strings.Join(wantOutputs, "\n"), strings.Join(gotOutputs, "\n"))
+		}
+	}
+
+	// -- create/delete defaults ------------------------------------
+	for i, af := range gateActionFiles {
+		if af.name != "create" && af.name != "delete" {
+			continue
+		}
+		shape := shapes[i]
+		yml := path(af.key)
+		if got := shape.Inputs["use_release_binary"].Default; got != "false" {
+			addf("%s: use_release_binary must default to false, got '%s'", yml, got)
+		}
+		setupIf := ""
+		for _, step := range shape.Runs.Steps {
+			if step.Name == "Set up Go" {
+				if s, ok := step.If.(string); ok {
+					setupIf = s
+				}
+			}
+		}
+		if setupIf != "inputs.use_release_binary != 'true'" {
+			addf("%s: setup-go must run only when release-binary installation is not selected, got '%s'", yml, setupIf)
+		}
+		// Shape only: the executable branch contract (which installer
+		// runs, and what a checksum failure does) is the smoke
+		// scenario's install probe, which stays live.
+		installRun := ""
+		for _, step := range shape.Runs.Steps {
+			if step.Name == "Install kind-ocp" {
+				installRun = step.Run
+			}
+		}
+		for _, want := range []string{
+			`if [ "${INPUT_USE_RELEASE_BINARY:-false}" = true ]; then`,
+			`ko_run_tool sh "${ACTION_INSTALLER:?ACTION_INSTALLER is not set}"`,
+			`kind_ocp_version="$(ko_resolve_version kind_ocp_version "${INPUT_KIND_OCP_VERSION:-}" "${ACTION_VERSION_FILE:?ACTION_VERSION_FILE is not set}")"`,
+			`--version "$kind_ocp_version"`,
+			`ko_run_tool env GOBIN="$install_dir" go install`,
+		} {
+			if !strings.Contains(installRun, want) {
+				addf("%s: the install step must carry the recorded branch-contract line %q", yml, want)
+			}
+		}
+		// The single-source invariant: kind_ocp_version declares no
+		// YAML default; the input stays (the explicit override).
+		if got := shape.Inputs["kind_ocp_version"].Default; got != "" {
+			addf("%s: the kind_ocp_version input must declare no default (got '%s') — the repository-root VERSION file is the single source, and a YAML default would shadow it", yml, got)
+		}
+		if _, ok := shape.Inputs["kind_ocp_version"]; !ok {
+			addf("%s: the kind_ocp_version input is missing — the explicit override is the action's contract", yml)
+		}
+	}
+
+	return violations
+}
+
+// gateCheckStep ports lib.sh's check_step for ONE run step: the exact
+// wiring the gate records, verbatim, before anything runs (it fails
+// with empty default inputs and nothing supplied).
+func gateCheckStep(action string, step gateStepShape, yml string, declaredInputs, declaredIDs map[string]bool, addf func(string, ...any)) {
+	key := action + "/" + step.Name
+	if step.Shell != "bash" {
+		addf("%s: step '%s' must declare shell: bash (got '%s') — the gate runs scripts through bash", yml, step.Name, step.Shell)
+	}
+	if step.If != nil {
+		addf("%s: step '%s' carries an if: condition — the gate runs every step unconditionally and would ignore it", yml, step.Name)
+	}
+	if step.ContinueOnError != nil {
+		addf("%s: step '%s' carries continue-on-error: — the gate takes every failure and would ignore the override", yml, step.Name)
+	}
+	if step.WorkingDirectory != nil {
+		addf("%s: step '%s' carries working-directory: — the gate runs every step in its own scratch directory and would ignore it", yml, step.Name)
+	}
+	recordedEnv, ok := gateStepEnv[key]
+	if !ok {
+		addf("%s: no recorded expectation for %s step '%s' — the recorded wiring is stale", yml, action, step.Name)
+		return
+	}
+	wantID := gateStepIDs[key]
+	if step.ID != wantID {
+		addf("%s: step '%s' declares id '%s', expected '%s'", yml, step.Name, step.ID, wantID)
+	}
+	// YAML mappings are unordered, so both sides are sorted before
+	// the compare.
+	wantEnv := append([]string(nil), recordedEnv...)
+	sort.Strings(wantEnv)
+	var gotEnv []string
+	for k, v := range step.Env {
+		gotEnv = append(gotEnv, k+"="+v)
+	}
+	sort.Strings(gotEnv)
+	if !equalStrings(gotEnv, wantEnv) {
+		addf("%s: step '%s' env mapping differs from the gate's recorded expectation:\n--- recorded ---\n%s\n--- declared ---\n%s", yml, step.Name, strings.Join(wantEnv, "\n"), strings.Join(gotEnv, "\n"))
+	}
+	// Every INPUT_* the script references is a key of the recorded
+	// env — an unmapped reference would be an unset variable on a
+	// real runner.
+	recordedKeys := map[string]bool{}
+	for _, kv := range recordedEnv {
+		recordedKeys[strings.SplitN(kv, "=", 2)[0]] = true
+	}
+	seen := map[string]bool{}
+	for _, ref := range gateEnvTokenRe.FindAllString(step.Run, -1) {
+		if seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		if !recordedKeys[ref] {
+			addf("%s: step '%s' references $%s, but its recorded env maps nothing onto it — composite run steps get no automatic INPUT_* variables, so the script would never see it on a real runner", yml, step.Name, ref)
+		}
+	}
+	// Every recorded expression names a declared input / step id of
+	// that action — a renamed input or id would leave the reference
+	// empty on a real runner while still passing a literal compare.
+	for _, kv := range recordedEnv {
+		val := strings.SplitN(kv, "=", 2)[1]
+		switch {
+		case strings.HasPrefix(val, gatePInputs) && strings.HasSuffix(val, gatePEnd):
+			iname := strings.TrimSuffix(strings.TrimPrefix(val, gatePInputs), gatePEnd)
+			if !declaredInputs[iname] {
+				addf("%s: the recorded env maps a value from inputs.%s, which is not a declared input", yml, iname)
+			}
+		case strings.HasPrefix(val, gatePSteps) && strings.HasSuffix(val, gatePEnd) && strings.Contains(val, ".outputs."):
+			sid := val[len(gatePSteps):]
+			if dot := strings.Index(sid, ".outputs."); dot >= 0 {
+				sid = sid[:dot]
+			}
+			if !declaredIDs[sid] {
+				addf("%s: the recorded env references %s, but no step declares the id '%s'", yml, val, sid)
+			}
+		case strings.HasPrefix(val, gatePActionPath):
+			switch val {
+			case gatePActionPath + "/../lib.sh", gatePActionPath + "/../../../VERSION", gatePActionPath + "/../../../install.sh":
+				// The mapped files exist — readGateStatics fails
+				// closed on lib.sh, and the two repository-root
+				// files are checked once below.
+			default:
+				addf("%s: unsupported github.action_path reference '%s'", yml, val)
+			}
+		default:
+			addf("%s: internal: recorded env value is neither an inputs, steps, nor action_path reference: %s", yml, val)
+		}
+	}
+}
+
+// equalStrings reports set-equality preserving order — the port of
+// the bash sorted-line compares.
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// TestLocalGateStaticsHolds pins the real tree to every ported
+// static check.
+func TestLocalGateStaticsHolds(t *testing.T) {
+	for _, ref := range []string{gateVersionRef, gateInstallerRef} {
+		if _, err := os.Stat(ref); err != nil {
+			t.Fatalf("stat %s: %v — the recorded ACTION_VERSION_FILE/ACTION_INSTALLER wiring points there", ref, err)
+		}
+	}
+	if violations := checkGateStatics(readGateStatics(t)); len(violations) > 0 {
+		t.Errorf("the local-gate statics are violated:\n  %s", strings.Join(violations, "\n  "))
+	}
+}
+
+// gateStaticsMutations proves every ported check actually bites: each
+// case is a deliberate break of the real files — the same mutation
+// the bash originals rejected live before they were deleted (the
+// parity evidence is in docs/agent-worklog/local-gate-testinfra.md)
+// — and the check must refuse it naming the broken invariant. A case
+// whose anchor no longer matches the file is caught too, so the
+// table's anchors cannot rot silently.
+var gateStaticsMutations = []struct {
+	name string
+	file gateFileKey
+	from string
+	to   string
+	want string // a substring of some violation the break must produce
+}{
+	{name: "create action does not parse", file: gateCreateYML, from: "runs:\n  using: composite\n", to: "runs:\n  using: [composite\n", want: "must parse as YAML"},
+	{name: "self-test does not parse", file: gateSelfTest, from: "jobs:\n  self-test:\n", to: "jobs:\n  self-test: {\n", want: "must parse as YAML"},
+	{name: "${{ }} inside a create run script", file: gateCreateYML, from: `ko_run_tool kind-ocp create "${args[@]}"`, to: `echo "${{ steps.scope.outputs.prefix }}"
+        ko_run_tool kind-ocp create "${args[@]}"`, want: "inside a run: script"},
+	{name: "${{ }} inside the self-test's run script", file: gateSelfTest, from: "        run: |\n          set -euo pipefail\n          # Drop node-role.kubernetes.io/master from the first\n", to: "        run: |\n          echo \"${{ steps.create.outputs.clusters }}\"\n          set -euo pipefail\n          # Drop node-role.kubernetes.io/master from the first\n", want: "inside a run: script"},
+	{name: "${{ }} inside the operative lib", file: gateActionLib, from: "ko_neutralize_log() {\n", to: "ko_neutralize_log() {\n  echo '${{ inputs.x }}'\n", want: "sourced into run: scripts"},
+	{name: "the operative lib stops parsing under bash -n", file: gateActionLib, from: "ko_run_tool() {\n  \"$@\" 2>&1 | ko_neutralize_log\n", to: "ko_run_tool() {\n  if [ -n \"unclosed\n", want: "does not parse under bash -n"},
+	{name: "pull_request_target reaches the self-test", file: gateSelfTest, from: "on:\n  workflow_dispatch:", to: "on:\n  pull_request_target:\n  workflow_dispatch:", want: "pull_request_target in"},
+	{name: "an action pin loses its version comment", file: gateCreateYML, from: "uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0", to: "uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5", want: "not SHA-pinned with a version comment"},
+	{name: "the self-test's checkout pin loses its version comment", file: gateSelfTest, from: "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", to: "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", want: "not SHA-pinned with a version comment"},
+	{name: "a create run step renamed off the step array", file: gateCreateYML, from: "    - name: Verify the clusters\n", to: "    - name: Verify all the clusters\n", want: "recorded step array for create differ"},
+	{name: "a stop run step renamed off the step array", file: gateStopYML, from: "    - name: Clean up the load balancer containers\n", to: "    - name: Clean up all the load balancer containers\n", want: "recorded step array for stop-load-balancer differ"},
+	{name: "a create run step stops declaring shell: bash", file: gateCreateYML, from: "      shell: bash\n      run: |\n        set -euo pipefail\n        source \"${ACTION_LIB:?ACTION_LIB is not set}\"\n        # The single validation point (review round 6): the guards\n", to: "      shell: sh\n      run: |\n        set -euo pipefail\n        source \"${ACTION_LIB:?ACTION_LIB is not set}\"\n        # The single validation point (review round 6): the guards\n", want: "must declare shell: bash"},
+	{name: "a stop run step stops declaring shell: bash", file: gateStopYML, from: "    - name: Stop the cloud provider\n      env:\n        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n      shell: bash\n", to: "    - name: Stop the cloud provider\n      env:\n        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n      shell: zsh\n", want: "must declare shell: bash"},
+	{name: "a create run step gains an if: condition", file: gateCreateYML, from: "    - name: Emit the clusters output\n      id: clusters\n", to: "    - name: Emit the clusters output\n      id: clusters\n      if: always()\n", want: "carries an if: condition"},
+	{name: "a create run step gains continue-on-error", file: gateCreateYML, from: "    - name: Verify the clusters\n", to: "    - name: Verify the clusters\n      continue-on-error: true\n", want: "carries continue-on-error"},
+	{name: "a create run step gains working-directory", file: gateCreateYML, from: "    - name: Resolve the scope\n      id: scope\n", to: "    - name: Resolve the scope\n      id: scope\n      working-directory: .\n", want: "carries working-directory"},
+	{name: "the scope step's id renamed", file: gateCreateYML, from: "    - name: Resolve the scope\n      id: scope\n", to: "    - name: Resolve the scope\n      id: scope-renamed\n", want: "declares id 'scope-renamed', expected 'scope'"},
+	{name: "the clusters step's id renamed", file: gateCreateYML, from: "    - name: Emit the clusters output\n      id: clusters\n", to: "    - name: Emit the clusters output\n      id: clusters-renamed\n", want: "declares id 'clusters-renamed', expected 'clusters'"},
+	{name: "a create step's env drops ACTION_LIB", file: gateCreateYML, from: "    - name: Create the clusters\n      env:\n        INPUT_COUNT: ${{ inputs.count }}\n        INPUT_PROFILE: ${{ inputs.profile }}\n        INPUT_CONFIG: ${{ inputs.config }}\n        KIND_OCP_ACTION_PREFIX: ${{ steps.scope.outputs.prefix }}\n        KIND_OCP_ACTION_STATE_ROOT: ${{ steps.scope.outputs.state_root }}\n        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n", to: "    - name: Create the clusters\n      env:\n        INPUT_COUNT: ${{ inputs.count }}\n        INPUT_PROFILE: ${{ inputs.profile }}\n        INPUT_CONFIG: ${{ inputs.config }}\n        KIND_OCP_ACTION_PREFIX: ${{ steps.scope.outputs.prefix }}\n        KIND_OCP_ACTION_STATE_ROOT: ${{ steps.scope.outputs.state_root }}\n", want: "env mapping differs from the gate's recorded expectation"},
+	{name: "a start step's env drops ACTION_LIB", file: gateStartYML, from: "        INPUT_CLUSTERS_FILE: ${{ inputs.clusters_file }}\n        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n      shell: bash\n", to: "        INPUT_CLUSTERS_FILE: ${{ inputs.clusters_file }}\n      shell: bash\n", want: "env mapping differs from the gate's recorded expectation"},
+	{name: "a delete step's env drops ACTION_VERSION_FILE", file: gateDeleteYML, from: "        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n        ACTION_VERSION_FILE: ${{ github.action_path }}/../../../VERSION\n      shell: bash\n      run: |\n        set -euo pipefail\n        source \"${ACTION_LIB:?ACTION_LIB is not set}\"\n        # The single validation point, ahead of every tool and\n", to: "        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n      shell: bash\n      run: |\n        set -euo pipefail\n        source \"${ACTION_LIB:?ACTION_LIB is not set}\"\n        # The single validation point, ahead of every tool and\n", want: "env mapping differs from the gate's recorded expectation"},
+	{name: "the count input removed while its env wiring stays", file: gateCreateYML, from: "  count:\n    description: >-\n      Number of clusters to create. Default 2, pinned here so the\n      action's behavior does not follow the kind-ocp release's\n      built-in default (1 since v0.2.1); set it to change the count.\n    default: '2'\n", to: "", want: "maps a value from inputs.count, which is not a declared input"},
+	{name: "a run script references an unmapped INPUT_* variable", file: gateCreateYML, from: `ko_require_boolean use_release_binary "${INPUT_USE_RELEASE_BINARY:-false}"`, to: `ko_require_boolean use_release_binary "${INPUT_USE_RELEASE_BINARY:-false}"
+        echo "${INPUT_BOGUS:-}"`, want: "references $INPUT_BOGUS"},
+	{name: "the create outputs section loses an output", file: gateCreateYML, from: "  clusters_file:\n    description: >-\n      Path to the same single-line clusters JSON under RUNNER_TEMP.\n      Use this output with companion actions so raw JSON does not appear\n      in runner-visible with: or env: values.\n    value: ${{ steps.clusters.outputs.clusters_file }}\n", to: "", want: "the outputs section differs from the gate's recorded expectation"},
+	{name: "the delete action declares an output", file: gateDeleteYML, from: "runs:\n  using: composite\n", to: "outputs:\n  stray:\n    description: stray\n    value: x\nruns:\n  using: composite\n", want: "the outputs section differs from the gate's recorded expectation"},
+	{name: "use_release_binary defaults to true", file: gateCreateYML, from: "  use_release_binary:\n    description: >-\n      Install the checksum-verified binary attached to kind_ocp_version\n      instead of building that release from source with go install.\n      Defaults to false.\n    default: 'false'\n", to: "  use_release_binary:\n    description: >-\n      Install the checksum-verified binary attached to kind_ocp_version\n      instead of building that release from source with go install.\n      Defaults to false.\n    default: 'true'\n", want: "use_release_binary must default to false"},
+	{name: "setup-go loses its release-binary gate", file: gateCreateYML, from: "    - name: Set up Go\n      if: inputs.use_release_binary != 'true'\n", to: "    - name: Set up Go\n", want: "setup-go must run only when release-binary installation is not selected"},
+	{name: "the install step loses its opt-in branch", file: gateCreateYML, from: `if [ "${INPUT_USE_RELEASE_BINARY:-false}" = true ]; then`, to: `if [ "${INPUT_USE_RELEASE_BINARY:-false}" = maybe ]; then`, want: "the install step must carry the recorded branch-contract line"},
+	{name: "kind_ocp_version gains a YAML default", file: gateCreateYML, from: "      the `uses:` ref's own tree decides which kind-ocp runs; unset\n      and empty are indistinguishable on a runner, so both resolve\n      the file (a missing, blank, or multiline file is a refusal,\n      never a fallback to the newest release). An explicit value\n      overrides the file and must be a single token of letters,\n      digits, and . _ ~ ^ + < > / = - that is also one URL path:\n      no '.', '..', or empty path segments (CR/LF and every\n      workflow-command byte refused).\n  go_version:\n", to: "      the `uses:` ref's own tree decides which kind-ocp runs; unset\n      and empty are indistinguishable on a runner, so both resolve\n      the file (a missing, blank, or multiline file is a refusal,\n      never a fallback to the newest release). An explicit value\n      overrides the file and must be a single token of letters,\n      digits, and . _ ~ ^ + < > / = - that is also one URL path:\n      no '.', '..', or empty path segments (CR/LF and every\n      workflow-command byte refused).\n    default: 'v0.5.2'\n  go_version:\n", want: "the kind_ocp_version input must declare no default"},
+	{name: "the kind_ocp_version input removed", file: gateCreateYML, from: "  kind_ocp_version:\n    description: >-\n      Released kind-ocp version installed from source by default, or\n      from its verified release asset when use_release_binary is true.\n      Empty resolves the VERSION file bundled with this action's\n      repository root — the single source the release tags ship, so\n      the `uses:` ref's own tree decides which kind-ocp runs; unset\n      and empty are indistinguishable on a runner, so both resolve\n      the file (a missing, blank, or multiline file is a refusal,\n      never a fallback to the newest release). An explicit value\n      overrides the file and must be a single token of letters,\n      digits, and . _ ~ ^ + < > / = - that is also one URL path:\n      no '.', '..', or empty path segments (CR/LF and every\n      workflow-command byte refused).\n  go_version:\n", to: "  go_version:\n", want: "the kind_ocp_version input is missing"},
+}
+
+// TestLocalGateStaticsMutations runs the whole table: every ported
+// check must refuse its deliberate break, and a drifted anchor is a
+// failure, not a vacuous pass.
+func TestLocalGateStaticsMutations(t *testing.T) {
+	base := readGateStatics(t)
+	if violations := checkGateStatics(base); len(violations) > 0 {
+		t.Fatalf("the tree the mutations break must itself satisfy the statics:\n  %s", strings.Join(violations, "\n  "))
+	}
+	for _, tc := range gateStaticsMutations {
+		t.Run(tc.name, func(t *testing.T) {
+			mutated := map[gateFileKey]string{}
+			for k, v := range base {
+				mutated[k] = v
+			}
+			changed := strings.Replace(mutated[tc.file], tc.from, tc.to, 1)
+			if changed == mutated[tc.file] {
+				t.Fatalf("the mutation did not change %s — the anchor %q no longer matches the file; update the mutation with the contract", tc.file, tc.from)
+			}
+			mutated[tc.file] = changed
+			violations := checkGateStatics(mutated)
+			if len(violations) == 0 {
+				t.Fatal("the statics check accepted a deliberately broken tree — the invariant is not asserted")
+			}
+			if !strings.Contains(strings.Join(violations, "\n"), tc.want) {
+				t.Fatalf("the check refused the break for the wrong reason:\nwant a violation containing %q\ngot:\n  %s", tc.want, strings.Join(violations, "\n  "))
+			}
+		})
+	}
+}

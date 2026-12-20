@@ -6,9 +6,96 @@ under odd TMPDIRs. The gate gates the consumer actions
 (docs/design/consumer-github-actions.md); this topic is about the
 gate itself, which CI never runs.
 
+## 2026-12-20 — the yaml scenario's offline statics move into untagged Go tests (increment 2)
+
+**Status:** Landed on branch `local-gate-testinfra` (draft PR #48; run
+run_00mxvi3hmm_d649f0c7d550)
+
+### What
+`test/integration/gate_statics_test.go` (package integration, no
+build tag, offline, under `make test`) now holds every static check
+the gate's yaml scenario ran plus the per-step wiring preflights its
+smoke and lb scenarios opened with: parse, no-${{}}-in-run (four
+actions + self-test + operative lib), the lib's bash -n, no
+pull_request_target, SHA-pin-with-comment shape, the four step
+arrays, EVERY declared run step's recorded wiring (shell, no
+if:/continue-on-error:/working-directory:, id, env verbatim,
+INPUT_*/ACTION_LIB/ACTION_INSTALLER coverage, inputs/steps-ids
+references, action_path references), the action outputs sections,
+and the create/delete defaults (use_release_binary, setup-go gate,
+install branch contract, kind_ocp_version no-default-but-present).
+Two tests: `TestLocalGateStaticsHolds` over the real tree and
+`TestLocalGateStaticsMutations` (30 rows, TestSelfTestContractMutations
+style — real files, from/to anchors, drifted anchors fail). Both
+joined `SHARD_1_TESTS` in the same commit.
+
+Deleted from bash after the parity proof below: all of gate_yaml's
+statics (yaml keeps `gate_pins_resolve` and its header now says so),
+smoke's and lb's step-1 wiring preflights, and lib.sh's now-dead
+`check_action_outputs`/`expected_action_outputs`.
+`run_step`'s per-invocation `check_step` stays — the live
+scenarios keep their wiring enforcement at run time. The lb
+ubuntu:24.04 probe no longer re-implements the /proc/<pid>/exe
+ownership scan: it extracts the stop action's real "Stop the cloud
+provider" script (the same yq query run_step reads steps with),
+ships it into the container base64, mounts `.github` read-only, and
+runs it against a planted launch marker — three planted
+executables, only the recorded one signaled, empty output. All
+prior probe assertions (comm truncation, exact exe paths, pattern
+match set, empty pgrep stderr, the old args= prefix-compare fixture
+proof, the unlinked " (deleted)" strip) are preserved.
+
+### Why
+run_step asserted wiring per invocation, so a step no scenario
+reached was never statically checked — `make test` now provides the
+floor on every declared run step of all four actions. Ranked
+recommendation 2 of the 2026-12-18 assessment (kind-ocp-local-gate-split),
+with its own caution honored: parity before deletion, because a
+false green here can leak data into runner logs or authorize wrong
+cleanup.
+
+### How
+The recorded tables (step arrays, expected_step_id/env, action
+outputs) are transcribed into the Go file; the mutation test pins
+the transcription against the real action.yml files. Parity was
+proven BOTH ways before any bash check was deleted: the same 30-row
+matrix was rejected by the Go check (permanent,
+`TestLocalGateStaticsMutations`) and by the live bash statics (a
+throwaway driver extracted a clean `git archive HEAD` copy per row,
+applied the mutation, ran the scenario whose check the row targets
+— yaml for the file-level/defaults/arrays rows, smoke for
+create/delete wiring, lb for start/stop wiring — and required the
+refusal; 30/30 rejected with the expected FAIL lines). Two
+branches are unreachable by file mutation in BOTH implementations —
+the env-equality compare dies before the value-reference loop, so
+a mutated declared env value never reaches the inputs-refs or
+action_path branches; those checks are covered by the reachable
+rows (count-input removal, id renames) and the fail-closed file
+loads. Residual: lib.sh's tables and the Go tables are two copies;
+a drift in lib.sh's alone is caught live by run_step, not by make
+test.
+
+### Decisions & trade-offs
+- yaml keeps only `gate_pins_resolve`: the network resolution is
+  the one check `make test` cannot hold, and the scenario keeps a
+  purpose (plus its tokenprobe companion).
+- The probe's container mounts only `.github` (the operative lib
+  the script sources), not the whole repository — least exposure.
+- Mutation-row probe numbers in smoke/lb were left as-is: the
+  deletion removes step 1 and the remaining numbers stay stable
+  rather than renumbering 14 blocks of navigational comments.
+
+### Testing / verification
+`make test` green (both new tests join the SHARD_1 partition);
+`make lint` 0 issues; `make lint-shell` green; `tools/local-gate.sh
+yaml` ALL PASS post-deletion; `tools/local-gate.sh lb` ALL PASS on
+the idle daemon with the real-code probe (full lifecycle: create →
+start → LoadBalancer EXTERNAL-IP 172.18.0.3 + kindccm container →
+stop → every refusal leg → delete → clean).
+
 ## 2026-12-20 — ShellCheck target over the gate's ten bash files (increment 1)
 
-**Status:** Landed on branch `local-gate-testinfra` (draft PR; run
+**Status:** Landed on branch `local-gate-testinfra` (draft PR #48; run
 run_00mxvi3hmm_d649f0c7d550)
 
 ### What
@@ -67,8 +154,3 @@ half-built PATH; each now resolves into a variable first.
 `tools/local-gate.sh yaml` ALL PASS after the edits (the gate's
 runtime behavior unchanged — directives are comments, the three
 PATH fixes are behavior-identical on every reachable path).
-
-### Follow-ups
-- Increment 2 (offline YAML checks into untagged Go tests) and
-  increment 3 (raw-path asserts under odd TMPDIRs) land in this
-  same round and extend this entry.

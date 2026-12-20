@@ -2,9 +2,7 @@
 # (which carries the harness design and the usage text); this
 # file runs under that script's set -euo pipefail. Full record:
 #
-#   smoke   A: exact per-step wiring (id, shell, env mapping, no
-#             conditions or overrides) and the action outputs
-#             mapping; supplied and default inputs behave; the
+#   smoke   A: supplied and default inputs behave; the
 #             default prefix is unique per invocation under one
 #             run id, each allocation drawn AND reserved by one
 #             mktemp -d call whose hex-encoded template suffix is
@@ -37,34 +35,21 @@
 #             statuses preserved; delete enforces its required
 #             prefix
 #
+# The static wiring and outputs checks this scenario used to open
+# with moved to test/integration/gate_statics_test.go (untagged,
+# make test); run_step still re-asserts the recorded wiring per
+# invocation before every step script below runs.
+#
 # Sourced under the dispatcher's bash — a shebang would invite
 # direct runs.
 # shellcheck shell=bash
 
 gate_smoke() {
-  echo "=== smoke: exact step wiring; supplied/default inputs; reserved default prefix; input refusals; inert tool diagnostics; the install step's branch contract"
+  echo "=== smoke: supplied/default inputs; reserved default prefix; input refusals; inert tool diagnostics; the install step's branch contract"
   # Local mirrors of the harness constants; the misspelling heuristic
   # cannot see the convention.
   # shellcheck disable=SC2153
   local create_yml="$CREATE_YML" delete_yml="$DELETE_YML"
-
-  # 1. Static wiring, per step and per action — purely structural,
-  #    it fails with empty default inputs and nothing supplied:
-  #    every run step must carry exactly the gate's recorded wiring
-  #    (shell, no if:/continue-on-error:/working-directory:, id, the
-  #    whole env mapping, every INPUT_* and ACTION_LIB the script
-  #    references covered), and the action-level outputs must map
-  #    exactly as recorded.
-  local action yml n i
-  for action in create delete; do
-    yml="$OPERATIVE_ACTIONS/$action/action.yml"
-    n="$(yq '[.runs.steps[] | select(.run != null)] | length' "$yml")"
-    for ((i = 0; i < n; i++)); do
-      check_step "$action" "$(yq -o=json "[.runs.steps[] | select(.run != null)] | .[$i]" "$yml")" "$yml"
-    done
-    check_action_outputs "$action" "$yml"
-  done
-  pass "every run step carries exactly the recorded wiring; the outputs sections map exactly"
 
   # 2. Supplied inputs reach the script through the mappings.
   local sw="$GATE_ROOT/smoke-supplied"

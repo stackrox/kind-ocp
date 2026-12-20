@@ -2,11 +2,15 @@
 # (which carries the harness design and the usage text); this
 # file runs under that script's set -euo pipefail. Full record:
 #
-#   yaml    A: the action YAML parses; the shared lib parses;
-#             remote pins resolve on GitHub — a token from the
-#             environment rides the Authorization header; injection,
-#             pin-shape, and step-sequence invariants hold — over
-#             the four actions and the self-test explicitly, by name
+#   yaml    A: every remote pin resolves on GitHub — a token from
+#             the environment rides the Authorization header; one
+#             SHA per repo across the actions and the self-test.
+#             The offline invariants this scenario used to assert
+#             (parse, no-${{ }}-in-run, pin shape, step sequences,
+#             the recorded per-step wiring, the create/delete
+#             defaults) moved to test/integration/gate_statics_test.go,
+#             untagged under make test — a floor no live scenario
+#             run is needed for.
 #
 # Sourced under the dispatcher's bash — a shebang would invite
 # direct runs. The disable: the check patterns quote ${{ }} (and
@@ -58,111 +62,7 @@ $repos"
 }
 
 gate_yaml() {
-  echo "=== yaml: the action files parse and hold their invariants"
-  local f
-  for f in "$CREATE_YML" "$DELETE_YML" "$START_YML" "$STOP_YML" "$SELF_TEST_YML"; do
-    yq eval '.' "$f" >/dev/null
-  done
-  pass "all action YAML parses"
-  # By design the actions keep ${{ }} out of run: scripts (values
-  # cross as environment variables); the self-test keeps it out of
-  # run: too — its env: blocks do use it, which is safe.
-  for f in "$CREATE_YML" "$DELETE_YML" "$START_YML" "$STOP_YML"; do
-    if yq -r '.runs.steps[] | select(.run != null) | .run' "$f" | grep -Fq '${{'; then
-      die "$f carries a \${{ }} expression inside a run: script"
-    fi
-  done
-  if yq -r '.jobs["self-test"].steps[] | select(.run != null) | .run' "$SELF_TEST_YML" | grep -Fq '${{'; then
-    die "the self-test carries a \${{ }} expression inside a run: script"
-  fi
-  pass "no \${{ }} expressions inside run: scripts"
-  # The shared lib the actions source through ACTION_LIB: present,
-  # parseable, and carrying no ${{ }} either — it is sourced into
-  # run: scripts, so the same rule covers it.
-  [ -f "$OPERATIVE_ACTIONS/lib.sh" ] || die "the shared lib $OPERATIVE_ACTIONS/lib.sh is missing — the actions source it through ACTION_LIB"
-  bash -n "$OPERATIVE_ACTIONS/lib.sh" || die "$OPERATIVE_ACTIONS/lib.sh does not parse under bash -n"
-  if grep -Fq '${{' "$OPERATIVE_ACTIONS/lib.sh"; then
-    die "$OPERATIVE_ACTIONS/lib.sh carries a \${{ }} expression — it is sourced into run: scripts"
-  fi
-  pass "the shared lib is present, parses, and holds the no-\${{ }} invariant"
-  # The trigger and pin checks below run over the four actions and
-  # the self-test EXPLICITLY: the named files are the whole set a
-  # directory scan could lose.
-  for f in "$CREATE_YML" "$DELETE_YML" "$START_YML" "$STOP_YML" "$SELF_TEST_YML"; do
-    if grep -v '^[[:space:]]*#' "$f" | grep -q 'pull_request_target'; then
-      die "pull_request_target in $f"
-    fi
-  done
-  pass "no pull_request_target in the actions or the self-test"
-  # Every non-local uses: is SHA-pinned with a version comment.
-  local uses bad=""
-  for f in "$CREATE_YML" "$DELETE_YML" "$START_YML" "$STOP_YML" "$SELF_TEST_YML"; do
-    while read -r uses; do
-      [ -n "$uses" ] || continue
-      bad+="$f: $uses"$'\n'
-    done < <(grep -E '^[[:space:]]*-?[[:space:]]*uses:' "$f" \
-      | grep -v 'uses: \./' \
-      | grep -vE 'uses: [^@[:space:]]+@[0-9a-f]{40} # .+$' || true)
-  done
-  if [ -n "$bad" ]; then
-    die "uses: lines not SHA-pinned with a version comment:
-$bad"
-  fi
-  pass "every remote uses: is SHA-pinned with a version comment (actions and self-test)"
+  echo "=== yaml: every remote pin resolves on GitHub (the offline statics live under make test: test/integration/gate_statics_test.go)"
   gate_pins_resolve
-  # The gate's step arrays are the single source of the driver
-  # call sequence (the drivers iterate them): a step the action
-  # declares is either missing from its array — fails HERE — or
-  # has no driver branch — dies at the first run. It cannot
-  # silently never run.
-  local declared
-  declared="$(yq -r '.runs.steps[] | select(.run != null) | .name' "$CREATE_YML")"
-  [ "$declared" = "$(printf '%s\n' "${CREATE_RUN_STEPS[@]}")" ] \
-    || die "$CREATE_YML: the declared run steps and the gate's CREATE_RUN_STEPS differ:
-$declared"
-  declared="$(yq -r '.runs.steps[] | select(.run != null) | .name' "$DELETE_YML")"
-  [ "$declared" = "$(printf '%s\n' "${DELETE_RUN_STEPS[@]}")" ] \
-    || die "$DELETE_YML: the declared run steps and the gate's DELETE_RUN_STEPS differ:
-$declared"
-  declared="$(yq -r '.runs.steps[] | select(.run != null) | .name' "$START_YML")"
-  [ "$declared" = "$(printf '%s\n' "${START_RUN_STEPS[@]}")" ] \
-    || die "$START_YML: the declared run steps and the gate's START_RUN_STEPS differ:
-$declared"
-  declared="$(yq -r '.runs.steps[] | select(.run != null) | .name' "$STOP_YML")"
-  [ "$declared" = "$(printf '%s\n' "${STOP_RUN_STEPS[@]}")" ] \
-    || die "$STOP_YML: the declared run steps and the gate's STOP_RUN_STEPS differ:
-$declared"
-  pass "the step arrays (the drivers' call sequence, iterated) equal the declared run steps, in order"
-  local yml default setup_if install_run
-  for action in create delete; do
-    yml="$OPERATIVE_ACTIONS/$action/action.yml"
-    default="$(yq -r '.inputs.use_release_binary.default // ""' "$yml")"
-    [ "$default" = false ] \
-      || die "$yml: use_release_binary must default to false, got '$default'"
-    setup_if="$(yq -r '.runs.steps[] | select(.name == "Set up Go") | .if // ""' "$yml")"
-    [ "$setup_if" = "inputs.use_release_binary != 'true'" ] \
-      || die "$yml: setup-go must run only when release-binary installation is not selected"
-    # Shape only: the executable branch contract (which installer
-    # runs, and what a checksum failure does) is probe 14 in smoke.
-    install_run="$(yq -r '.runs.steps[] | select(.name == "Install kind-ocp") | .run' "$yml")"
-    grep -Fq 'if [ "${INPUT_USE_RELEASE_BINARY:-false}" = true ]; then' <<<"$install_run" \
-      || die "$yml: the install step must branch on the opt-in input"
-    grep -Fq 'ko_run_tool sh "${ACTION_INSTALLER:?ACTION_INSTALLER is not set}"' <<<"$install_run" \
-      || die "$yml: the opt-in branch must run install.sh through the log wrapper"
-    grep -Fq 'kind_ocp_version="$(ko_resolve_version kind_ocp_version "${INPUT_KIND_OCP_VERSION:-}" "${ACTION_VERSION_FILE:?ACTION_VERSION_FILE is not set}")"' <<<"$install_run" \
-      || die "$yml: the install step must resolve the empty kind_ocp_version input from the bundled VERSION file"
-    grep -Fq -- '--version "$kind_ocp_version"' <<<"$install_run" \
-      || die "$yml: the opt-in branch must pin the resolved tag on install.sh"
-    grep -Fq 'ko_run_tool env GOBIN="$install_dir" go install' <<<"$install_run" \
-      || die "$yml: the default source-install branch is missing"
-    # The single-source invariant: kind_ocp_version declares no YAML
-    # default; the input stays (the explicit override).
-    default="$(yq -r '.inputs.kind_ocp_version.default // ""' "$yml")"
-    [ -z "$default" ] \
-      || die "$yml: the kind_ocp_version input must declare no default (got '$default') — the repository-root VERSION file is the single source, and a YAML default would shadow it"
-    yq -e '.inputs.kind_ocp_version' "$yml" >/dev/null \
-      || die "$yml: the kind_ocp_version input is missing — the explicit override is the action's contract"
-  done
-  pass "source installation stays default; the opt-in branch reuses the repository's install.sh through the log wrapper; the empty kind_ocp_version input resolves the bundled VERSION file"
 }
 

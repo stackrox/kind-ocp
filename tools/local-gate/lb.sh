@@ -2,11 +2,10 @@
 # (which carries the harness design and the usage text); this
 # file runs under that script's set -euo pipefail. Full record:
 #
-#   lb      E: the opt-in LoadBalancer pair. Static wiring of both
-#             staged actions; the runner-banner guard pinned by
-#             fixtures in every expression form and applied to the
-#             docs and the post-placement self-test workflow;
-#             clusters_file
+#   lb      E: the opt-in LoadBalancer pair. The runner-banner
+#             guard pinned by fixtures in every expression form
+#             and applied to the docs and the post-placement
+#             self-test workflow; clusters_file
 #             path/content refusals (empty, multiline, malformed,
 #             wrong shape, credential-looking in raw bytes AND in
 #             decoded values — a duplicate key jq would discard
@@ -38,8 +37,12 @@
 #             an unrelated same-named one, and the spaced
 #             path-collision the review's P1 named (the old ps
 #             args= prefix compare is asserted to own the collider
-#             too, proving the fixture) — the hosted-runner image,
-#             where all share the truncated comm; then the
+#             too, proving the fixture) — by running the stop
+#             action's REAL Linux stop code, extracted from its
+#             action.yml and executed against the planted marker:
+#             only the recorded executable is signaled, with empty
+#             output; the hosted-runner image is where all share
+#             the truncated comm; then the
 #             lifecycle on one minimal cluster: create → start
 #             (with the exclusion label re-added gate-side so the
 #             removal runs for real; scope + marker recorded, the
@@ -88,23 +91,9 @@
 # shellcheck shell=bash disable=SC2016
 
 gate_lb() {
-  echo "=== lb: the opt-in LoadBalancer pair — wiring, refusals, probes, lifecycle, partial failure"
+  echo "=== lb: the opt-in LoadBalancer pair — refusals, probes, lifecycle, partial failure"
   local rid="${RUN_ID}4"
-  local action yml n i fakes rc=0
-
-  # 1. Static wiring, both new actions — purely structural, the same
-  #    check the smoke scenario runs over create/delete: every run
-  #    step must carry exactly the recorded wiring, and the (empty)
-  #    outputs sections must map exactly.
-  for action in start-load-balancer stop-load-balancer; do
-    yml="$OPERATIVE_ACTIONS/$action/action.yml"
-    n="$(yq '[.runs.steps[] | select(.run != null)] | length' "$yml")"
-    for ((i = 0; i < n; i++)); do
-      check_step "$action" "$(yq -o=json "[.runs.steps[] | select(.run != null)] | .[$i]" "$yml")" "$yml"
-    done
-    check_action_outputs "$action" "$yml"
-  done
-  pass "every run step of the LoadBalancer pair carries exactly the recorded wiring; the outputs sections map exactly"
+  local fakes rc=0
 
   # GitHub runner banners can expose resolved `with:` and `env:`
   # values before an action validates them, so raw clusters JSON
@@ -168,16 +157,21 @@ gate_lb() {
   #    unrelated same-named, and one whose PATH merely begins with
   #    the recorded one (the review's spaced collision "<dir>/
   #    cloud-provider-kind isolated/cloud-provider-kind") — all
-  #    reading the same truncated comm, and the stop action's
-  #    candidate scan (pgrep by name, then the kernel's own record
-  #    of the executable: /proc/<pid>/exe, " (deleted)" stripped)
-  #    must own exactly the recorded one, with an empty stderr,
-  #    because stop runs pgrep without redirecting stderr and a
-  #    procps warning would reach the runner log. The old ps args=
-  #    prefix compare is asserted to match the collider too — the
+  #    reading the same truncated comm — and the stop action's REAL
+  #    "Stop the cloud provider" script (extracted from its
+  #    action.yml, the same query run_step reads steps with) runs
+  #    against the planted launch marker: its candidate scan (pgrep
+  #    by name, then the kernel's own record of the executable:
+  #    /proc/<pid>/exe, " (deleted)" stripped) must signal exactly
+  #    the recorded one and print nothing — a procps warning would
+  #    reach the runner log, since stop never redirects pgrep's
+  #    stderr. No re-implementation: the ownership code under test
+  #    is the code a runner executes. The old ps args= prefix
+  #    compare is still asserted to match the collider too — the
   #    probe proves the fixture is the review's defect, not a
-  #    lookalike — and the unlinked-binary shape proves the strip.
-  local total recorded llog="$GATE_ROOT/lb-linux-comm.log"
+  #    lookalike — and the unlinked-binary shape proves the strip
+  #    the real script relies on.
+  local total recorded llog="$GATE_ROOT/lb-linux-comm.log" stop_script stop_b64
   for action in start-load-balancer stop-load-balancer; do
     yml="$OPERATIVE_ACTIONS/$action/action.yml"
     total="$(grep -c "pgrep -x '" "$yml" || true)"
@@ -196,20 +190,38 @@ gate_lb() {
   total="$(grep -c 'kill -' "$STOP_YML" || true)"
   [ "$total" -eq 1 ] \
     || die "$STOP_YML: $total kill call site(s) found, expected exactly 1 — every signal must sit inside the re-verifying signal_owned helper"
-  if ! docker run --rm -e PROVIDER_PATTERN="$PROVIDER_PATTERN" \
+  # The real stop script, extracted the way run_step extracts step
+  # scripts, carried into the container base64 so no host path
+  # crosses; the container mounts the operative .github tree
+  # read-only for the lib the script sources through ACTION_LIB.
+  stop_script="$(GATE_STEP="Stop the cloud provider" yq -r \
+    '.runs.steps[] | select(.name == strenv(GATE_STEP)) | .run' "$STOP_YML")" \
+    || die "cannot extract the stop action's stop script for the Linux probe"
+  [ -n "$stop_script" ] \
+    || die "the stop action declares no 'Stop the cloud provider' run script — the probe has no real code to run"
+  stop_b64="$(printf '%s' "$stop_script" | base64 | tr -d '\n')"
+  if ! docker run --rm -e PROVIDER_PATTERN="$PROVIDER_PATTERN" -e STOP_SCRIPT_B64="$stop_b64" \
+      -v "$REPO/.github:/gh:ro" \
       ubuntu:24.04 bash -c '
         set -euo pipefail
         apt-get -qq update
         apt-get -qq install -y procps
-        mkdir -p /tmp/runner "/tmp/runner/cloud-provider-kind isolated" /tmp/unrelated
-        cp /bin/sleep /tmp/runner/cloud-provider-kind
-        cp /bin/sleep "/tmp/runner/cloud-provider-kind isolated/cloud-provider-kind"
+        # The launch layout the real actions use: RUNNER_TEMP/
+        # cloud-provider-kind is the provider DIRECTORY, the
+        # executable and the launch marker live inside it, and the
+        # collider path begins with the executable path plus
+        # " isolated" — the review P1 shape.
+        mkdir -p /tmp/runner/cloud-provider-kind \
+          "/tmp/runner/cloud-provider-kind/cloud-provider-kind isolated" /tmp/unrelated
+        cp /bin/sleep /tmp/runner/cloud-provider-kind/cloud-provider-kind
+        cp /bin/sleep "/tmp/runner/cloud-provider-kind/cloud-provider-kind isolated/cloud-provider-kind"
         cp /bin/sleep /tmp/unrelated/cloud-provider-kind
-        chmod +x /tmp/runner/cloud-provider-kind \
-          "/tmp/runner/cloud-provider-kind isolated/cloud-provider-kind" /tmp/unrelated/cloud-provider-kind
-        exe=/tmp/runner/cloud-provider-kind
+        chmod +x /tmp/runner/cloud-provider-kind/cloud-provider-kind \
+          "/tmp/runner/cloud-provider-kind/cloud-provider-kind isolated/cloud-provider-kind" \
+          /tmp/unrelated/cloud-provider-kind
+        exe=/tmp/runner/cloud-provider-kind/cloud-provider-kind
         "$exe" 30 & owned=$!
-        "/tmp/runner/cloud-provider-kind isolated/cloud-provider-kind" 30 & collider=$!
+        "/tmp/runner/cloud-provider-kind/cloud-provider-kind isolated/cloud-provider-kind" 30 & collider=$!
         /tmp/unrelated/cloud-provider-kind 30 & foreign=$!
         [ "$(cat /proc/$owned/comm)" = "cloud-provider-" ] || {
           echo "FAIL: owned comm is not the 15-char truncation: $(cat /proc/$owned/comm)"
@@ -223,7 +235,7 @@ gate_lb() {
           echo "FAIL: owned /proc/exe is not the exact path: $(readlink /proc/$owned/exe)"
           exit 1
         }
-        [ "$(readlink /proc/$collider/exe)" = "/tmp/runner/cloud-provider-kind isolated/cloud-provider-kind" ] || {
+        [ "$(readlink /proc/$collider/exe)" = "/tmp/runner/cloud-provider-kind/cloud-provider-kind isolated/cloud-provider-kind" ] || {
           echo "FAIL: collider /proc/exe lost the space: $(readlink /proc/$collider/exe)"
           exit 1
         }
@@ -246,13 +258,6 @@ gate_lb() {
           echo "FAIL: the old args= prefix compare returned [$old], wanted [$owned $collider ] — the fixture no longer reproduces the review defect"
           exit 1
         }
-        verified=""
-        for pid in $matched; do
-          link="$(readlink /proc/$pid/exe 2>/dev/null || true)"
-          link="${link% (deleted)}"
-          [ "$link" = "$exe" ] && verified+="$pid "
-        done
-        [ "$verified" = "$owned " ] || { echo "FAIL: the ownership scan returned [$verified], wanted [$owned ]"; exit 1; }
         cp /bin/sleep /tmp/unlinked
         /tmp/unlinked 30 & unlinked=$!
         link="$(readlink /proc/$unlinked/exe)"
@@ -264,12 +269,37 @@ gate_lb() {
         }
         link="${link% (deleted)}"
         [ "$link" = "/tmp/unlinked" ] || { echo "FAIL: stripping the suffix lost the path: [$link]"; exit 1; }
-        kill "$owned" "$collider" "$foreign" "$unlinked" 2>/dev/null || true
-        echo "container probe ok: three comms cloud-provider-, pattern matched all pids with empty stderr, the old args= compare owned the collider too, the /proc/exe scan owned only the recorded pid, and the unlinked shape strips to the recorded path"
+        # The code under test: the real stop script from the stop
+        # action, with the marker naming the owned executable and
+        # the real operative lib. It must signal exactly the owned
+        # one and print nothing.
+        printf "%s" "$STOP_SCRIPT_B64" | base64 -d >/tmp/stop-step.sh
+        printf "%s\n" "$exe" >/tmp/runner/cloud-provider-kind/launched
+        RUNNER_TEMP=/tmp/runner ACTION_LIB=/gh/actions/lib.sh \
+          bash /tmp/stop-step.sh >/tmp/stop-out.log 2>&1
+        kill -0 "$owned" 2>/dev/null && {
+          echo "FAIL: the real stop code left the owned provider alive"
+          exit 1
+        }
+        kill -0 "$collider" 2>/dev/null || {
+          echo "FAIL: the real stop code signaled the spaced collider"
+          exit 1
+        }
+        kill -0 "$foreign" 2>/dev/null || {
+          echo "FAIL: the real stop code signaled the unrelated same-named process"
+          exit 1
+        }
+        [ ! -s /tmp/stop-out.log ] || {
+          echo "FAIL: the real stop code printed output (a procps warning would reach the runner log):"
+          cat /tmp/stop-out.log
+          exit 1
+        }
+        kill "$collider" "$foreign" "$unlinked" 2>/dev/null || true
+        echo "container probe ok: three comms cloud-provider-, pattern matched all pids with empty stderr, the old args= compare owned the collider too, and the stop action'\''s own Linux stop code signaled only the recorded executable and printed nothing; the unlinked shape strips to the recorded path"
       ' >"$llog" 2>&1; then
-    die "the provider pattern/ownership probe failed the Linux comm-shape check (see $llog)"
+    die "the stop action's real Linux stop code failed the planted-executable check (see $llog)"
   fi
-  pass "the pair's every pgrep -x call carries the recorded pattern; on Linux it matches the comm with empty stderr, the old args= compare owned the spaced collider, and the /proc/exe ownership scan isolates the recorded executable (ubuntu:24.04, three planted executables)"
+  pass "the pair's every pgrep -x call carries the recorded pattern; on Linux the stop action's own stop code — the real script, the real operative lib — signals exactly the recorded executable of the three planted and prints nothing (ubuntu:24.04, empty stderr)"
 
   # 3. Input refusals at the first step: empty or multiline paths,
   #    empty/malformed/wrong-shape file contents, and credential-looking
