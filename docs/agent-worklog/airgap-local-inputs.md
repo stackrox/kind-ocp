@@ -3,6 +3,58 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 2 review rework: boundary-verified local directory (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- `loadLocalCRDs` resolves the configured directory through
+  `fscheck.ResolveDir` and reads from the verified path — the same
+  no-substitution guarantee the cache branch gets from the
+  walk-verified state tree. The requirement is documented with the
+  key (package doc, reference.md); the substitutable-staging refusal
+  is unit-pinned; PLAN's increment-4 red path names each layer's
+  honest refusal point (olm at the digest preflight,
+  openshift-api-crds at Apply — it has no preflight hook).
+- fscheck's private-file mode error now advises `chmod go=` —
+  local-input files are never recreated, so the deletion advice was
+  false on this path.
+- The openshiftapicrds suite runs under testscratch.Main: the local
+  path now resolves the t.TempDir() chain, which the ambient umask
+  (002) makes group-writable.
+
+### Why
+Review P1 on increment 2: the local path accepted any absolute
+directory, so a substitutable chain could swap an entry between its
+check and its open — a different file, or a named pipe blocking the
+open before the byte cap. P2: the deletion remediation and the
+"certain-failure" framing were both wrong for a layer whose refusal
+lands at Apply, after provisioning starts.
+
+### Decisions & trade-offs
+- Directory verification over the olm layer's opened-file checks: the
+  review named it the smallest fix, it reuses the cache branch's own
+  guarantee, and one resolution covers all 33 configured paths.
+
+### Testing / verification
+- New subtest: fully valid staging below a world-writable non-sticky
+  parent refuses with fscheck.ErrUnsafeAncestor, naming the
+  configured directory; the request-refusing transport and
+  test-failing cache provider prove no request and no cache touch.
+- Existing local subtests build expected paths from the resolved
+  spelling (ResolveDir in the staging helper), keeping error
+  assertions exact on aliased temp roots.
+- `-race` green on openshiftapicrds (including the full TestLoadCRDs
+  defaults path), fscheck, testscratch, and olm; `make test` green
+  (47 packages), `make lint` 0 issues, gofmt clean, darwin/windows
+  builds ok.
+
+### Follow-ups
+- acl_darwin's managed-ACL error still carries the deletion clause —
+  the same class as the fixed mode error, but darwin+cgo cannot
+  compile on this VM; fix alongside the next darwin-touched change.
+
 ## 2026-12-20 — Increment 2 concise pass: one canonical home per rule (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues

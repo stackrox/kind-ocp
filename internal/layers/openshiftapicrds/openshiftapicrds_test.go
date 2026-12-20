@@ -20,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/stackrox/kind-ocp/internal/fscheck"
 	"github.com/stackrox/kind-ocp/layers"
 )
 
@@ -650,10 +651,22 @@ func TestDecodeSettings(t *testing.T) {
 }
 
 // stageLocalDir writes the pinned module's own bytes under the cache's
-// file names — the directory a consumer stages on a connected machine.
+// file names — the directory a consumer stages on a connected machine —
+// and returns it in the resolved spelling loadLocalCRDs reads, so
+// error assertions can build paths from it.
 func stageLocalDir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := stageInto(t, t.TempDir())
+	resolved, err := fscheck.ResolveDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
+}
+
+// stageInto stages the 33 pinned manifests into dir.
+func stageInto(t *testing.T, dir string) string {
+	t.Helper()
 	for _, src := range CRDSources {
 		if err := os.WriteFile(filepath.Join(dir, fileName(src.Name)), moduleManifest(t, src), 0o600); err != nil {
 			t.Fatal(err)
@@ -704,6 +717,28 @@ func TestLoadCRDsLocalManifests(t *testing.T) {
 			if obj == nil || obj.GetName() != CRDSources[i].Name {
 				t.Fatalf("object %d = %v, want the CRD %s", i, obj, CRDSources[i].Name)
 			}
+		}
+	})
+
+	// The staged bytes all verify: only the boundary can refuse this
+	// create. The world-writable, non-sticky parent leaves every entry
+	// substitutable, which is what ResolveDir must reject before a read.
+	t.Run("a substitutable staging directory is refused before any read", func(t *testing.T) {
+		shared := t.TempDir()
+		if err := os.Chmod(shared, 0o777); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(shared, "manifests")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		stageInto(t, dir)
+		_, _, err := loadCRDs(ctx, localEnv(t, dir), refusingTransport(t))
+		if err == nil || !errors.Is(err, fscheck.ErrUnsafeAncestor) {
+			t.Fatalf("loadCRDs(substitutable staging dir) = %v, want the boundary's unsafe-ancestor refusal", err)
+		}
+		if !strings.Contains(err.Error(), dir) {
+			t.Errorf("error = %v, want it to name the configured manifests directory", err)
 		}
 	})
 

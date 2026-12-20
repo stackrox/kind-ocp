@@ -165,17 +165,26 @@ func loadCRDs(ctx context.Context, env layers.Env, transport http.RoundTripper) 
 	}
 }
 
-// A configured directory is a deterministic input, so the
-// certain-failure rule applies — an air-gapped create must not make
-// the egress a fetch would.
+// loadLocalCRDs delivers the 33 manifests from the configured local
+// directory. fscheck.ResolveDir runs first: like the cache branch's
+// walk-verified state tree, a chain whose entries no other local user
+// can substitute — without it the check-then-open read below could
+// consume a swapped entry or block on a named pipe. A bad directory
+// or entry is a hard Apply error (the layer has no preflight), never
+// a fetch fallback: an air-gapped create must not make the egress a
+// fetch would.
 func loadLocalCRDs(dir string) ([]*unstructured.Unstructured, error) {
+	resolved, err := fscheck.ResolveDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("the local manifests directory %s: %w", dir, err)
+	}
 	objs := make([]*unstructured.Unstructured, len(CRDSources))
 	for i, src := range CRDSources {
 		want, ok := ModuleDigests[src.Name]
 		if !ok {
 			return nil, fmt.Errorf("the pin file records no expected digest for %s — regenerate it (go generate ./internal/layers/openshiftapicrds)", src.Name)
 		}
-		path := filepath.Join(dir, fileName(src.Name))
+		path := filepath.Join(resolved, fileName(src.Name))
 		b, err := readManifestFile(path)
 		if err != nil {
 			return nil, fmt.Errorf("reading the local manifest %s (want sha256:%s): %w", path, want, err)

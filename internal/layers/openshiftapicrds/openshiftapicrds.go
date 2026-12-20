@@ -30,8 +30,10 @@
 //
 // Settings (`layers.openshift-api-crds`, optional): manifestsDir — an
 // absolute path to a directory that delivers the 33 manifests from
-// disk instead of the fetch, the air-gapped path. The directory
-// carries the cache's `<crd name>.crd.yaml` names, and every entry
+// disk instead of the fetch, the air-gapped path. The directory must
+// resolve through the on-disk security boundary — a caller-owned
+// chain whose entries no other local user can substitute — and it
+// carries the cache's `<crd name>.crd.yaml` names; every entry
 // verifies against the pin's digests exactly like a download: a
 // missing, mismatching, or unsafe entry (a symlink, a non-private, or
 // a foreign file) is a hard error, never a fetch-and-replace, and the
