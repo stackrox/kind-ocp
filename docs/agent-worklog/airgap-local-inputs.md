@@ -3,6 +3,60 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 4 review rework: skip contract, recovery cleanup, a distinguishable mirror (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- airgap_test.go: the green test checks Docker (requireDocker +
+  requireCleanDaemon) before staging either manifest fixture — with
+  no daemon and no egress all three airgap tests now skip, where the
+  green one used to fail on the GitHub GET first (review P1 1; the
+  local skip contract at lifecycle_test's requireDocker).
+- overrideClient (image_overrides_test.go): the registered cleanup is
+  the recovery delete (`DeleteOptions{Recover: true}`) and fails the
+  test on error — a create that dies mid-run leaves a live cluster
+  with an unbound record the plain proof-required delete refuses, so
+  the old cleanup could strand a cluster and then lose its state tree
+  to TempDir cleanup (review P1 2). All four overrideClient callers
+  get the fix; production deletion is untouched.
+- stageOLMReleaseManifests rides kube.FetchManifest with the olm
+  layer's reviewed redirect host instead of a hand-rolled client
+  (review P2): the body cap and the redirect policy are the fetch
+  path's own.
+- The operatorImage alias carries the release's tag ahead of the
+  pinned digest (review P2): the digest is the pull spec, so the
+  create pulls the same bytes, but the live assertions read back a
+  spelling only the rewrite produces — an ignored rewrite would leave
+  the release's untagged spelling and fail. The connected-alias
+  limitation stays explicit in the test doc.
+- Folds: PLAN increment 3's done-note says seven mirror keys (it said
+  six); increment 4's diff-walkthrough sentence is cut; the
+  package-server assertion comment keeps the why and drops the
+  assertion enumeration; corruptManifest's narrating doc is gone; the
+  Makefile balance note drops its "earlier balance" history words.
+
+### Why
+Review gate on increment 4 at 7936778: two P1 test-harness defects
+(skip contract, stranded-cluster cleanup) plus the non-blocking
+P2/P3 from the review, verify, and concise gates.
+
+### Testing / verification
+- No-daemon no-egress run (DOCKER_HOST at a nonexistent socket, dead
+  HTTPS proxy): all three airgap tests SKIP, none fetches.
+- Live trio green on the local daemon: 261.8 s green / 0.76 s
+  red-olm / 35.1 s red-crd, daemon clean after (0 containers, 0
+  kindocp networks); evidence: /tmp/opencode/qa-inc4-trio-rerun.log.
+- `make test` green, `make lint` 0 issues, golangci-lint
+  --build-tags integration reports only the 5 pre-existing findings
+  in other files.
+
+### Follow-ups
+- Increment 5 (air-gapped quickstart) is next; round-level push +
+  DRAFT PR + chait posting stay queued behind ghtoken per the merge
+  order.
+
 ## 2026-12-20 — Increment 4: live integration proof from local inputs (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues (concise, review,

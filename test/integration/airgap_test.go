@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -38,21 +37,14 @@ import (
 func stageOLMReleaseManifests(t *testing.T) (crdsPath, olmPath string) {
 	t.Helper()
 	want := olm.ReviewedReleaseDigests()
-	client := &http.Client{Timeout: 2 * time.Minute}
 	dir := t.TempDir()
 	for _, file := range []string{"crds.yaml", "olm.yaml"} {
 		url := fmt.Sprintf("https://github.com/operator-framework/operator-lifecycle-manager/releases/download/%s/%s", olm.DefaultVersion, file)
-		resp, err := client.Get(url)
+		// release-assets.githubusercontent.com is the olm layer's own
+		// reviewed redirect set for this fetch.
+		body, err := kube.FetchManifest(context.Background(), http.DefaultTransport, 2*time.Minute, url, "release-assets.githubusercontent.com")
 		if err != nil {
 			t.Fatalf("acquiring the OLM release's %s: %v", file, err)
-		}
-		body, err := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-		if err != nil {
-			t.Fatalf("reading the OLM release's %s: %v", file, err)
-		}
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("acquiring the OLM release's %s: http status %d", file, resp.StatusCode)
 		}
 		sum := sha256.Sum256(body)
 		if got := hex.EncodeToString(sum[:]); got != want[file] {
@@ -103,8 +95,6 @@ func stageCRDManifests(t *testing.T) string {
 	return dir
 }
 
-// corruptManifest flips one byte of a staged manifest in place: the
-// digest comparison must refuse it wherever the file is read.
 func corruptManifest(t *testing.T, path string) {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -121,18 +111,26 @@ func corruptManifest(t *testing.T, path string) {
 // proof: one full-profile create whose two pinned manifest sources are
 // local files (acquired and digest-verified by the staging helpers)
 // and whose image-ref configuration set is spelled in full. The image
-// overrides are connected aliases — the compiled pins' own references
+// overrides are connected aliases — the compiled pins' own bytes
 // spelled through the override keys, on hosts the preflight probes —
 // so the create proves the end-to-end plumbing (every key decoded and
 // validated, the package-server rollout waited on and carrying the
-// configured reference) without standing up a second registry. That is
-// not a no-public-egress proof: the preflight probes the reviewed
-// hosts in parallel with its local reads, and the aliases resolve
-// there. The corrupt-manifest companions below prove the local reads
-// are load-bearing and that no fetch fallback exists.
+// configured reference) without standing up a second registry. The
+// operatorImage alias carries the release's tag ahead of the pinned
+// digest: the digest is the pull spec, and the tag is what a
+// silently-ignored rewrite would drop, so the live assertions read
+// back a spelling only the rewrite produces. That is not a
+// no-public-egress proof: the preflight probes the reviewed hosts in
+// parallel with its local reads, and the aliases resolve there. The
+// corrupt-manifest companions below prove the local reads are
+// load-bearing and that no fetch fallback exists.
 func TestAirGapLocalInputsFullProfileCreate(t *testing.T) {
+	requireDocker(t)
+	requireCleanDaemon(t)
 	crdManifests, olmManifests := stageOLMReleaseManifests(t)
 	crdDir := stageCRDManifests(t)
+	operatorRepo, operatorDigest, _ := strings.Cut(olm.DefaultOperatorImage, "@sha256:")
+	operatorMirror := operatorRepo + ":" + olm.DefaultVersion + "@sha256:" + operatorDigest
 	section := fmt.Sprintf(`olm:
   crdManifestsFile: %s
   olmManifestsFile: %s
@@ -148,7 +146,7 @@ monitoring:
   builderImage: %s
 route-shim:
   builderImage: %s
-`, crdManifests, olmManifests, olm.DefaultOperatorImage, crdDir,
+`, crdManifests, olmManifests, operatorMirror, crdDir,
 		monitoringpins.CatalogServerImage, monitoringpins.PrometheusImage,
 		monitoringpins.OperatorImagePin.DigestRef(), monitoringpins.ReloaderImagePin.DigestRef(),
 		monitoringpins.BuilderImage, routeshim.DefaultBuilderImage)
@@ -188,10 +186,7 @@ route-shim:
 	}
 
 	// The package server is rendered by OLM from the applied CSV, never
-	// this code, so the live assertion reads what OLM rendered: the
-	// Deployment's rollout state, its pod template, and the pods it
-	// placed — template and running pods alike must carry exactly the
-	// configured reference.
+	// this code, so the live assertion reads what OLM rendered.
 	kcPath, err := client.Kubeconfig(ctx, cluster)
 	if err != nil {
 		t.Fatalf("kubeconfig: %v", err)
@@ -208,15 +203,14 @@ route-shim:
 		t.Fatalf("the packageserver Deployment is not rolled out: %s", why)
 	}
 	for _, c := range deploy.Spec.Template.Spec.Containers {
-		if c.Image != olm.DefaultOperatorImage {
-			t.Errorf("the packageserver pod template's %s image = %q, want the configured operatorImage %q", c.Name, c.Image, olm.DefaultOperatorImage)
+		if c.Image != operatorMirror {
+			t.Errorf("the packageserver pod template's %s image = %q, want the configured operatorImage %q", c.Name, c.Image, operatorMirror)
 		}
 	}
 	pods, err := apiClient.Clientset.CoreV1().Pods("olm").List(ctx, metav1.ListOptions{LabelSelector: metav1.FormatLabelSelector(deploy.Spec.Selector)})
 	if err != nil {
 		t.Fatalf("listing the packageserver pods: %v", err)
 	}
-	_, digest, _ := strings.Cut(olm.DefaultOperatorImage, "@sha256:")
 	seen := 0
 	for i := range pods.Items {
 		pod := &pods.Items[i]
@@ -225,13 +219,13 @@ route-shim:
 		}
 		seen++
 		for j := range pod.Spec.Containers {
-			if pod.Spec.Containers[j].Image != olm.DefaultOperatorImage {
-				t.Errorf("the packageserver pod %s's %s spec image = %q, want the configured operatorImage %q", pod.Name, pod.Spec.Containers[j].Name, pod.Spec.Containers[j].Image, olm.DefaultOperatorImage)
+			if pod.Spec.Containers[j].Image != operatorMirror {
+				t.Errorf("the packageserver pod %s's %s spec image = %q, want the configured operatorImage %q", pod.Name, pod.Spec.Containers[j].Name, pod.Spec.Containers[j].Image, operatorMirror)
 			}
 		}
 		for j := range pod.Status.ContainerStatuses {
-			if id := pod.Status.ContainerStatuses[j].ImageID; !strings.HasSuffix(id, "@sha256:"+digest) {
-				t.Errorf("the packageserver pod %s's %s image ID = %q, want the configured reference's digest %q", pod.Name, pod.Status.ContainerStatuses[j].Name, id, digest)
+			if id := pod.Status.ContainerStatuses[j].ImageID; !strings.HasSuffix(id, "@sha256:"+operatorDigest) {
+				t.Errorf("the packageserver pod %s's %s image ID = %q, want the configured reference's digest %q", pod.Name, pod.Status.ContainerStatuses[j].Name, id, operatorDigest)
 			}
 		}
 	}
