@@ -107,15 +107,25 @@ func (f *flight) end(dir string, err error) {
 	flightMu.Unlock()
 }
 
-// loadCRDs returns the layer's 33 CRD manifests, from the cache when
-// every entry verifies, and with only the missing or corrupt entries
-// fetched and replaced otherwise. cached reports whether the cache
+// loadCRDs returns the layer's 33 CRD manifests: from the configured
+// local directory when manifestsDir is set, otherwise from the cache
+// when every entry verifies, and with only the missing or corrupt
+// entries fetched and replaced. cached reports whether the cache
 // served them without a fetch. The transport is a parameter so the
 // fetch is unit-testable against a replaying transport. The layer
 // refuses to run without a cache directory provider: fetching without
 // a verified place to stage would refetch per cluster and apply bytes
 // no re-verification ever covers.
 func loadCRDs(ctx context.Context, env layers.Env, transport http.RoundTripper) (objs []*unstructured.Unstructured, cached bool, err error) {
+	s, err := decodeSettings(env)
+	if err != nil {
+		return nil, false, err
+	}
+	if s.ManifestsDir != "" {
+		env.Log.Info("reading the openshift/api CRDs from the local manifests directory", "dir", s.ManifestsDir)
+		objs, err = loadLocalCRDs(s.ManifestsDir)
+		return objs, false, err
+	}
 	if env.CacheDir == nil {
 		return nil, false, errors.New("the layer environment provides no cache directory (kindocp supplies one); refusing to fetch the openshift/api CRDs without a verified place to cache them")
 	}
@@ -153,6 +163,38 @@ func loadCRDs(ctx context.Context, env layers.Env, transport http.RoundTripper) 
 		objs, cached, err = cache.loadOrFetch(ctx, env, transport)
 		return objs, cached, err
 	}
+}
+
+// loadLocalCRDs delivers the layer's 33 CRD manifests from the
+// configured local directory — the air-gapped path. The directory
+// carries the cache's `<crd name>.crd.yaml` names, and every entry
+// must verify against the pin's digests exactly like a download: a
+// missing, mismatching, or unsafe entry is a hard error, never a
+// fetch — a configured directory is a deterministic input, so the
+// certain-failure rule applies, and an air-gapped create must not
+// make the egress a fetch would. Nothing is written: the cache
+// directory stays untouched.
+func loadLocalCRDs(dir string) ([]*unstructured.Unstructured, error) {
+	objs := make([]*unstructured.Unstructured, len(CRDSources))
+	for i, src := range CRDSources {
+		want, ok := ModuleDigests[src.Name]
+		if !ok {
+			// The digest table is generated from this very table; a
+			// missing entry means the pin file is stale.
+			return nil, fmt.Errorf("the pin file records no expected digest for %s — regenerate it (go generate ./internal/layers/openshiftapicrds)", src.Name)
+		}
+		path := filepath.Join(dir, fileName(src.Name))
+		b, err := readManifestFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("reading the local manifest %s (want sha256:%s): %w", path, want, err)
+		}
+		obj, err := validateManifest(b, src)
+		if err != nil {
+			return nil, fmt.Errorf("the local manifest %s: %w", path, err)
+		}
+		objs[i] = obj
+	}
+	return objs, nil
 }
 
 // loadOrFetch is the flight leader's path: serve every entry the
@@ -198,7 +240,7 @@ func (c crdCache) load() (objs []*unstructured.Unstructured, missing []int, err 
 			// missing entry means the pin file is stale.
 			return nil, nil, fmt.Errorf("the pin file records no expected digest for %s — regenerate it (go generate ./internal/layers/openshiftapicrds)", src.Name)
 		}
-		b, err := readCacheFile(c.file(src.Name))
+		b, err := readManifestFile(c.file(src.Name))
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errOversizedEntry) {
 				missing = append(missing, i)
@@ -307,19 +349,19 @@ func (c crdCache) writeFile(name string, b []byte) error {
 	return nil
 }
 
-// errOversizedEntry marks a cache file larger than every pinned
-// manifest: it cannot be one. load classifies it like a digest
+// errOversizedEntry marks a manifest file larger than every pinned
+// manifest: it cannot be one. The cache classifies it like a digest
 // mismatch — fetched and replaced — because the file itself verified
-// as a private, caller-owned regular file.
-var errOversizedEntry = errors.New("cache entry is larger than every pinned manifest")
+// as a private, caller-owned regular file; the local directory
+// refuses it outright.
+var errOversizedEntry = errors.New("manifest file is larger than every pinned manifest")
 
-// readCacheFile reads one cache file after verifying it is a private,
-// caller-owned regular file: a cache read through a symlinked or
+// readManifestFile reads one manifest file after verifying it is a
+// private, caller-owned regular file: a read through a symlinked or
 // shared file is refused, not trusted. The read is bounded by
 // ModuleMaxManifestBytes: the file's length is caller-owned data, so
-// no cache read allocates for more of it than the pin says an entry
-// can be.
-func readCacheFile(path string) ([]byte, error) {
+// no read allocates for more of it than the pin says an entry can be.
+func readManifestFile(path string) ([]byte, error) {
 	if err := fscheck.CheckPrivateFile(path); err != nil {
 		return nil, err
 	}

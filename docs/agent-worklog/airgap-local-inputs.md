@@ -3,6 +3,61 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 2: openshift-api-crds local manifests directory (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- `layers.openshift-api-crds` gained `manifestsDir` (absolute path):
+  the 33 CRD manifests are read from a local directory instead of the
+  cache+fetch path. The directory carries the cache's
+  `<crd name>.crd.yaml` names; every entry verifies against
+  `ModuleDigests`.
+- The local read shares the cache's own boundary: `readCacheFile` is
+  renamed `readManifestFile` and serves both paths — fscheck's
+  private-regular-file check plus the `ModuleMaxManifestBytes` bound.
+  The layer's no-settings package-doc clause is gone; reference.md's
+  layer row, config block, and prose document the key.
+
+### Why
+Air-gapped consumers cannot reach raw.githubusercontent.com. The
+cache's contract is the binding shape for this directory (security
+gate, increment 1 approval): private ownership and no symlinks,
+enforced at the read boundary, with every error fatal — a missing,
+mismatching, or unsafe entry never triggers the cache's
+fetch-and-replace healing, and the state cache is never touched.
+
+### Decisions & trade-offs
+- `loadCRDs` is the router: it decodes settings and branches before
+  the CacheDir nil check, so the local path needs no cache and makes
+  no request — the unit proof drives the same entry Apply uses with a
+  request-refusing transport and a test-failing cache provider.
+- No preflight read: the layer pulls no images and has no preflight
+  hook; a bad directory refuses at Apply (and at create's plan-time
+  `ValidateSettings` for the path shape). Increment 4's red path
+  decides whether an earlier refusal is needed.
+- No build tags: the boundary check precedes the open, so a FIFO or
+  directory at an entry name refuses before any blocking risk — the
+  OLM layer's O_NONBLOCK split is unnecessary here.
+- A symlink whose target carries the pinned bytes still refuses: the
+  unit test pins that the boundary fires before the digest could
+  pass.
+
+### Testing / verification
+- Decode matrix (unset, explicit empty, absolute, relative,
+  unknown-key); local delivery, missing/mismatch refusals naming file
+  + digests, symlink/non-private/directory/oversized refusals, and the
+  empty-section cache+fetch regression — all through `loadCRDs`,
+  green. Mutation check: a router that ignores the local branch fails
+  the staged-directory test at the cache provider.
+- Package `-race` green, `make test` green (47 packages), `make lint`
+  0 issues, gofmt clean, darwin/windows builds ok. No integration
+  test added, so no SHARD_N_TESTS change.
+
+### Follow-ups
+- Increments 3–5 (PLAN §7) unchanged.
+
 ## 2026-12-20 — Increment 1 simplicity rework: the source rides the bytes (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues

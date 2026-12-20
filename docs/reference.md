@@ -36,7 +36,7 @@ explicit host, so it does not test hostless admission.
 | 1 | `config-openshift` | the 13 `config.openshift.io` CRDs as placeholders (superseded by the real schemas in `openshift-api-crds`) and the APIServer, Infrastructure, and ClusterVersion singletons | `Infrastructure/cluster` readable with `status.platformStatus` |
 | 2 | `node-labels` | `node-role.kubernetes.io/master=""` on control-plane nodes (the value OLM's CSV nodeSelectors match) | every control-plane node carries the label |
 | 3 | `olm` | upstream OLM: the release's two manifests, verified against reviewed SHA-256 digests — the compiled table for the default release, the `crdManifestsDigest`/`olmManifestsDigest` settings a non-default version must carry — fetched from the release host, or read from the `crdManifestsFile`/`olmManifestsFile` pair when it is set; the catalog-operator's registry image pinned, the release's community CatalogSource dropped | both deployments Available; `operators.coreos.com/v1alpha1` served |
-| 4 | `openshift-api-crds` | the real OpenShift CRDs, fetched at create time over HTTPS from the `openshift/api` commit go.mod pins, digest-verified, cached under the prefix's state directory | every CRD Established and carrying the real schema's shape — properties defined, no unknown fields preserved — not the placeholder's; the served schema is the check, not the pinned bytes |
+| 4 | `openshift-api-crds` | the real OpenShift CRDs, fetched at create time over HTTPS from the `openshift/api` commit go.mod pins, digest-verified, cached under the prefix's state directory — or read from the `manifestsDir` directory when it is set | every CRD Established and carrying the real schema's shape — properties defined, no unknown fields preserved — not the placeholder's; the served schema is the check, not the pinned bytes |
 | 5 | `platform-objects` | platform singletons and the standard SCC set, regenerated from pinned upstream commits | the SCC set, the control-plane ConfigMaps, populated singleton status |
 | 6 | `scc-admission` | a Go mutating webhook emulating SCC UID injection (see below) | a probe pod in a watched namespace runs with the injected UID |
 | 7 | `service-ca` | the OKD payload's service-ca-operator, installed without the CVO | deployments Available; the ClusterOperator Available=True, Degraded=False; the published CA valid; the serving-cert annotation contract live — an annotated Service's minted secret chains to the published CA, and an annotated ConfigMap's injected bundle is that CA and anchors the certificate |
@@ -125,6 +125,8 @@ layers:                     # per-layer settings
     olmManifestsDigest: "0123…"   # only valid with a non-default version
     crdManifestsFile: ""    # air-gap: absolute path to the release's crds.yaml (both keys together)
     olmManifestsFile: ""    # air-gap: absolute path to the release's olm.yaml
+  openshift-api-crds:
+    manifestsDir: ""        # air-gap: absolute path to the 33 staged `<crd name>.crd.yaml` files
   scc-admission:
     watchedNamespaces: [scc-probe]
     runAsUser: 1001
@@ -155,6 +157,13 @@ compiled, reviewed table. The `crdManifestsFile`/`olmManifestsFile`
 pair (absolute paths, set together) reads both manifests from disk
 instead of the release host — no request — and is governed by PLAN
 §3.2's override-delivery rule.
+
+The `openshift-api-crds` layer's `manifestsDir` (absolute path) is its
+air-gap counterpart: the directory carries the cache's
+`<crd name>.crd.yaml` file names, every entry is verified against the
+pin's digests, and a missing, mismatching, or unsafe entry — a
+symlink, a non-private or foreign file — is a hard error, never a
+fetch. The state cache is left untouched.
 
 The `machine-config` and `service-ca` layers' `images` maps are the
 escape hatch for consumers with restricted networks or their own
