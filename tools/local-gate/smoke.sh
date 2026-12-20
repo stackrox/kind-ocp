@@ -44,6 +44,25 @@
 # direct runs.
 # shellcheck shell=bash
 
+# gate_url_path PATH — PATH percent-encoded for a file:// URL's path
+# part, the byte-safe way: a scratch root carrying '#' or a space
+# must not end or split the fixture URL (curl reads '#' as a
+# fragment delimiter), and curl decodes %xx back to the byte.
+gate_url_path() {
+  local out="" i c
+  for ((i = 0; i < ${#1}; i++)); do
+    c="${1:i:1}"
+    case "$c" in
+      [A-Za-z0-9._~/-]) out+="$c" ;;
+      *)
+        printf -v c '%%%02x' "'$c"
+        out+="$c"
+        ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
 gate_smoke() {
   echo "=== smoke: supplied/default inputs; reserved default prefix; input refusals; inert tool diagnostics; the install step's branch contract"
   # Local mirrors of the harness constants; the misspelling heuristic
@@ -608,7 +627,7 @@ FAKE_MKTEMP_EMIT
   #     URLs, and checksum gate under test stay the repository's own
   #     code. Platform, pin, and manifest behavior live in
   #     tools/release/install_test.go.
-  local fiw fdir fakes tag="v9.8.7" fpayload fos farch fasset
+  local fiw fdir fakes tag="v9.8.7" fpayload fos farch fasset fixture_base
   local iw mgod msh bin rc=0
   case "$(uname -s)" in Darwin) fos=darwin ;; Linux) fos=linux ;; *) die "the install probe needs Darwin or Linux" ;; esac
   case "$(uname -m)" in x86_64) farch=amd64 ;; arm64 | aarch64) farch=arm64 ;; *) die "the install probe needs a published architecture" ;; esac
@@ -648,7 +667,12 @@ KIND_OCP_INSTALL_BASE="${STEP_TEST_FIXTURE_BASE:?STEP_TEST_FIXTURE_BASE is not s
   exec /bin/sh "$@"
 FAKE_SH
   chmod +x "$fakes/go" "$fakes/sh"
-  export STEP_TEST_FIXTURE_BASE="file://$fiw/releases"
+  # The fixture base is a file:// URL over the gate's own scratch
+  # path, so it is percent-encoded: a TMPDIR carrying '#' (or a
+  # space) must not truncate the URL curl reads. Resolved before
+  # the export so a gate_url_path failure is not masked.
+  fixture_base="file://$(gate_url_path "$fiw/releases")"
+  export STEP_TEST_FIXTURE_BASE="$fixture_base"
   for action in create delete; do
     # Default: only go runs, with the pinned module, and the bin dir
     # is published.

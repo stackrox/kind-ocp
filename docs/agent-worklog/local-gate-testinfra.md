@@ -6,6 +6,49 @@ under odd TMPDIRs. The gate gates the consumer actions
 (docs/design/consumer-github-actions.md); this topic is about the
 gate itself, which CI never runs.
 
+## 2026-12-20 — raw-path asserts proven under odd TMPDIRs (increment 3)
+
+**Status:** Landed on branch `local-gate-testinfra` (draft PR #48; run
+run_00mxvi3hmm_d649f0c7d550)
+
+### What
+The failure-C P2 fix (the cleaned state root resolves into a
+variable BEFORE the recovery hint is built, so a failed lookup dies
+with cli_path's own error under set -e instead of feeding the
+pipeline an empty word that surfaces later as a match failure;
+fail-closed either way) plus the live odd-TMPDIR matrix for the
+scenarios that had never run under one. One false-die was found
+and fixed: smoke's install-branch probe builds its fixture as a
+`file://` URL over the gate's own scratch path, and a TMPDIR
+carrying `#` made curl read the URL as ending there (fragment
+delimiter) — `curl: (37) Couldn't open file`. The probe now
+percent-encodes the fixture path (`gate_url_path`; curl decodes
+%xx back on file:// reads).
+
+### Why
+The gate's smoke/e2e asserts compare the scope step's RAW outputs
+and gate-side raw paths; only the failure scenario had been run
+under a TMPDIR whose bytes differ from what the CLI prints after
+Abs/Clean (PR #33). The others were assumed raw==raw — never
+proven.
+
+### How
+The scope step writes `state_root="${INPUT_STATE_ROOT:-${RUNNER_TEMP}/kind-ocp}"` raw (no filepath.Abs), so every same-shape assert — e2e.sh:32, failure.sh:67, verifykill.sh:71, smoke.sh:71/124/676 — compares raw bytes against raw bytes and holds under a doubled slash or a `#` by construction; the live runs below are the proof, and no speculative edits were made to any of them.
+
+### Testing / verification
+All on the idle daemon, umask 022:
+
+- `TMPDIR=…/lg-trail/` (trailing slash): `smoke` ALL PASS, `e2e`
+  ALL PASS — the doubled-slash roots false-die nowhere.
+- `TMPDIR=…/lg-hash#dir`: `smoke` failed at the install fixture
+  (the curl fragment truncation above), ALL PASS after the
+  percent-encoding fix; `e2e` ALL PASS.
+- The full battery on the final tree: `tools/local-gate.sh all`
+  ALL PASS (yaml, smoke, e2e, failure — the refused delete and the
+  --recover clean through the reworked hint —, verifykill, spaced,
+  lb with the real-code probe); `tokenprobe` standalone ALL PASS;
+  `make test`, `make lint`, `make lint-shell` green.
+
 ## 2026-12-20 — the yaml scenario's offline statics move into untagged Go tests (increment 2)
 
 **Status:** Landed on branch `local-gate-testinfra` (draft PR #48; run
