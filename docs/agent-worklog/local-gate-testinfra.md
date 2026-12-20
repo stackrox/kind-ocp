@@ -6,6 +6,48 @@ under odd TMPDIRs. The gate gates the consumer actions
 (docs/design/consumer-github-actions.md); this topic is about the
 gate itself, which CI never runs.
 
+## 2026-12-20 — the second conciseness pass: one home per fact; standing hazards replace provenance (run_00mxvi3hmm_d649f0c7d550, branch local-gate-testinfra)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit (commentary and PLAN.md only; no behavior change)
+
+### What
+- The step-array invariant lives in the dispatcher's Design block
+  alone. lib.sh's array comment keeps the format contract — one
+  quoted name per line is the shape the Go statics parse — and
+  points at the test; the test's compare site points at
+  gateLibRunSteps's parse rationale; run_create_action's "(see its
+  comment)" pointer, which the shrink orphaned, goes.
+- lb.sh's probe story lives in the header record alone. Block 2
+  keeps the local whys (name-is-never-ownership, the
+  procps-warning channel, no-re-implementation, the old args=
+  fixture proof); the extraction-parity why stays at the extraction
+  site; the unlink comment is one sentence.
+- Provenance ("the review's P1", "the review's spaced collision",
+  "the review's defect", "fixture-side idiom") is replaced by the
+  standing hazards: the spaced path-prefix lookalike; the fixture
+  reproduces the real defect, not a lookalike.
+- The statics split is stated once in the Design block: no double
+  file-naming there; the yaml gist and the yaml.sh/smoke.sh headers
+  carry one-line pointers; the floor, the run_step-reassert, and
+  the empty-defaults parenthetical each keep one home.
+- gate_statics_test.go's header keeps what no check says (untagged
+  scope, the transcription-drift residual, what stays in bash, the
+  split pointer); the invariant bullets are cut.
+- Fold-ins: the dispatcher's lint-shell comment points at the
+  Makefile's design record; equalStrings says order-sensitive
+  equality; PLAN.md's Increment-2 box states the standing facts
+  (the 37-row matrix, SHARD_1_TESTS membership), not the process.
+
+### Verification
+`make lint-shell` exit 0 (shellcheck 0.12.0, ten files); `go clean
+-testcache && make test` ok (the holds test plus 37/37 mutation
+subtests); `make lint` 0 issues; the full `tools/local-gate.sh all`
+battery under TMPDIR `…/café#dir/` (é + `#` + trailing slash) on
+the idle daemon: 64 PASS lines, ALL PASS, exit 0, the daemon left
+clean (0 containers, no provider processes); `tokenprobe`
+standalone ALL PASS exit 0 under the same TMPDIR.
+
 ## 2026-12-20 — review round 2: the setup-go count and the default's string type enforced; the decoder drops its key scan (run_00mxvi3hmm_d649f0c7d550, branch local-gate-testinfra)
 
 **Status:** review-remediation landing on branch

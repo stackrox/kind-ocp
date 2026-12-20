@@ -6,8 +6,7 @@
 #             the environment rides the Authorization header; one
 #             SHA per repo across the actions and the self-test.
 #             The offline statics live under make test (test/
-#             integration/gate_statics_test.go) — a floor no live
-#             scenario run is needed for.
+#             integration/gate_statics_test.go).
 #
 # Sourced under the dispatcher's bash — a shebang would invite
 # direct runs.

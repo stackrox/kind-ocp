@@ -3,37 +3,8 @@ package integration
 // No build tag: this file runs in `make test` (no Docker) and in the
 // tagged suites alike. It holds the local gate's offline statics —
 // the action-YAML file-level invariants and the per-step wiring
-// preflights — as a floor under `make test`, independent of which
-// scenario a machine runs:
-//
-//   - every action.yml and the self-test parse as exactly one YAML
-//     document — the whole stream must parse, and nothing may
-//     follow the first document;
-//   - no ${{ }} inside any run: script in the four actions, the
-//     self-test, or the operative lib.sh, which must also parse
-//     under bash -n;
-//   - no pull_request_target anywhere in the five files;
-//   - every remote uses: is SHA-pinned with a version comment;
-//   - each gate step array (CREATE/DELETE/START/STOP_RUN_STEPS)
-//     equals the declared run steps, in order, parsed out of
-//     tools/local-gate/lib.sh itself;
-//   - EVERY declared run step of all four actions carries exactly
-//     the recorded wiring: shell bash; no if:, continue-on-error:,
-//     or working-directory: key (presence is the refusal — `if:
-//     null` must not read as absence); the recorded id; the whole
-//     env mapping verbatim; every INPUT_*/ACTION_LIB/ACTION_INSTALLER
-//     the script references mapped; every recorded ${{ inputs.* }} /
-//     ${{ steps.<id>.outputs.* }} naming a declared input / step id
-//     and every github.action_path reference pointing at a real
-//     file — run_step asserts wiring per invocation, so a step no
-//     scenario reaches is never statically checked;
-//   - the create/delete defaults: use_release_binary the string
-//     'false', exactly one Set up Go step gated on its absence, the
-//     install step's branch contract, kind_ocp_version present with
-//     no YAML default (the repository-root VERSION file is the
-//     single source).
-//
-// Each check's why sits with the check itself, in checkGateStatics.
+// preflights. Each check's why sits with the check itself, in
+// checkGateStatics.
 //
 // The id/env/output tables here transcribe lib.sh's
 // expected_step_id/expected_step_env/expected_action_outputs. A
@@ -482,11 +453,7 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 		shape := shapes[i]
 		yml := path(af.key)
 
-		// The step arrays are the single source of the driver call
-		// sequence (the drivers iterate them): a step the action
-		// declares is either missing from its array (fails here) or
-		// has no driver branch (dies at the first run). It cannot
-		// silently never run.
+		// Parsed out of lib.sh, not transcribed — see gateLibRunSteps.
 		var declared []string
 		for _, step := range shape.Runs.Steps {
 			if step.Run != nil {
@@ -590,8 +557,7 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 }
 
 // gateCheckStep ports lib.sh's check_step for ONE run step: the exact
-// wiring the gate records, verbatim, before anything runs (it fails
-// with empty default inputs and nothing supplied).
+// wiring the gate records, verbatim, before anything runs.
 func gateCheckStep(action string, step gateStepShape, yml string, declaredInputs, declaredIDs map[string]bool, addf func(string, ...any)) {
 	key := action + "/" + step.Name
 	if step.Shell != "bash" {
@@ -678,7 +644,7 @@ func gateCheckStep(action string, step gateStepShape, yml string, declaredInputs
 	}
 }
 
-// equalStrings reports set-equality preserving order.
+// equalStrings reports order-sensitive equality.
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

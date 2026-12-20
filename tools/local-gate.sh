@@ -11,8 +11,7 @@
 # ${{ }} expression and never builds a runner context. It records,
 # for every run step of the actions, the EXACT wiring it expects
 # that step to declare — id, shell, and the whole env mapping,
-# verbatim — and the untagged Go statics beside
-# test/integration/selftest_contract_test.go
+# verbatim — and the untagged Go statics
 # (test/integration/gate_statics_test.go, under make test) assert
 # each action.yml carries exactly that wiring before anything runs
 # (a purely static check: it fails with empty default inputs and
@@ -71,9 +70,7 @@
 #   yaml    A: every remote pin resolves on GitHub — a token from
 #             the environment riding the Authorization header; one
 #             SHA per repo across the actions and the self-test
-#             (the offline statics — parse, wiring, step
-#             sequences, defaults — live under make test:
-#             test/integration/gate_statics_test.go)
+#             (the offline statics live under make test)
 #   tokenprobe  A: the yaml pin resolution hermetically under a curl
 #             shim, xtrace forced on — a planted token rides the
 #             stdin header alone, never argv or captured output;
@@ -113,8 +110,8 @@ GATE_DIR="$SCRIPT_DIR/local-gate"
 # gate functions; nothing runs until the dispatch at the bottom.
 # The source directives mirror this graph for `make lint-shell`
 # (GATE_DIR is composed at run time, so the linter cannot find the
-# files itself); --source-path=SCRIPTDIR resolves them beside this
-# script, and -x makes it follow them, so cross-file uses count.
+# files itself); the Makefile's lint-shell block records the rest
+# of the design.
 # shellcheck source=local-gate/lib.sh
 source "$GATE_DIR/lib.sh"
 # shellcheck source=local-gate/yaml.sh

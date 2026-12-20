@@ -161,11 +161,9 @@ wait_plant() {
 }
 
 # The gate's step sequences: every run step of each action, by
-# name, in order — the single source of the call sequence. The
-# untagged Go statics (test/integration/gate_statics_test.go, under
-# make test) parse these blocks out of this file and assert each
-# array equals the action.yml's run steps; the drivers iterate the
-# arrays. One quoted name per line is the shape that parser reads.
+# name, in order. One quoted name per line is the shape the Go
+# statics parse (test/integration/gate_statics_test.go, under
+# make test).
 CREATE_RUN_STEPS=(
   "Validate the inputs"
   "Resolve the scope"
@@ -289,8 +287,7 @@ expected_step_env() {
 # --------------------------------------------------------- static checks
 
 # check_step ACTION STEP_JSON YML — asserts ONE run step carries
-# exactly the gate's recorded wiring, before its script runs (it
-# fails with empty default inputs and nothing supplied):
+# exactly the gate's recorded wiring, before its script runs:
 #   - shell: bash exactly;
 #   - no `if:` condition, no `continue-on-error:` override, no
 #     `working-directory:` — the gate runs every step
@@ -590,9 +587,8 @@ $supplied_keys"
 
 # run_create_action WORK RUN_ID [WITH...] — the create action's run
 # steps, in CREATE_RUN_STEPS order. The array is the single source
-# of the call sequence (see its comment); this driver iterates it,
-# and a step of the array without a branch below dies instead of
-# never running. (Set up Go is uses:; the harness provides Go,
+# of the call sequence; this driver iterates it, and a step of the
+# array without a branch below dies instead of never running. (Set up Go is uses:; the harness provides Go,
 # standing in for actions/setup-go.) WITH entries (KEY=VALUE)
 # stand for a consumer's `with:`; inputs without an override fall
 # back to the action.yml's declared defaults. The scope step's own

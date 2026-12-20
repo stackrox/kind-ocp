@@ -35,7 +35,7 @@
 #             stripped) are probed in an ubuntu:24.04 container
 #             with THREE executables planted — the recorded path,
 #             an unrelated same-named one, and the spaced
-#             path-collision the review's P1 named (the old ps
+#             path-prefix lookalike (the old ps
 #             args= prefix compare is asserted to own the collider
 #             too, proving the fixture) — by running the stop
 #             action's REAL Linux stop code, extracted from its
@@ -145,34 +145,16 @@ gate_lb() {
   pass "the runner-banner guard detects raw clusters JSON wiring in every expression form on both with: and env:; the clusters_file path wiring, the checked-in examples, and the self-test workflow pass"
 
   # 2. The provider process-name pattern and the ownership
-  #    verification: static consistency plus a Linux proof. Every
-  #    pgrep -x call in both action.yml files must carry the gate's
-  #    recorded pattern verbatim, and the pattern must match the
-  #    Linux comm shape — which this macOS gate host cannot
-  #    produce: the Linux kernel truncates comm to 15 characters,
-  #    so the provider's 19-character executable name never appears
-  #    in /proc/<pid>/comm in full, and a pattern that only matches
-  #    the macOS shape passes every host-side check. The probe goes
-  #    further, because a name is never ownership: THREE executables
-  #    are planted — one at the path a launch would record, one
-  #    unrelated same-named, and one whose PATH merely begins with
-  #    the recorded one (the review's spaced collision "<dir>/
-  #    cloud-provider-kind isolated/cloud-provider-kind") — all
-  #    reading the same truncated comm — and the stop action's REAL
-  #    "Stop the cloud provider" script (extracted from its
-  #    action.yml, the same query run_step reads steps with) runs
-  #    against the planted launch marker: its candidate scan (pgrep
-  #    by name, then the kernel's own record of the executable:
-  #    /proc/<pid>/exe, " (deleted)" stripped) must signal exactly
-  #    the recorded one and print nothing — a procps warning would
-  #    reach the runner log, since stop never redirects pgrep's
-  #    stderr. No re-implementation: the ownership code under test
-  #    is the code a runner executes. The old ps args= prefix
-  #    compare is asserted to match the collider too — the
-  #    probe proves the fixture is the review's defect, not a
-  #    lookalike — and the recorded binary is unlinked before the
-  #    real code runs, so the " (deleted)" strip it relies on is
-  #    exercised by that code, not by a fixture-side idiom.
+  #    verification: the static census, then the Linux probe the
+  #    header record carries. A name is never ownership: every
+  #    planted executable reads the same truncated comm, so only
+  #    the kernel's own record of the executable can pick the
+  #    right pid — and a procps warning would reach the runner
+  #    log, since stop never redirects pgrep's stderr. No
+  #    re-implementation: the ownership code under test is the
+  #    code a runner executes. The old ps args= prefix compare is
+  #    asserted to own the collider too, proving the fixture
+  #    reproduces the real defect, not a lookalike.
   local total recorded action yml llog="$GATE_ROOT/lb-linux-comm.log" stop_script
   for action in start-load-balancer stop-load-balancer; do
     yml="$OPERATIVE_ACTIONS/$action/action.yml"
@@ -265,12 +247,8 @@ gate_lb() {
           echo "FAIL: the old args= prefix compare returned [$old], wanted [$owned $collider ] — the fixture no longer reproduces the review defect"
           exit 1
         }
-        # Unlink the recorded binary BEFORE the code under test runs:
-        # its /proc/<pid>/exe then reports the " (deleted)" suffix, so
-        # the strip that turns the report back into the recorded path
-        # runs inside the real stop code, and a broken strip fails the
-        # match (owned stays alive) instead of passing beside a
-        # fixture-side idiom.
+        # Unlink the recorded binary BEFORE the code under test runs,
+        # so the " (deleted)" strip runs inside the real stop code.
         unlink "$exe"
         [ "$(readlink /proc/$owned/exe)" = "$exe (deleted)" ] || {
           echo "FAIL: unlinking the recorded binary left no (deleted) suffix: $(readlink /proc/$owned/exe)"

@@ -36,9 +36,7 @@
 #             prefix
 #
 # The static wiring and outputs checks live in
-# test/integration/gate_statics_test.go (untagged, make test);
-# run_step re-asserts the recorded wiring per invocation before
-# every step script below runs.
+# test/integration/gate_statics_test.go (untagged, make test).
 #
 # Sourced under the dispatcher's bash — a shebang would invite
 # direct runs.
