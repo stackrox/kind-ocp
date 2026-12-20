@@ -5,6 +5,57 @@ optional credential, and nothing else changes. Standing design:
 docs/design/pins-staleness-job.md (the job's workflow contract);
 PLAN.md §7 holds the round's roadmap item.
 
+## 2026-12-20 — the port: the round's gate work moves into main's split (run_00mxv55mwq_628e2eaabba5, branch github-api-token)
+
+**Status:** forced port inside the landed round — main moved under the branch
+**Commits:** the merge commit (origin/main `098681d` folded in, port carried by its resolution)
+
+### What
+- main's PR #43 (`098681d`) split `tools/local-gate.sh` into a
+  dispatcher plus per-scenario files under `tools/local-gate/` while
+  this round sat closed at `0f03e52`. The merge takes main's split
+  wholesale and reapplies the round's token work on top:
+  `gate_pins_resolve` (with its commentary) lands in
+  `tools/local-gate/yaml.sh` beside `gate_yaml`'s call, and the
+  tokenprobe scenario becomes its own
+  `tools/local-gate/tokenprobe.sh` — the anticipated drop of
+  `gate_tokenprobe` into yaml.sh became its own file, matching
+  main's one-scenario-one-record shape.
+- The dispatcher keeps main's short-gist usage text: the
+  tokenprobe-excepted clause returns to the scenarios paragraph,
+  the yaml gist gains the Authorization-header clause, and the
+  tokenprobe gist joins the list; the `all` case line keeps main's
+  shape, so tokenprobe stays out and the all run's output stays
+  byte-identical to a token-free run.
+
+### Why
+- The 0fb021d precedent: keeping the branch monolith breaks the
+  gate against main's state. main's files win per file; the round's
+  diff goes back on top.
+
+### How
+- The ported regions are byte-identical to the branch monolith
+  (`gate_pins_resolve`, `gate_tokenprobe` extracted and diffed
+  against `git show 0f03e52`); lib.sh and the six untouched
+  scenario files are byte-identical to `098681d`
+  (`git diff --no-ext-diff --exit-code`); yaml.sh differs from
+  `098681d` only by the record clause, `gate_pins_resolve`, and the
+  call.
+
+### Testing / verification
+- `bash tools/local-gate.sh tokenprobe`, `smoke`, and `yaml` each
+  ALL PASS on the merged tree (token-free environment, so the yaml
+  pin resolution rode the anonymous curl). The full `all` run was
+  not repeated here: its five docker scenarios are byte-identical to
+  the files PR #43 gated, and the round's verify gate owns the full
+  cycle on the final head.
+- `go build` clean; `internal/ghtoken`, `tools/check-pins`,
+  `tools/pin-openshift-api`, and `internal/digestcheck` test green.
+
+### Follow-ups
+- Push github-api-token and the chait kind-ocp announcement follow
+  the full gate cycle on this head; PR #45 stays a draft.
+
 ## 2026-12-20 — round close: the branch pushed, draft PR #45 at the gate-approved head (run_00mxv05jzy_9e35fc593d75, branch github-api-token)
 
 **Status:** Landed on the round branch  **Commits:** this change's
