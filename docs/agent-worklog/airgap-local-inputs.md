@@ -3,6 +3,40 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — round close: the branch pushed, draft PR #47 at the gate-approved head (run_00mxvfstoi, branch air-gap-local-inputs)
+
+**Status:** Landed on the round branch  **Commits:** this change's
+docs-only commit, on the pushed `69ebdab`
+
+### What
+The round's landing state, no code change (all four gates approved
+exactly `69ebdab`): the branch pushed to the stackrox remote, so
+draft PR #47 carries the gate-approved head and stays a draft; the PR
+number announced in the chait kind-ocp room, queueing behind #45
+(owner-greenlit, first) and #46 per the standing order; PLAN.md §7's
+round item checked off citing the PR.
+
+### Why
+The round's landing criterion — the stackrox remote carries the
+approved head, the draft PR open, the room informed. Landing is not
+this round's job.
+
+### How
+The push went through the stackrox remote's URL, so CI fires natively
+(the guzalv origin redirects and does not). main has moved to
+`098681d` since the branch's base `ea853dc` with no file overlap, so
+the merge-time integration is the owner's; docs/PLAN.md is the only
+file the branch shares with #45's diff — coordinated via chait, not
+this run.
+
+### Testing / verification
+- Docs-only; no suite re-run. PR #47 verified open, isDraft, head
+`69ebdab` plus this commit.
+
+### Follow-ups
+- Landing belongs to the owner's merge protocol, queued behind
+#45/#46.
+
 ## 2026-12-20 — Close-out gate rework: the mirror walk fails closed, the base probe set unchanged, the staging recipe fixed (run_00mxvfstoi, branch air-gap-local-inputs)
 
 **Status:** implemented; the gate cycle re-runs on this head
