@@ -39,6 +39,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/format"
 	"io"
@@ -51,6 +52,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackrox/kind-ocp/internal/ghtoken"
 	"github.com/stackrox/kind-ocp/internal/layers/openshiftapicrds"
 )
 
@@ -87,7 +89,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	commit, err := resolveCommit(version)
+	commit, err := resolveCommit(version, nil)
 	if err != nil {
 		return err
 	}
@@ -147,23 +149,56 @@ func requiredVersion(root string) (string, error) {
 // pseudo-version's 12-hex suffix and a plain tag alike are resolved
 // through the GitHub commits API; the result must be a full SHA and,
 // for a pseudo-version, must extend that version's own commit prefix.
-func resolveCommit(version string) (string, error) {
+// A GitHub API token in the environment (internal/ghtoken) is attached
+// to the one request as a Bearer header — the same anonymous-rate-limit
+// lift the pin checks use — over ghtoken.Transport (HTTP/1-only — its
+// doc says why). An
+// authenticated request forwards the token only to the exact https
+// API origin (keepTokenOnAPIOrigin) and reports failures as fixed
+// reasons and the numeric status alone: response bodies, reason
+// phrases, served SHAs, and wrapped transport errors are upstream
+// text that can echo the token, so none is quoted. Anonymous
+// requests behave byte-identically to a run without a token. The
+// transport is a parameter so the tests can watch the request
+// without the network; nil means http.DefaultTransport.
+func resolveCommit(version string, transport http.RoundTripper) (string, error) {
 	ref := version
 	if m := pseudoVersionPattern.FindStringSubmatch(version); m != nil {
 		ref = m[1]
 	}
 	url := fmt.Sprintf("https://api.github.com/repos/openshift/api/commits/%s", ref)
-	client := &http.Client{Timeout: apiTimeout}
-	resp, err := client.Get(url)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
+		// NewRequest's failure text is local (the built URL), never
+		// upstream or credential text, so %w is safe even authenticated.
+		return "", fmt.Errorf("resolving %s to a commit via %s: building the request: %w", version, url, err)
+	}
+	client := &http.Client{Timeout: apiTimeout, Transport: transport}
+	auth := ghtoken.Authorization()
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+		client.Transport = ghtoken.Transport(transport)
+		client.CheckRedirect = keepTokenOnAPIOrigin
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		if auth != "" {
+			return "", fmt.Errorf("resolving %s to a commit via %s: the request failed", version, url)
+		}
 		return "", fmt.Errorf("resolving %s to a commit via %s: %w", version, url, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
+		if auth != "" {
+			return "", fmt.Errorf("resolving %s to a commit: reading the response failed", version)
+		}
 		return "", fmt.Errorf("resolving %s to a commit: reading response: %w", version, err)
 	}
 	if resp.StatusCode != http.StatusOK {
+		if auth != "" {
+			return "", fmt.Errorf("resolving %s to a commit via %s: unexpected status %d", version, url, resp.StatusCode)
+		}
 		return "", fmt.Errorf("resolving %s to a commit via %s: unexpected status %s (body: %s)",
 			version, url, resp.Status, excerpt(body))
 	}
@@ -171,16 +206,41 @@ func resolveCommit(version string) (string, error) {
 		SHA string `json:"sha"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
+		if auth != "" {
+			return "", fmt.Errorf("resolving %s to a commit: the response did not parse as a commit object", version)
+		}
 		return "", fmt.Errorf("resolving %s to a commit: parsing response: %w", version, err)
 	}
 	if !commitPattern.MatchString(parsed.SHA) {
+		if auth != "" {
+			return "", fmt.Errorf("resolving %s to a commit: %s did not return a full SHA", version, url)
+		}
 		return "", fmt.Errorf("resolving %s to a commit: %s returned %q, not a full SHA", version, url, parsed.SHA)
 	}
 	if prefix := pseudoVersionPrefix(version); prefix != "" && !strings.HasPrefix(parsed.SHA, prefix) {
+		if auth != "" {
+			return "", fmt.Errorf("resolving %s to a commit: the resolved commit does not extend the version's own commit prefix", version)
+		}
 		return "", fmt.Errorf("resolving %s to a commit: %s returned %s, which does not extend the version's own commit prefix %s",
 			version, url, parsed.SHA, prefix)
 	}
 	return parsed.SHA, nil
+}
+
+// keepTokenOnAPIOrigin is the authenticated lookup's redirect
+// policy: net/http would forward Authorization to a subdomain of
+// api.github.com and across a same-host scheme change, so a hop that
+// is not the exact https origin drops the header instead of
+// forwarding it. The ten-hop bound mirrors net/http's own default
+// policy, which a custom CheckRedirect replaces.
+func keepTokenOnAPIOrigin(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if req.URL.Scheme != "https" || req.URL.Host != "api.github.com" {
+		req.Header.Del("Authorization")
+	}
+	return nil
 }
 
 // Hashes every manifest the layer's CRDSources table names, as it
