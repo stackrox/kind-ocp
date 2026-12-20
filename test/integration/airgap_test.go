@@ -107,21 +107,23 @@ func corruptManifest(t *testing.T, path string) {
 	}
 }
 
-// TestAirGapLocalInputsFullProfileCreate is the air-gap round's live
-// proof: one full-profile create whose two pinned manifest sources are
-// local files (acquired and digest-verified by the staging helpers)
-// and whose image-ref configuration set is spelled in full. The image
-// overrides are connected aliases — the compiled pins' own bytes
-// spelled through the override keys, on hosts the preflight probes —
-// so the create proves the end-to-end plumbing without standing up a
-// second registry. The operatorImage alias carries the release's tag
-// ahead of the pinned digest: the digest is the pull spec, and the tag
-// is what a silently-ignored rewrite would drop, so the live
-// assertions read back a spelling only the rewrite produces. That is
-// not a no-public-egress proof: the preflight probes the reviewed
-// hosts in parallel with its local reads, and the aliases resolve
-// there. The corrupt-manifest companions below prove the local reads
-// are load-bearing and that no fetch fallback exists.
+// TestAirGapLocalInputsFullProfileCreate proves the air-gap create end
+// to end: one full-profile create whose two pinned manifest sources
+// are local files (acquired and digest-verified by the staging
+// helpers) and whose image-ref configuration set is spelled in full.
+// Every override is a connected alias — the compiled pins' own bytes
+// through the override keys, on hosts the preflight probes — so the
+// create runs without standing up a second registry. Only
+// operatorImage spells a reference its compiled default does not (the
+// release's tag ahead of the pinned digest: the digest is the pull
+// spec, and the tag is what a silently-ignored rewrite would drop), so
+// it alone carries a live-rewrite assertion; the other keys repeat
+// their compiled defaults and prove decode, plan, and preflight
+// acceptance, not a landed rewrite. That is not a no-public-egress
+// proof: the preflight probes the reviewed hosts in parallel with its
+// local reads, and the aliases resolve there. The corrupt-manifest
+// companions below prove the local reads are load-bearing and that no
+// fetch fallback exists.
 func TestAirGapLocalInputsFullProfileCreate(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -238,8 +240,8 @@ route-shim:
 // an error naming the file and the reviewed digest. A layer that fell
 // back to fetching on a bad local file would have proceeded, so the
 // refusal is also the no-fetch-fallback proof. It is not a
-// zero-public-requests proof: the preflight's registry probes run in
-// parallel with its local reads.
+// zero-public-requests proof; the green test above states the
+// parallel-probes fact.
 func TestAirGapOLMLocalManifestCorruptionRefused(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)

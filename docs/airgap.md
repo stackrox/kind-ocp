@@ -59,28 +59,53 @@ The olm layer's two release manifests — fetch once and check the
 digests (create verifies both files again at its digest preflight and
 refuses a mismatch naming the file and the digest it wanted, so a
 kind-ocp release that bumps the OLM version fails loudly with the new
-values to fetch, never silently):
+values to fetch, never silently). The fetch follows only the redirect
+host create itself allows — release-assets.githubusercontent.com, the
+runtime fetcher's reviewed set — into a fresh private directory;
+`curl -q` keeps a local `~/.curlrc` from following the redirect
+before the host check. The digest check below is the content boundary:
 
 ```sh
-mkdir -p ~/airgap
-rel=https://github.com/operator-framework/operator-lifecycle-manager/releases/download/v0.46.0
-curl -fsSLo ~/airgap/crds.yaml "$rel/crds.yaml"
-curl -fsSLo ~/airgap/olm.yaml  "$rel/olm.yaml"
-sha256sum ~/airgap/crds.yaml ~/airgap/olm.yaml
+(
+  set -e
+  set +x
+  mkdir -m 700 ~/airgap   # fails if it exists
+  rel=https://github.com/operator-framework/operator-lifecycle-manager/releases/download/v0.46.0
+  for f in crds.yaml olm.yaml; do
+    url=$(curl -q -fsS -o /dev/null -w '%{redirect_url}' "$rel/$f" 2>/dev/null) || url=""
+    case "$url" in
+      https://release-assets.githubusercontent.com/*) ;;
+      *)
+        echo "refusing $f: the release redirect is not the reviewed host" >&2
+        exit 1 ;;
+    esac
+    code=$(curl -q -fsS --globoff -o ~/airgap/$f -w '%{http_code}' "$url" 2>/dev/null) || code=""
+    case "$code" in
+      200) ;;
+      *)
+        echo "refusing $f: the reviewed host did not answer the asset" >&2
+        exit 1 ;;
+    esac
+  done
+  sha256sum ~/airgap/crds.yaml ~/airgap/olm.yaml
+)
 # crds.yaml must digest to 2ecd51a33dfa00a5abcae7bf47bcc4eea6c6d6b4212bb36d6b887aa6ef6d63c5
 # olm.yaml must digest to 3a6cd5caea67bedc11464ad443fa0826d3777d7f1b4f2dfa00766a739f2ab44c
 ```
 
 The 33 OpenShift CRDs have no release URL to curl: the layer fetches
-them from the `openshift/api` commit go.mod pins and caches them under
-the state root, in exactly the names and bytes the `manifestsDir`
-setting reads. Run one create on the connected machine (the default
-full profile populates the cache), then copy the cache directory:
+them from the `openshift/api` commit go.mod pins and caches them at
+`<state-root>/<prefix>/cache`, in exactly the names and bytes the
+`manifestsDir` setting reads. Run one create on the connected machine
+with an unused prefix — `kind-ocp create --prefix
+kind-ocp-airgap-staging`, and `kind-ocp delete --prefix
+kind-ocp-airgap-staging` once the copy is done (the default full
+profile populates the cache), then copy the cache directory:
 
 ```sh
 state="${XDG_STATE_HOME:-$HOME/.local/state}/kind-ocp"
-ls "$state/cache/openshift-api-crds"   # one directory, named by the pinned commit
-cp -a "$state/cache/openshift-api-crds/<commit>" ~/airgap/openshift-api-crds
+ls "$state/kind-ocp-airgap-staging/cache/openshift-api-crds"   # one directory, named by the pinned commit
+cp -a "$state/kind-ocp-airgap-staging/cache/openshift-api-crds/<commit>" ~/airgap/openshift-api-crds
 ```
 
 `cp -a` keeps the files private (0600) and yours. The reader refuses a
@@ -89,12 +114,12 @@ exactly like a download — never re-fetched.
 
 ## The config file
 
-Pick a prefix no other kind-ocp work on this machine uses: `delete`
-removes every `<prefix>-<n>` cluster and the prefix's whole state
-directory, so the default `kind-ocp` would sweep clusters from other
-runs. Every image value below is its table row's reference with your
-registry's host and repository — keep the digest. Paths must be
-absolute on the air-gapped host:
+Pick a prefix no other kind-ocp work on this machine uses — `delete`
+sweeps the whole prefix (the Clean up section below names the scope),
+so the default `kind-ocp` would sweep clusters from other runs. Every
+image value below is its table row's reference with your registry's
+host and repository — keep the digest. Paths must be absolute on the
+air-gapped host:
 
 ```yaml
 prefix: kind-ocp-airgap
@@ -138,8 +163,8 @@ kind-ocp verify --config ~/airgap/config.yaml
 
 `verify` must run with the same configuration
 ([why](reference.md#configuration)). create's digest preflight probes
-only the reviewed public registries (quay.io, ghcr.io, Docker Hub), so
-it never reads your mirror — with every reference overridden, the
+only the reviewed public registries (reference.md names them), so it
+never reads your mirror — with every reference overridden, the
 preflight makes no public request, and a mirror that cannot serve a
 digest fails the rollout naming the reference.
 

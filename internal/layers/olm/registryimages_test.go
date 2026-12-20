@@ -78,7 +78,7 @@ func TestOverrideReleaseImagesApplyTheOperatorMirror(t *testing.T) {
 		"                image: " + sharedImage,
 		"                imagePullPolicy: Always",
 	}, "\n")
-	singleImageBody := strings.Join([]string{
+	deploymentsBody := strings.Join([]string{
 		"apiVersion: apps/v1",
 		"kind: Deployment",
 		"metadata:",
@@ -104,7 +104,10 @@ func TestOverrideReleaseImagesApplyTheOperatorMirror(t *testing.T) {
 		"          image: " + sharedImage,
 		"          args:",
 		"            - --configmapServerImage=quay.io/operator-framework/configmap-operator-registry:v1.73.0",
-	}, "\n") + "\n" + packageServerCSV + "\n"
+	}, "\n")
+	singleImageBody := deploymentsBody + "\n" + packageServerCSV + "\n"
+	splitCSVImage := "quay.io/operator-framework/olm:v0.47.0@sha256:" + strings.Repeat("c", 64)
+	splitCSVBody := deploymentsBody + "\n" + strings.Replace(packageServerCSV, sharedImage, splitCSVImage, 1) + "\n"
 	mirror := "registry.example.com/mirror/olm@sha256:" + sharedDigest
 
 	t.Run("a matching digest replaces the probe set", func(t *testing.T) {
@@ -135,15 +138,323 @@ func TestOverrideReleaseImagesApplyTheOperatorMirror(t *testing.T) {
 	t.Run("a release whose CSV image carries a different digest refuses", func(t *testing.T) {
 		// The one shape the mirror rule cannot forgive: the package
 		// server's pod would run bytes the override never vouches for.
-		otherImage := "quay.io/operator-framework/olm:v0.47.0@sha256:" + strings.Repeat("c", 64)
-		twoDigestBody := singleImageBody +
-			strings.Replace(packageServerCSV, sharedImage, otherImage, 1) + "\n"
-		tr := &fileTransport{bodies: map[string]string{olmManifest: twoDigestBody}}
-		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(twoDigestBody)))
+		tr := &fileTransport{bodies: map[string]string{olmManifest: splitCSVBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(splitCSVBody)))
 		s.OperatorImage = mirror
 		_, err := overrideReleaseImages(context.Background(), nil, tr, s)
 		if err == nil || !strings.Contains(err.Error(), "single operator digest") {
 			t.Fatalf("overrideReleaseImages(mirror, two digests) = %v, want the single-digest refusal", err)
+		}
+	})
+
+	t.Run("a split CSV digest without the mirror stays out of the probe set", func(t *testing.T) {
+		// Without a mirror the package server's digest neither grows
+		// the probe set nor refuses the create.
+		tr := &fileTransport{bodies: map[string]string{olmManifest: splitCSVBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(splitCSVBody)))
+		s.OperatorImage = ""
+		refs, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(refs, []string{sharedImage}) {
+			t.Errorf("the probe set = %v, want the Deployment image alone — the CSV is ignored without a mirror", refs)
+		}
+	})
+
+	t.Run("an unsupported kind refuses under the mirror and not without one", func(t *testing.T) {
+		jobBody := singleImageBody + strings.Join([]string{
+			"---",
+			"apiVersion: batch/v1",
+			"kind: Job",
+			"metadata:",
+			"  name: unpacker",
+			"  namespace: olm",
+			"spec:",
+			"  template:",
+			"    spec:",
+			"      containers:",
+			"      - name: unpacker",
+			"        image: quay.io/operator-framework/opm:v1.47.0",
+		}, "\n") + "\n"
+		tr := &fileTransport{bodies: map[string]string{olmManifest: jobBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(jobBody)))
+		s.OperatorImage = mirror
+		_, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err == nil || !strings.Contains(err.Error(), "Job unpacker") {
+			t.Fatalf("overrideReleaseImages(mirror, Job) = %v, want the unsupported-kind refusal", err)
+		}
+		s.OperatorImage = ""
+		refs, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(refs, []string{sharedImage}) {
+			t.Errorf("the probe set without a mirror = %v, want the Deployment image alone", refs)
+		}
+	})
+
+	t.Run("a CatalogSource the pipeline does not drop refuses under the mirror", func(t *testing.T) {
+		catalogBody := singleImageBody + strings.Join([]string{
+			"---",
+			"apiVersion: operators.coreos.com/v1alpha1",
+			"kind: CatalogSource",
+			"metadata:",
+			"  name: community",
+			"  namespace: olm",
+			"spec:",
+			"  sourceType: grpc",
+			"  image: quay.io/community/catalog:v1",
+		}, "\n") + "\n"
+		tr := &fileTransport{bodies: map[string]string{olmManifest: catalogBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(catalogBody)))
+		s.OperatorImage = mirror
+		_, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err == nil || !strings.Contains(err.Error(), "CatalogSource community") {
+			t.Fatalf("overrideReleaseImages(mirror, undropped catalog) = %v, want the undropped-catalog refusal", err)
+		}
+	})
+
+	t.Run("an ephemeral container refuses under the mirror", func(t *testing.T) {
+		ephemeralBody := singleImageBody + strings.Join([]string{
+			"---",
+			"apiVersion: apps/v1",
+			"kind: Deployment",
+			"metadata:",
+			"  name: packageserver",
+			"  namespace: olm",
+			"spec:",
+			"  template:",
+			"    spec:",
+			"      containers:",
+			"      - name: packageserver",
+			"        image: " + sharedImage,
+			"      ephemeralContainers:",
+			"      - name: debugger",
+			"        image: quay.io/operator-framework/olm:v0.47.0",
+		}, "\n") + "\n"
+		tr := &fileTransport{bodies: map[string]string{olmManifest: ephemeralBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(ephemeralBody)))
+		s.OperatorImage = mirror
+		_, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err == nil || !strings.Contains(err.Error(), "ephemeralContainers") {
+			t.Fatalf("overrideReleaseImages(mirror, ephemeral) = %v, want the unsupported-slot refusal", err)
+		}
+	})
+
+	t.Run("an image-backed volume refuses under the mirror", func(t *testing.T) {
+		deploymentVolumeBody := singleImageBody + strings.Join([]string{
+			"---",
+			"apiVersion: apps/v1",
+			"kind: Deployment",
+			"metadata:",
+			"  name: tools-server",
+			"  namespace: olm",
+			"spec:",
+			"  template:",
+			"    spec:",
+			"      containers:",
+			"      - name: tools-server",
+			"        image: " + sharedImage,
+			"      volumes:",
+			"      - name: tools",
+			"        image:",
+			"          reference: quay.io/operator-framework/opm:v1.47.0",
+		}, "\n") + "\n"
+		csvVolumeBody := deploymentsBody + "\n" + strings.Replace(packageServerCSV,
+			"                imagePullPolicy: Always",
+			"                imagePullPolicy: Always\n              volumes:\n              - name: tools\n                image:\n                  reference: quay.io/operator-framework/opm:v1.47.0", 1) + "\n"
+		for _, tc := range []struct{ name, body string }{
+			{"in a Deployment", deploymentVolumeBody},
+			{"in a CSV install deployment", csvVolumeBody},
+		} {
+			tr := &fileTransport{bodies: map[string]string{olmManifest: tc.body}}
+			s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(tc.body)))
+			s.OperatorImage = mirror
+			_, err := overrideReleaseImages(context.Background(), nil, tr, s)
+			if err == nil || !strings.Contains(err.Error(), "image-backed volume") {
+				t.Fatalf("overrideReleaseImages(mirror, image volume %s) = %v, want the image-volume refusal", tc.name, err)
+			}
+		}
+	})
+
+	t.Run("malformed volume lists and entries refuse under the mirror", func(t *testing.T) {
+		notAListBody := singleImageBody + strings.Join([]string{
+			"---",
+			"apiVersion: apps/v1",
+			"kind: Deployment",
+			"metadata:",
+			"  name: tools-server",
+			"  namespace: olm",
+			"spec:",
+			"  template:",
+			"    spec:",
+			"      containers:",
+			"      - name: tools-server",
+			"        image: " + sharedImage,
+			"      volumes: not-a-list",
+		}, "\n") + "\n"
+		scalarEntryBody := singleImageBody + strings.Join([]string{
+			"---",
+			"apiVersion: apps/v1",
+			"kind: Deployment",
+			"metadata:",
+			"  name: tools-server",
+			"  namespace: olm",
+			"spec:",
+			"  template:",
+			"    spec:",
+			"      containers:",
+			"      - name: tools-server",
+			"        image: " + sharedImage,
+			"      volumes:",
+			"      - just-a-string",
+		}, "\n") + "\n"
+		for _, tc := range []struct{ name, want, body string }{
+			{"volumes not a list", "volumes that are not a list", notAListBody},
+			{"a volume entry not a mapping", "a volume that is not a mapping", scalarEntryBody},
+		} {
+			tr := &fileTransport{bodies: map[string]string{olmManifest: tc.body}}
+			s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(tc.body)))
+			s.OperatorImage = mirror
+			_, err := overrideReleaseImages(context.Background(), nil, tr, s)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("overrideReleaseImages(mirror, %s) = %v, want the %q refusal", tc.name, err, tc.want)
+			}
+		}
+	})
+
+	t.Run("an ordinary volume passes under the mirror", func(t *testing.T) {
+		ordinaryBody := singleImageBody + strings.Join([]string{
+			"---",
+			"apiVersion: apps/v1",
+			"kind: Deployment",
+			"metadata:",
+			"  name: tools-server",
+			"  namespace: olm",
+			"spec:",
+			"  template:",
+			"    spec:",
+			"      containers:",
+			"      - name: tools-server",
+			"        image: " + sharedImage,
+			"      volumes:",
+			"      - name: config",
+			"        configMap:",
+			"          name: tools-config",
+		}, "\n") + "\n"
+		tr := &fileTransport{bodies: map[string]string{olmManifest: ordinaryBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(ordinaryBody)))
+		s.OperatorImage = mirror
+		refs, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(refs, []string{mirror}) {
+			t.Errorf("the probe set = %v, want the mirror alone", refs)
+		}
+	})
+
+	t.Run("a malformed CSV install strategy refuses under the mirror", func(t *testing.T) {
+		badCSVBody := strings.Join([]string{
+			"apiVersion: apps/v1",
+			"kind: Deployment",
+			"metadata:",
+			"  name: olm-operator",
+			"  namespace: olm",
+			"spec:",
+			"  template:",
+			"    spec:",
+			"      containers:",
+			"        - name: olm-operator",
+			"          image: " + sharedImage,
+			"---",
+			"apiVersion: operators.coreos.com/v1alpha1",
+			"kind: ClusterServiceVersion",
+			"metadata:",
+			"  name: packageserver",
+			"  namespace: olm",
+			"spec:",
+			"  install:",
+			"    strategy: deployment",
+			"    spec:",
+			"      deployments: not-a-list",
+		}, "\n") + "\n"
+		tr := &fileTransport{bodies: map[string]string{olmManifest: badCSVBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(badCSVBody)))
+		s.OperatorImage = mirror
+		_, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err == nil || !strings.Contains(err.Error(), "not a list") {
+			t.Fatalf("overrideReleaseImages(mirror, malformed CSV) = %v, want the malformed-install refusal", err)
+		}
+	})
+
+	t.Run("the default release's kind inventory passes under the mirror", func(t *testing.T) {
+		// The real v0.46.0 release's kinds, class for class: the walk
+		// must not refuse the release it ships.
+		inventoryBody := singleImageBody + strings.Join([]string{
+			"---",
+			"apiVersion: v1",
+			"kind: Namespace",
+			"metadata:",
+			"  name: olm",
+			"---",
+			"apiVersion: networking.k8s.io/v1",
+			"kind: NetworkPolicy",
+			"metadata:",
+			"  name: default",
+			"  namespace: olm",
+			"---",
+			"apiVersion: v1",
+			"kind: ServiceAccount",
+			"metadata:",
+			"  name: olm-operator",
+			"  namespace: olm",
+			"---",
+			"apiVersion: rbac.authorization.k8s.io/v1",
+			"kind: ClusterRole",
+			"metadata:",
+			"  name: system:controller:olm-operator",
+			"---",
+			"apiVersion: rbac.authorization.k8s.io/v1",
+			"kind: ClusterRoleBinding",
+			"metadata:",
+			"  name: olm-operator",
+			"---",
+			"apiVersion: operators.coreos.com/v1",
+			"kind: OLMConfig",
+			"metadata:",
+			"  name: cluster",
+			"---",
+			"apiVersion: operators.coreos.com/v1",
+			"kind: OperatorGroup",
+			"metadata:",
+			"  name: global-operators",
+			"  namespace: olm",
+			"---",
+			"apiVersion: operators.coreos.com/v1alpha1",
+			"kind: CatalogSource",
+			"metadata:",
+			"  name: operatorhubio-catalog",
+			"  namespace: olm",
+			"spec:",
+			"  sourceType: grpc",
+			"  image: quay.io/operatorhubio/catalog:latest",
+			"---",
+			"apiVersion: apiextensions.k8s.io/v1",
+			"kind: CustomResourceDefinition",
+			"metadata:",
+			"  name: clusterserviceversions.operators.coreos.com",
+		}, "\n") + "\n"
+		tr := &fileTransport{bodies: map[string]string{olmManifest: inventoryBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(inventoryBody)))
+		s.OperatorImage = mirror
+		refs, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(refs, []string{mirror}) {
+			t.Errorf("the probe set = %v, want the mirror alone", refs)
 		}
 	})
 
@@ -611,6 +922,14 @@ func TestPinnedImagesWithLocalManifestFiles(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), olmPath) {
 			t.Errorf("error = %v, want it to name the configured path", err)
+		}
+		// The mismatch names the expected digest and never the digest
+		// of the bytes read.
+		if want := sha256Hex([]byte("reviewed olm bytes")); !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %v, want it to name the expected digest %s", err, want)
+		}
+		if got := sha256Hex([]byte("not the reviewed olm")); strings.Contains(err.Error(), got) {
+			t.Errorf("error = %v, must not fingerprint the bytes read", err)
 		}
 	})
 }

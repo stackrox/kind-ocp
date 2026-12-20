@@ -205,7 +205,7 @@ The mirror keys — `olm`'s `operatorImage`, `monitoring`'s
 `builderImage`, and `route-shim`'s `builderImage` — serve an
 air-gapped registry: the host and repository change, the digest does
 not (`scc-admission`'s `builderImage` keeps its own any-digest
-convention — an existing knob, unchanged). Each value must be
+convention — an existing knob). Each value must be
 exactly one digest-pinned reference carrying the compiled pin's
 digest (for `olm`'s `operatorImage`, the release's own operator
 digest: the compiled `DefaultOperatorImage` digest for the default

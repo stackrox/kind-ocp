@@ -3,6 +3,120 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Close-out gate rework: the mirror walk fails closed, the base probe set unchanged, the staging recipe fixed (run_00mxvfstoi, branch air-gap-local-inputs)
+
+**Status:** implemented; the gate cycle re-runs on this head
+**Commits:** this commit
+
+### What
+- olm: `deploymentImages` carries the mirror contract both ways.
+  Without `operatorImage` the walk is the base's exactly — the
+  release's own top-level Deployments, floating images skipped, read
+  errors skipped — so a create that never asked for a mirror grows no
+  probes and no refusals (review P1: the CSV-carried package-server
+  image had entered a non-default release's probe set). With the
+  mirror the walk is total and fail-closed: an object kind outside
+  the default release's inventory, a CatalogSource `pinReleaseImages`
+  does not drop, an ephemeral container, or an image-backed volume
+  (core/v1's ImageVolumeSource — an object whose reference the
+  kubelet pulls like a container image; the guard refuses the image
+  key's presence, whatever shape it takes) refuses before anything is
+  applied — those images would reach the kubelet neither rewritten
+  nor verified (security medium). `volumes` or `ephemeralContainers`
+  present but not a list refuse too, as does a CSV install strategy
+  that is not a list of mappings (`installDeployments`);
+  podImageContainers read errors propagate under the mirror instead
+  of dropping an object from the walk.
+- olm: a local manifest's digest mismatch reports the configured path
+  and the expected digest alone — the digest of the bytes read stays
+  out of the error, because the configured path may name any file the
+  caller can read and a refusal in shared logs must not fingerprint
+  it (security low). The fetch path keeps both digests — public
+  bytes.
+- docs/airgap.md: the staging fetch takes only the redirect the
+  runtime fetcher allows (release-assets.githubusercontent.com,
+  fetched through the explicit redirect URL and a host check, both
+  curls `-q` first so a local `~/.curlrc` cannot follow the redirect
+  before the check, the asset GET `--globoff` and requiring HTTP 200 —
+  a further redirect is not success — the refusals naming no upstream
+  URL and no curl error text, and `set +x` inside the block so a
+  traced shell cannot echo the signed redirect URL) into a fresh
+  `mkdir -m 700` directory, the block a `set -e` subshell that stops
+  at the first failure — directory creation, a refused redirect, or a
+  failed download (security medium: `curl -L` followed unreviewed
+  redirects and wrote into a possibly pre-existing directory); the
+  CRD cache-copy path includes the prefix —
+  `<state-root>/<prefix>/cache/openshift-api-crds/<commit>` — with an
+  explicit-prefix staging create and delete (review P1, security low:
+  the documented `ls`/`cp` failed after a connected create because
+  the cache lives under the prefix's state directory); the config
+  section's delete-scope sentence points at the Clean up section
+  instead of restating it, and the preflight's reviewed-registry
+  scope points at reference.md instead of re-enumerating (concise
+  folds).
+- airgap_test.go: the green test's comment states the live coverage
+  exactly — only operatorImage spells a reference its compiled
+  default does not, so it alone carries a live-rewrite assertion; the
+  other keys repeat their compiled defaults and prove decode, plan,
+  and preflight acceptance (review P2; concise folds). The corrupt-
+  olm test's comment points at the green test for the
+  parallel-probes fact instead of restating it (concise fold).
+- openshiftapicrds/cache.go: the hard-error clause the increment-2
+  concise pass cut and the boundary rework re-grew is cut again —
+  the package doc is its home. reference.md drops the diff-history
+  "unchanged"; the Makefile balance note drops the work-unit
+  "round's" (concise folds).
+
+### Why
+The close-out gate cycle on 99630bc: the review gate (two P1s — the
+quickstart cache path, the no-mirror probe growth) and the security
+gate (two mediums — unmirrored image-bearing shapes, the staging
+fetch's unreviewed contact; one low — the local-read fingerprint)
+returned CHANGES_REQUESTED; the concise gate approved with folds; the
+acceptance gate approved the live battery. The gates' re-run on the
+rework found two defects in the fix itself — the image-volume guard
+read core/v1's object shape as a string, and the staging block
+continued past a failed mkdir or a refused redirect — plus the
+concise gate's folds; both are fixed here. A third pass closed the
+staging download step: a redirect answered to the asset GET read as
+success (`curl -f` exits zero on a 302), and a glob parse error
+could print the signed redirect URL — the asset GET now requires
+HTTP 200 with `--globoff` and fixed refusal messages; a fourth
+disabled shell tracing inside the block (`set +x`) so a traced shell
+cannot echo the signed URL. Do-not-reopen governs the
+increments; these are defects the gates found.
+
+### Testing / verification
+- New unit subtests (registryimages_test.go): a split CSV digest
+  without the mirror stays out of the probe set (one CSV fixture,
+  its image replaced in place); an unsupported kind (a Job) refuses
+  under the mirror and not without one; an undropped CatalogSource
+  refuses; ephemeral containers refuse; an image-backed volume
+  refuses in a Deployment and in a CSV install deployment, the real
+  ImageVolumeSource shape; malformed volume lists and entries refuse
+  while an ordinary configMap volume passes; a malformed CSV install
+  strategy refuses; the default release's full kind inventory passes
+  under the mirror and collapses to the mirror alone; the
+  corrupt-local-olm refusal names the expected digest and never the
+  read bytes' digest.
+- `make test` green, `make lint` 0 issues, gofmt clean, darwin and
+  windows cross-builds ok.
+- `make integration-core-1` green on the live daemon (the air-gap
+  trio included — the mirror walk's new refusals run against the real
+  v0.46.0 release), daemon clean after; evidence:
+  /tmp/opencode/airgap-rework2-shard.log.
+
+### Follow-ups
+- Deferred (review gate, non-blocking): refusePodSpecSlots and
+  podImageContainers traverse the pod specs twice; one traversal with
+  a mirror mode would fold them. Malformed `containers`/
+  `initContainers` fields stay API-server-rejected rather than
+  mirror-refused — no unverified pull is reachable through them.
+- Deferred (review gate, P3): the three volume subtests repeat the
+  Deployment fixture; share the prefix when they next change.
+- The four gates re-run on this head, then the round's close-out:
+  push, DRAFT PR, chait posting, records.
+
 ## 2026-12-20 — Increment 5 review rework: a bounded quickstart (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues

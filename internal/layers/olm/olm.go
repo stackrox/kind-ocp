@@ -290,13 +290,19 @@ func (s settings) localManifestPath(file string) string {
 
 func readLocalManifest(s settings, file string) ([]byte, error) {
 	path := s.localManifestPath(file)
-	want := s.manifestDigests()[file]
+	want, ok := s.manifestDigests()[file]
+	if !ok {
+		return nil, fmt.Errorf("OLM %s has no reviewed digest for %s; the release layout changed — revisit the olm layer's release pins", s.Version, file)
+	}
 	body, err := readLocalFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("OLM %s %s: reading the local file %s (want sha256:%s): %w", s.Version, file, path, want, err)
 	}
-	if err := verifyReviewedDigest(s.manifestDigests(), s.Version, file, body); err != nil {
-		return nil, fmt.Errorf("the local %s: %w", path, err)
+	if sha256Hex(body) != want {
+		// The digest of what was read stays out of the error: the
+		// configured path may name any file the caller can read, and a
+		// refusal in shared logs must not fingerprint it.
+		return nil, fmt.Errorf("the local %s: OLM %s %s does not match its reviewed digest: want sha256:%s", path, s.Version, file, want)
 	}
 	return body, nil
 }
@@ -539,16 +545,11 @@ func podImageContainers(obj *unstructured.Unstructured) ([][]any, error) {
 		}
 		lists = append(lists, l...)
 	case "ClusterServiceVersion":
-		raw, _, err := unstructured.NestedFieldNoCopy(obj.Object, "spec", "install", "spec", "deployments")
+		deployments, err := installDeployments(obj)
 		if err != nil {
-			return nil, fmt.Errorf("reading the %s CSV's install deployments: %w", obj.GetName(), err)
+			return nil, err
 		}
-		deployments, _ := raw.([]any)
-		for _, d := range deployments {
-			deployment, ok := d.(map[string]any)
-			if !ok {
-				continue
-			}
+		for _, deployment := range deployments {
 			l, err := containerLists(deployment)
 			if err != nil {
 				return nil, fmt.Errorf("reading the %s CSV's install deployment: %w", obj.GetName(), err)
@@ -557,6 +558,32 @@ func podImageContainers(obj *unstructured.Unstructured) ([][]any, error) {
 		}
 	}
 	return lists, nil
+}
+
+// installDeployments returns the CSV's install-strategy deployment
+// mappings, failing on an entry that is not a mapping; a CSV with no
+// install deployments returns none.
+func installDeployments(obj *unstructured.Unstructured) ([]map[string]any, error) {
+	raw, _, err := unstructured.NestedFieldNoCopy(obj.Object, "spec", "install", "spec", "deployments")
+	if err != nil {
+		return nil, fmt.Errorf("reading the %s CSV's install deployments: %w", obj.GetName(), err)
+	}
+	if raw == nil {
+		return nil, nil
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return nil, fmt.Errorf("reading the %s CSV's install deployments: not a list", obj.GetName())
+	}
+	deps := make([]map[string]any, 0, len(list))
+	for _, d := range list {
+		dep, ok := d.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("reading the %s CSV's install deployments: an entry is not a mapping", obj.GetName())
+		}
+		deps = append(deps, dep)
+	}
+	return deps, nil
 }
 
 // containerLists returns root's pod containers and initContainers, the
@@ -606,21 +633,115 @@ func preflightFetchReason(err error) string {
 	return "the fetch could not read the release asset"
 }
 
+// refuseUnsupportedImageSlots fails closed, under the mirror, on
+// image-bearing shapes the rewrite does not reach. The pipeline knows
+// the default release's kinds — pinReleaseImages drops the
+// operatorhubio-catalog CatalogSource before anything is applied, and
+// every other kind it applies is image-free or walked — so any other
+// kind, a CatalogSource it does not drop, or a pod-spec slot beyond
+// the walked containers may bring images to the kubelet that no
+// override vouches for. An upstream change to revisit, not to
+// forgive.
+func refuseUnsupportedImageSlots(obj *unstructured.Unstructured) error {
+	switch obj.GetKind() {
+	case "Deployment":
+		return refusePodSpecSlots(obj, obj.Object, "spec", "template", "spec")
+	case "ClusterServiceVersion":
+		deployments, err := installDeployments(obj)
+		if err != nil {
+			return err
+		}
+		for _, dep := range deployments {
+			if err := refusePodSpecSlots(obj, dep, "spec", "template", "spec"); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "CatalogSource":
+		if obj.GetName() == defaultCatalogSource {
+			return nil
+		}
+		return fmt.Errorf("%s: the release carries the CatalogSource %s, which pinReleaseImages does not drop — its image would be applied where no override reaches it; an upstream change to revisit, not to forgive", operatorImageKey, obj.GetName())
+	case "ClusterRole", "ClusterRoleBinding", "CustomResourceDefinition", "Namespace", "NetworkPolicy", "OLMConfig", "OperatorGroup", "ServiceAccount":
+		return nil
+	default:
+		return fmt.Errorf("%s: the release carries a %s %s, a kind the mirror pipeline does not know — its image slots, if any, are neither rewritten nor verified; an upstream change to revisit, not to forgive", operatorImageKey, obj.GetKind(), obj.GetName())
+	}
+}
+
+// refusePodSpecSlots refuses the image-bearing pod-spec slots the
+// rewrite does not reach — ephemeral containers and image-backed
+// volumes. The walked slots (containerLists's: containers,
+// initContainers) are the only ones a mirror reaches.
+func refusePodSpecSlots(owner *unstructured.Unstructured, root map[string]any, path ...string) error {
+	kind, name := owner.GetKind(), owner.GetName()
+	raw, _, err := unstructured.NestedFieldNoCopy(root, path...)
+	if err != nil {
+		return fmt.Errorf("reading the %s %s's pod spec: %w", kind, name, err)
+	}
+	spec, _ := raw.(map[string]any)
+	if spec == nil {
+		return nil
+	}
+	if raw, found, _ := unstructured.NestedFieldNoCopy(spec, "ephemeralContainers"); found && raw != nil {
+		if list, ok := raw.([]any); !ok || len(list) > 0 {
+			return fmt.Errorf("%s: the %s %s declares ephemeralContainers, an image-bearing slot the rewrite does not reach — the override must reach every image slot; an upstream change to revisit, not to forgive", operatorImageKey, kind, name)
+		}
+	}
+	rawVolumes, found, _ := unstructured.NestedFieldNoCopy(spec, "volumes")
+	if !found || rawVolumes == nil {
+		return nil
+	}
+	volumes, ok := rawVolumes.([]any)
+	if !ok {
+		return fmt.Errorf("%s: the %s %s declares volumes that are not a list — the mirror cannot walk them; an upstream change to revisit, not to forgive", operatorImageKey, kind, name)
+	}
+	for _, v := range volumes {
+		volume, ok := v.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%s: the %s %s declares a volume that is not a mapping — the mirror cannot walk it; an upstream change to revisit, not to forgive", operatorImageKey, kind, name)
+		}
+		// core/v1's image volume source is an object whose reference
+		// the kubelet pulls like a container image; the guard refuses
+		// the image key's presence, whatever shape it takes.
+		if image, found, _ := unstructured.NestedFieldNoCopy(volume, "image"); found && image != nil {
+			volName, _, _ := unstructured.NestedString(volume, "name")
+			return fmt.Errorf("%s: the %s %s mounts the image-backed volume %s, an image-bearing slot the rewrite does not reach — the override must reach every image slot; an upstream change to revisit, not to forgive", operatorImageKey, kind, name, volName)
+		}
+	}
+	return nil
+}
+
 // deploymentImages reads the container images the release's pods pull
-// at rollout, top-level Deployments and CSV install-strategy
-// deployments alike (see podImageContainers). A floating image (no
-// sha256 digest) is skipped — it is not a pin — unless refuseFloating
-// is set. The configmap-registry reference never appears: it rides
-// the catalog-operator's args, and Apply pins it separately.
-// Duplicates (the release's three pods share one image) collapse to
-// one ref.
-func deploymentImages(objs []*unstructured.Unstructured, refuseFloating bool) ([]string, error) {
+// at rollout. Without the mirror the walk stays the base's: the
+// release's own top-level Deployments, a floating image (no sha256
+// digest) skipped — it is not a pin — and a read error skipped, so a
+// create that never asked for a mirror grows no probes and no
+// refusals. With the mirror the walk is total and fail-closed: the
+// top-level Deployments and the CSV install-strategy deployments
+// alike (see podImageContainers), a floating image refused, a read
+// error refused, and any image-bearing shape the rewrite does not
+// reach refused (see refuseUnsupportedImageSlots). The
+// configmap-registry reference never appears: it rides the
+// catalog-operator's args, and Apply pins it separately. Duplicates
+// (the release's three pods share one image) collapse to one ref.
+func deploymentImages(objs []*unstructured.Unstructured, mirror bool) ([]string, error) {
 	var refs []string
 	seen := make(map[string]bool)
 	for _, obj := range objs {
+		if mirror {
+			if err := refuseUnsupportedImageSlots(obj); err != nil {
+				return nil, err
+			}
+		} else if obj.GetKind() != "Deployment" {
+			continue
+		}
 		lists, err := podImageContainers(obj)
 		if err != nil {
-			continue
+			if !mirror {
+				continue
+			}
+			return nil, err
 		}
 		for _, containers := range lists {
 			for _, c := range containers {
@@ -633,7 +754,7 @@ func deploymentImages(objs []*unstructured.Unstructured, refuseFloating bool) ([
 					continue
 				}
 				if !strings.Contains(image, "@sha256:") {
-					if refuseFloating {
+					if mirror {
 						return nil, fmt.Errorf("%s: the %s %s carries the floating image %q — the mirror override must reach every image slot, and a slot with no digest keeps pulling from wherever its tag resolves; the release's images must be digest-pinned to be mirrored", operatorImageKey, obj.GetKind(), obj.GetName(), image)
 					}
 					continue
@@ -678,10 +799,11 @@ func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 		return fmt.Errorf("closing the OLM release's floating image references: %w", err)
 	}
 	// The mirror override answers to the same verified objects the
-	// preflight read, and three shapes refuse here, before anything is
-	// applied: images that disagree with the override, images that
-	// disagree with the compiled mirror the settings already matched,
-	// and an image slot left floating.
+	// preflight read, and the shapes that refuse here, before anything
+	// is applied, are: images that disagree with the override, images
+	// that disagree with the compiled mirror the settings already
+	// matched, an image slot left floating, and an image-bearing shape
+	// the rewrite does not reach.
 	refs, err := deploymentImages(objs, s.OperatorImage != "")
 	if err != nil {
 		return err

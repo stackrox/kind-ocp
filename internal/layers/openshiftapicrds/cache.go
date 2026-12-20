@@ -168,8 +168,7 @@ func loadCRDs(ctx context.Context, env layers.Env, transport http.RoundTripper) 
 // fscheck.ResolveDir runs before any read: without it the
 // check-then-open read below could consume a swapped entry or block
 // on a named pipe. A bad directory or entry is a hard Apply error
-// (the layer has no preflight), never a fetch fallback: an
-// air-gapped create must not make the egress a fetch would.
+// (the layer has no preflight).
 func loadLocalCRDs(dir string) ([]*unstructured.Unstructured, error) {
 	resolved, err := fscheck.ResolveDir(dir)
 	if err != nil {
