@@ -75,6 +75,8 @@ import (
 	"fmt"
 	"syscall"
 	"unsafe"
+
+	"github.com/stackrox/kind-ocp/internal/shell"
 )
 
 // checkManagedACL enforces the managed-entry ACL policy on macOS: any
@@ -105,9 +107,9 @@ func aclCheck(path string, managed bool) error {
 		return nil
 	case 1:
 		if managed {
-			return fmt.Errorf("%s carries extended ACL entries; kind-ocp never adds them — remove them (chmod -N %s) or delete the entry and let kind-ocp recreate it", path, path)
+			return fmt.Errorf("%s carries extended ACL entries; kind-ocp never adds them — remove them (chmod -N %s)", path, shell.Quote(path))
 		}
-		return fmt.Errorf("%s carries an ACL entry granting write access beyond its mode bits — remove it (chmod -N %s)", path, path)
+		return fmt.Errorf("%s carries an ACL entry granting write access beyond its mode bits — remove it (chmod -N %s)", path, shell.Quote(path))
 	default:
 		return fmt.Errorf("inspecting the ACL of %s: %w", path, syscall.Errno(cerrno))
 	}

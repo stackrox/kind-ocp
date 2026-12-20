@@ -15,10 +15,12 @@ import (
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 )
 
-// maxManifestBytes caps a manifest response: pinned manifests are a
-// few hundred kilobytes; anything tens of megabytes is a misresolved
-// URL, not a manifest.
-const maxManifestBytes = 64 << 20
+// MaxManifestBytes caps one manifest body — fetched, or read from a
+// configured local file: pinned manifests are a few hundred kilobytes;
+// anything tens of megabytes is a misresolved URL or a wrong file, not
+// a manifest. Exported so layers delivering manifests from local files
+// enforce the fetch path's bound.
+const MaxManifestBytes = 64 << 20
 
 // maxRedirects bounds the redirect chain of one manifest fetch.
 const maxRedirects = 10
@@ -102,12 +104,12 @@ func FetchManifest(ctx context.Context, transport http.RoundTripper, timeout tim
 			Excerpt: bodyExcerpt(resp.Body),
 		}
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxManifestBytes+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxManifestBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("fetching manifest %s: reading body: %w", rawURL, err)
 	}
-	if len(body) > maxManifestBytes {
-		return nil, fmt.Errorf("fetching manifest %s: body exceeds %d bytes", rawURL, maxManifestBytes)
+	if len(body) > MaxManifestBytes {
+		return nil, fmt.Errorf("fetching manifest %s: body exceeds %d bytes", rawURL, MaxManifestBytes)
 	}
 	return body, nil
 }

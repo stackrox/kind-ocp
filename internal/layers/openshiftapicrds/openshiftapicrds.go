@@ -26,10 +26,21 @@
 // -root cache keyed by the commit (see cache.go), so bytes that reach
 // cluster-admin apply are never trusted because they are on disk:
 // every cache read and download is validated against the build-time
-// digest and the CRD identity. The layer deliberately has no settings
-// (the one ratified exception to AC-4.3): the pin addresses immutable
-// content — a full commit SHA does not drift — and overriding it means
-// bumping go.mod and regenerating, never a config knob.
+// digest and the CRD identity.
+//
+// Settings (`layers.openshift-api-crds`, optional): manifestsDir — an
+// absolute path to a directory that delivers the 33 manifests from
+// disk instead of the fetch, the air-gapped path. The directory must
+// resolve through the on-disk security boundary — a caller-owned
+// chain whose entries no other local user can substitute — and it
+// carries the cache's `<crd name>.crd.yaml` names; every entry
+// verifies against the pin's digests exactly like a download: a
+// missing, mismatching, or unsafe entry (a symlink, a non-private, or
+// a foreign file) is a hard error, never a fetch-and-replace, and the
+// cache directory is left untouched. The pin itself stays outside the
+// settings: it addresses immutable content — a full commit SHA does
+// not drift — and overriding it means bumping go.mod and regenerating,
+// never a config knob.
 package openshiftapicrds
 
 import (
@@ -38,6 +49,7 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -177,18 +189,38 @@ type Layer struct{}
 // Name returns "openshift-api-crds".
 func (Layer) Name() string { return Name }
 
-// ValidateSettings refuses any section: the layer has no settings, so
-// any key under layers.openshift-api-crds is a typo or a stale knob,
-// not a silently ignored one.
+// settings is the openshift-api-crds layer's resolved configuration.
+// Unset keys keep the cache+fetch path.
+type settings struct {
+	ManifestsDir string `yaml:"manifestsDir"`
+}
+
+// decodeSettings validates the section at plan time; the absolute-path
+// rule is pure. The directory's entries are read and verified at apply
+// time, like the fetch's bytes.
+func decodeSettings(env layers.Env) (settings, error) {
+	var s settings
+	if err := env.DecodeSettings(Name, &s); err != nil {
+		return settings{}, err
+	}
+	if s.ManifestsDir != "" && !filepath.IsAbs(s.ManifestsDir) {
+		return settings{}, fmt.Errorf("layers.%s.manifestsDir must be an absolute path, got %q", Name, s.ManifestsDir)
+	}
+	return s, nil
+}
+
+// ValidateSettings checks the layer's section at plan time through the
+// same decode Apply runs.
 func (Layer) ValidateSettings(env layers.Env) error {
-	var s struct{}
-	return env.DecodeSettings(Name, &s)
+	_, err := decodeSettings(env)
+	return err
 }
 
 // Apply converges the cluster to the pinned openshift/api CRDs: load
-// the 33 manifests from the layer's content cache — fetching the
-// missing or corrupt entries from the pinned commit — server-side
-// apply them, then wait for all 33 to be Established.
+// the 33 manifests — from the configured local directory when
+// manifestsDir is set, otherwise from the layer's content cache,
+// fetching the missing or corrupt entries from the pinned commit —
+// server-side apply them, then wait for all 33 to be Established.
 func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 	crds, cached, err := loadCRDs(ctx, env, http.DefaultTransport)
 	if err != nil {

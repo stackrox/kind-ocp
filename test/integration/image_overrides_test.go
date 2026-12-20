@@ -103,9 +103,10 @@ func layerSettings(t *testing.T, section string) map[string]yaml.Node {
 }
 
 // overrideClient is one full-profile create client whose config
-// carries the given layers section, with the cleanup delete
-// registered before the create (a create that fails mid-run must not
-// leave its cluster standing as the next suite's orphan).
+// carries the given layers section, with the recovery cleanup delete
+// registered before the create: a create that fails mid-run can leave
+// an unbound cluster the proof-required delete refuses, so the cleanup
+// takes the recovery path and fails the test if it cannot clean.
 func overrideClient(t *testing.T, stateRoot, section string) (*diagnosticsClient, *layers.Registry, string, time.Time) {
 	t.Helper()
 	requireDocker(t)
@@ -119,8 +120,8 @@ func overrideClient(t *testing.T, stateRoot, section string) (*diagnosticsClient
 	}, reg)
 	ctx := context.Background()
 	t.Cleanup(func() {
-		if _, err := client.Delete(ctx); err != nil {
-			t.Logf("cleanup delete: %v", err)
+		if _, err := client.Delete(ctx, kindocp.DeleteOptions{Recover: true}); err != nil {
+			t.Errorf("cleanup delete: %v", err)
 		}
 	})
 	return client, reg, prefix, time.Now()

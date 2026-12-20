@@ -19,7 +19,6 @@ import (
 
 	"github.com/stackrox/kind-ocp/internal/kube"
 	"github.com/stackrox/kind-ocp/internal/layers/monitoring/catalog"
-	"github.com/stackrox/kind-ocp/internal/layers/monitoring/monitoringpins"
 )
 
 // rbacDriftProblems reports every way the stored scrape RBAC drifts
@@ -171,8 +170,9 @@ func ingressBoundaryProblems(ctx context.Context, cs kubernetes.Interface) []str
 // port and selecting the server pod, and the CatalogSource present,
 // addressing the layer's server, no retained image. The identity,
 // ConfigMap, gone-ConfigMap, and retained-image findings are the shared
-// leaves the pre-apply gate refuses.
-func catalogDeliveryProblems(ctx context.Context, client *kube.Client, assembled *catalog.Assembled) []string {
+// leaves the pre-apply gate refuses. catalogServerImage is the
+// effective reference the layer renders the pod with.
+func catalogDeliveryProblems(ctx context.Context, client *kube.Client, assembled *catalog.Assembled, catalogServerImage string) []string {
 	var problems []string
 	pod, podErr := client.Clientset.CoreV1().Pods(catalogNamespace).Get(ctx, catalogServerName, metav1.GetOptions{})
 	switch {
@@ -192,8 +192,8 @@ func catalogDeliveryProblems(ctx context.Context, client *kube.Client, assembled
 	}
 	if image, ok := catalogContainerImage(pod); !ok {
 		problems = append(problems, fmt.Sprintf("the catalog server pod %s/%s carries no container named %s — the render stages exactly one, the pinned catalog server", catalogNamespace, catalogServerName, catalogContainerName))
-	} else if image != monitoringpins.CatalogServerImage {
-		problems = append(problems, fmt.Sprintf("the catalog server pod %s/%s runs %q in its %s container, want the pinned %q", catalogNamespace, catalogServerName, image, catalogContainerName, monitoringpins.CatalogServerImage))
+	} else if image != catalogServerImage {
+		problems = append(problems, fmt.Sprintf("the catalog server pod %s/%s runs %q in its %s container, want the pinned %q", catalogNamespace, catalogServerName, image, catalogContainerName, catalogServerImage))
 	}
 	configMap, cmErr := client.Clientset.CoreV1().ConfigMaps(catalogNamespace).Get(ctx, catalogServerName, metav1.GetOptions{})
 	switch {

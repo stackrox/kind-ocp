@@ -18,6 +18,9 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
+	"github.com/stackrox/kind-ocp/internal/fscheck"
 	"github.com/stackrox/kind-ocp/layers"
 )
 
@@ -590,6 +593,275 @@ func TestLoadCRDs(t *testing.T) {
 	})
 }
 
+// envWithSettings builds a layer Env whose settings section comes from
+// raw YAML, the same shape config resolution produces.
+func envWithSettings(t *testing.T, settingsYAML string) layers.Env {
+	t.Helper()
+	var m map[string]yaml.Node
+	if err := yaml.Unmarshal([]byte(settingsYAML), &m); err != nil {
+		t.Fatal(err)
+	}
+	return layers.Env{Settings: m}
+}
+
+func TestDecodeSettings(t *testing.T) {
+	t.Run("defaults with no settings section", func(t *testing.T) {
+		s, err := decodeSettings(layers.Env{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.ManifestsDir != "" {
+			t.Errorf("manifestsDir = %q, want unset (the cache+fetch path)", s.ManifestsDir)
+		}
+	})
+
+	t.Run("an explicitly empty manifestsDir stays unset", func(t *testing.T) {
+		s, err := decodeSettings(envWithSettings(t, Name+":\n  manifestsDir: ''\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.ManifestsDir != "" {
+			t.Errorf("manifestsDir = %q, want the empty default", s.ManifestsDir)
+		}
+	})
+
+	t.Run("an absolute manifestsDir is accepted", func(t *testing.T) {
+		s, err := decodeSettings(envWithSettings(t, Name+":\n  manifestsDir: /srv/airgap/openshift-api-crds\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.ManifestsDir != "/srv/airgap/openshift-api-crds" {
+			t.Errorf("manifestsDir = %q, want the configured path", s.ManifestsDir)
+		}
+	})
+
+	t.Run("a relative manifestsDir is an error", func(t *testing.T) {
+		_, err := decodeSettings(envWithSettings(t, Name+":\n  manifestsDir: openshift-api-crds\n"))
+		if err == nil || !strings.Contains(err.Error(), "absolute") || !strings.Contains(err.Error(), "manifestsDir") {
+			t.Fatalf("decodeSettings(relative dir) = %v, want the absolute-path rejection", err)
+		}
+	})
+
+	t.Run("unknown key is an error", func(t *testing.T) {
+		_, err := decodeSettings(envWithSettings(t, Name+":\n  bogus: true\n"))
+		if err == nil || !strings.Contains(err.Error(), "bogus") {
+			t.Fatalf("decodeSettings(unknown key) = %v, want an error naming the key", err)
+		}
+	})
+}
+
+// stageLocalDir writes the pinned module's own bytes under the cache's
+// file names — the directory a consumer stages on a connected machine —
+// and returns it in the resolved spelling loadLocalCRDs reads, so
+// error assertions can build paths from it.
+func stageLocalDir(t *testing.T) string {
+	t.Helper()
+	dir := stageInto(t, t.TempDir())
+	resolved, err := fscheck.ResolveDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
+}
+
+// stageInto stages the 33 pinned manifests into dir.
+func stageInto(t *testing.T, dir string) string {
+	t.Helper()
+	for _, src := range CRDSources {
+		if err := os.WriteFile(filepath.Join(dir, fileName(src.Name)), moduleManifest(t, src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// localEnv builds an Env that selects the local manifests directory and
+// fails the test on any cache-directory use: the local path must leave
+// the cache untouched.
+func localEnv(t *testing.T, dir string) layers.Env {
+	t.Helper()
+	env := envWithSettings(t, fmt.Sprintf("%s:\n  manifestsDir: %s\n", Name, dir))
+	env.Log = slog.New(slog.DiscardHandler)
+	env.CacheDir = func(pin string) (string, error) {
+		t.Errorf("the local manifests path must not touch the cache directory (pin %s)", pin)
+		return "", errors.New("unexpected cache use")
+	}
+	return env
+}
+
+// refusingTransport fails the test on any request: a load path that
+// must not touch the network proves it by running against this.
+func refusingTransport(t *testing.T) http.RoundTripper {
+	t.Helper()
+	return roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		t.Errorf("the local manifests path made a request to %s", req.URL)
+		return nil, errors.New("unexpected request")
+	})
+}
+
+func TestLoadCRDsLocalManifests(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("a staged directory serves all 33 with no request and no cache touch", func(t *testing.T) {
+		objs, cached, err := loadCRDs(ctx, localEnv(t, stageLocalDir(t)), refusingTransport(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cached {
+			t.Error("cached = true on the local path")
+		}
+		if len(objs) != len(CRDSources) {
+			t.Fatalf("loaded %d objects, want %d", len(objs), len(CRDSources))
+		}
+		for i, obj := range objs {
+			if obj == nil || obj.GetName() != CRDSources[i].Name {
+				t.Fatalf("object %d = %v, want the CRD %s", i, obj, CRDSources[i].Name)
+			}
+		}
+	})
+
+	// The staged bytes all verify: only the boundary can refuse this
+	// load. The world-writable, non-sticky parent leaves every entry
+	// substitutable, which is what ResolveDir must reject before a read.
+	t.Run("a substitutable staging directory is refused before any read", func(t *testing.T) {
+		shared := t.TempDir()
+		if err := os.Chmod(shared, 0o777); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(shared, "manifests")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		stageInto(t, dir)
+		_, _, err := loadCRDs(ctx, localEnv(t, dir), refusingTransport(t))
+		if err == nil || !errors.Is(err, fscheck.ErrUnsafeAncestor) {
+			t.Fatalf("loadCRDs(substitutable staging dir) = %v, want the boundary's unsafe-ancestor refusal", err)
+		}
+		if !strings.Contains(err.Error(), dir) {
+			t.Errorf("error = %v, want it to name the configured manifests directory", err)
+		}
+	})
+
+	t.Run("a missing entry is a hard error, never a fetch", func(t *testing.T) {
+		dir := stageLocalDir(t)
+		victim := CRDSources[0]
+		if err := os.Remove(filepath.Join(dir, fileName(victim.Name))); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := loadCRDs(ctx, localEnv(t, dir), refusingTransport(t))
+		if err == nil || !strings.Contains(err.Error(), fileName(victim.Name)) {
+			t.Fatalf("loadCRDs(missing local entry) = %v, want a refusal naming the file", err)
+		}
+		if want := ModuleDigests[victim.Name]; !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %v, want it to name the expected digest %s", err, want)
+		}
+	})
+
+	t.Run("a mismatching entry is a hard error naming the file and both digests", func(t *testing.T) {
+		dir := stageLocalDir(t)
+		victim := CRDSources[0]
+		path := filepath.Join(dir, fileName(victim.Name))
+		if err := os.WriteFile(path, []byte("not the pinned manifest\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := loadCRDs(ctx, localEnv(t, dir), refusingTransport(t))
+		if err == nil || !strings.Contains(err.Error(), path) {
+			t.Fatalf("loadCRDs(mismatching local entry) = %v, want a refusal naming the file", err)
+		}
+		for _, want := range []string{
+			"do not match the pinned digest",
+			ModuleDigests[victim.Name],
+			"sha256:" + sha256Hex([]byte("not the pinned manifest\n")),
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %v, want it to mention %q", err, want)
+			}
+		}
+	})
+
+	// The symlink's target carries the pinned bytes: the refusal is
+	// the boundary's alone, proving the entry check fires before the
+	// digest could pass.
+	t.Run("a symlinked entry is refused even when it points at the pinned bytes", func(t *testing.T) {
+		dir := stageLocalDir(t)
+		victim := CRDSources[0]
+		path := filepath.Join(dir, fileName(victim.Name))
+		outside := filepath.Join(t.TempDir(), "outside.yaml")
+		if err := os.WriteFile(outside, moduleManifest(t, victim), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, path); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := loadCRDs(ctx, localEnv(t, dir), refusingTransport(t))
+		if err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("loadCRDs(symlinked local entry) = %v, want a symlink refusal", err)
+		}
+	})
+
+	t.Run("a non-private entry is a hard error", func(t *testing.T) {
+		dir := stageLocalDir(t)
+		path := filepath.Join(dir, fileName(CRDSources[0].Name))
+		if err := os.Chmod(path, 0o640); err != nil { // group-readable: outside the boundary
+			t.Fatal(err)
+		}
+		_, _, err := loadCRDs(ctx, localEnv(t, dir), refusingTransport(t))
+		if err == nil || !strings.Contains(err.Error(), "0640") {
+			t.Fatalf("loadCRDs(shared local entry) = %v, want a boundary refusal naming the mode", err)
+		}
+	})
+
+	t.Run("a directory under an entry's name is a hard error", func(t *testing.T) {
+		dir := stageLocalDir(t)
+		path := filepath.Join(dir, fileName(CRDSources[0].Name))
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := loadCRDs(ctx, localEnv(t, dir), refusingTransport(t))
+		if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("loadCRDs(directory entry) = %v, want a regular-file refusal", err)
+		}
+	})
+
+	t.Run("an oversized entry is a hard error at the pin's byte bound", func(t *testing.T) {
+		dir := stageLocalDir(t)
+		path := filepath.Join(dir, fileName(CRDSources[0].Name))
+		junk := bytes.Repeat([]byte("# planted\n"), ModuleMaxManifestBytes/10+2)
+		if len(junk) <= ModuleMaxManifestBytes {
+			t.Fatalf("planted file is %d bytes, want more than the %d bound", len(junk), ModuleMaxManifestBytes)
+		}
+		if err := os.WriteFile(path, junk, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := loadCRDs(ctx, localEnv(t, dir), refusingTransport(t))
+		if !errors.Is(err, errOversizedEntry) {
+			t.Fatalf("loadCRDs(oversized local entry) = %v, want the oversized-entry bound", err)
+		}
+	})
+
+	t.Run("a settings section without manifestsDir keeps the cache+fetch path", func(t *testing.T) {
+		env := cacheEnv(t)
+		var m map[string]yaml.Node
+		if err := yaml.Unmarshal([]byte(Name+": {}\n"), &m); err != nil {
+			t.Fatal(err)
+		}
+		env.Settings = m
+		objs, cached, err := loadCRDs(ctx, env, moduleTransport(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cached || len(objs) != len(CRDSources) {
+			t.Fatalf("loadCRDs(empty section) = (%d objs, cached %v), want a cold fetch serving all %d", len(objs), cached, len(CRDSources))
+		}
+	})
+}
+
 // The load classifications the replacement decision depends on,
 // directly on the cache (no fetch involved).
 func TestCacheLoadClassification(t *testing.T) {
@@ -658,8 +930,8 @@ func TestCacheLoadClassification(t *testing.T) {
 		// The bound engaged: the read stopped at the limit and reported
 		// the sentinel, instead of reading the whole planted file and
 		// rejecting it as a digest mismatch.
-		if _, err := readCacheFile(path); !errors.Is(err, errOversizedEntry) {
-			t.Fatalf("readCacheFile(oversized) = %v, want the oversized-entry bound", err)
+		if _, err := readManifestFile(path); !errors.Is(err, errOversizedEntry) {
+			t.Fatalf("readManifestFile(oversized) = %v, want the oversized-entry bound", err)
 		}
 		objs, missing, err := cache.load()
 		if err != nil {

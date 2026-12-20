@@ -31,9 +31,13 @@
 //
 // Settings (`layers.route-shim`, all optional): watchedNamespaces
 // (default [default], created if absent — the scope of both the
-// controller's poll and its RBAC). The controller image's builder is
-// not a setting: it is the layer's own digest pin (DefaultBuilderImage
-// in render.go), bumped with go.mod's Go version.
+// controller's poll and its RBAC) and builderImage — the controller
+// image's build stage, default the layer's own digest pin
+// (DefaultBuilderImage in render.go, bumped with go.mod's Go version).
+// builderImage is a mirror override: host/repository changeable, the
+// compiled digest kept (PLAN §3.2's where-not-what rule), so the
+// controller still compiles with the toolchain that tests it unless a
+// consumer serves those exact bytes from a registry they control.
 package routeshim
 
 import (
@@ -117,10 +121,13 @@ func (Layer) BuildsImages() {}
 // PinnedImages returns the controller build's pinned builder for
 // create's digest preflight — pulled by the host's `docker build`,
 // whose credential store may authenticate where the probe's anonymous
-// read cannot. The builder is the layer's own digest pin, not a
-// setting.
-func (Layer) PinnedImages(context.Context, layers.Env) ([]layers.PinnedImage, error) {
-	return []layers.PinnedImage{{Ref: DefaultBuilderImage, HostPulled: true}}, nil
+// read cannot.
+func (Layer) PinnedImages(_ context.Context, env layers.Env) ([]layers.PinnedImage, error) {
+	s, err := decodeSettings(env)
+	if err != nil {
+		return nil, err
+	}
+	return []layers.PinnedImage{{Ref: s.BuilderImage, HostPulled: true}}, nil
 }
 
 // Apply builds the controller image from the embedded source
@@ -146,17 +153,17 @@ func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 	if err != nil {
 		return fmt.Errorf("building Kubernetes clients: %w", err)
 	}
-	ref := imageRef()
+	ref := imageRef(s)
 	// The build goes through the env's image-building service: which
 	// container runtime turns the context into an image is the
 	// provider's business, never the layer's.
-	dir, err := materializeContext()
+	dir, err := materializeContext(s)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	started := time.Now()
-	env.Log.Info("building the route-shim controller image", "ref", ref, "builder", DefaultBuilderImage)
+	env.Log.Info("building the route-shim controller image", "ref", ref, "builder", s.BuilderImage)
 	if err := env.BuildImage(ctx, ref, dir); err != nil {
 		return fmt.Errorf("building the route-shim controller image: %w", err)
 	}
@@ -340,8 +347,8 @@ func (l Layer) verify(ctx context.Context, env layers.Env, budget time.Duration)
 	var problems []string
 	// One local expected reference serves both the comparison and the
 	// probe: the reference this binary's embedded source and builder
-	// pin derive, never any image merely sharing the local prefix.
-	want := imageRef()
+	// setting derive, never any image merely sharing the local prefix.
+	want := imageRef(s)
 	image := ""
 	deployment, err := client.Clientset.AppsV1().Deployments(controllerNamespace).Get(readCtx, controllerName, metav1.GetOptions{})
 	if err != nil {

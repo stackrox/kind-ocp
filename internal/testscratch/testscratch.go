@@ -12,9 +12,10 @@
 // both: it never weakens a deliberately unsafe construction, because
 // chmod applies exactly the requested mode regardless of the umask.
 // The packages whose suites scratch under t.TempDir() (internal/cli,
-// internal/state, internal/fscheck, internal/provider/kind,
-// internal/verify/stackrox, kindocp, test/publicapi,
-// examples/stackrox, examples/strimzi, examples/strimzi/proof) call
+// internal/state, internal/fscheck, internal/layers/openshiftapicrds,
+// internal/provider/kind, internal/verify/stackrox, kindocp,
+// test/publicapi, examples/stackrox, examples/strimzi,
+// examples/strimzi/proof) call
 // it from their TestMain.
 package testscratch
 
