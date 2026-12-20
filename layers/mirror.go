@@ -2,35 +2,24 @@ package layers
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
-)
 
-// The image-reference grammar of the pullers (docker's reference
-// grammar): a lowercase repository path under an optional host (a port
-// allowed), an optional tag, and the digest the pull resolves to. One
-// whole-string match, so a value carrying whitespace, a second
-// reference, or anything else a Dockerfile or manifest would misread
-// is refused before it reaches one.
-var (
-	mirrorNameComponent = `[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*`
-	mirrorDomain        = `(?:[a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9])` +
-		`(?:\.(?:[a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]))*(?::[0-9]+)?`
-	mirrorName = `(?:` + mirrorDomain + `/)?` + mirrorNameComponent + `(?:/` + mirrorNameComponent + `)*`
-	mirrorTag  = `[\w][\w.-]{0,127}`
-	mirrorRef  = regexp.MustCompile(`^(?:` + mirrorName + `)(?::` + mirrorTag + `)?@sha256:[0-9a-f]{64}$`)
+	"github.com/stackrox/kind-ocp/internal/digestcheck"
 )
 
 // ValidateDigestPinnedRef refuses a value that is not exactly one
 // image reference carrying a sha256 digest — the shape every image
 // override must have: a floating tag fails silently while a dead
-// digest fails loudly (PLAN §3.2). key names the setting in the
-// refusal.
+// digest fails loudly (PLAN §3.2). The shape check is digestcheck's
+// split of the pullers' reference grammar, the same one create's
+// digest preflight applies, so plan time and preflight cannot accept
+// different spellings; the value keeps its input spelling for the
+// pull. key names the setting in the refusal.
 func ValidateDigestPinnedRef(key, value string) error {
-	if mirrorRef.MatchString(value) {
-		return nil
+	if _, err := digestcheck.CanonicalRef(value); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
 	}
-	return fmt.Errorf("%s must be exactly one digest-pinned image reference (name[:tag]@sha256:<64 lowercase hex digits>), got %q", key, value)
+	return nil
 }
 
 // ValidateMirrorImage enforces the mirror rule on one image override:

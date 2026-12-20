@@ -212,14 +212,18 @@ changes where the verified bytes come from, never which bytes are
 accepted. Unset keys keep the compiled pins.
 
 The effective image — the override where configured, the compiled
-pin otherwise — is what the layer applies everywhere the image runs
-and what `verify` asserts: the applied manifests, the pre-pulled
-images, the ClusterVersion status, and every image check derive
-from it. A builder override reaches the Dockerfile the locally
-built images are hashed from, so their tags roll with it. `create`
-and `verify` must therefore run with the same configuration: an
-overridden cluster verified with the default config fails naming
-the drift, and the reverse. Nothing scans an overridden
+pin otherwise — is what the layer applies everywhere the image runs:
+the applied manifests, the pre-pulled images, the ClusterVersion
+status, and every image check derive from it. A builder override
+reaches the Dockerfile the locally built images are hashed from, so
+their tags roll with it. Where a layer's `verify` reads image state —
+`machine-config`, `service-ca`, `route-shim`, `monitoring` — it
+asserts the effective reference, so `create` and `verify` must run
+with the same configuration for those layers: an overridden cluster
+verified with the default config fails naming the drift, and the
+reverse. `olm`'s `verify` reads the operator Deployments' availability
+and the served API only; the mirror ref is applied and its rollout
+waited on at `create`. Nothing scans an overridden
 executable — the scan discipline in
 [maintenance.md](maintenance.md#defaults-and-pins) covers the
 compiled defaults; an override is the consumer's trust decision,

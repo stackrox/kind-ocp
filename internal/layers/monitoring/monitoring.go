@@ -166,10 +166,7 @@ func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 	// delivers, the CSV identity the resolution wait requires, and the
 	// Deployment inputs the rollout wait polls — so the delivery and the
 	// waits cannot drift apart.
-	assembled, err := catalog.Assemble(catalog.ImageOverrides{
-		Operator: s.Images.Operator,
-		Reloader: s.Images.Reloader,
-	})
+	assembled, err := catalog.Assemble(s.Images.Operator, s.Images.Reloader)
 	if err != nil {
 		return fmt.Errorf("assembling the monitoring catalog: %w", err)
 	}
@@ -343,10 +340,7 @@ func (l Layer) Verify(ctx context.Context, env layers.Env) error {
 	if err != nil {
 		return err
 	}
-	assembled, err := catalog.Assemble(catalog.ImageOverrides{
-		Operator: s.Images.Operator,
-		Reloader: s.Images.Reloader,
-	})
+	assembled, err := catalog.Assemble(s.Images.Operator, s.Images.Reloader)
 	if err != nil {
 		return fmt.Errorf("assembling the monitoring catalog: %w", err)
 	}

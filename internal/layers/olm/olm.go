@@ -14,14 +14,20 @@
 // catalog-operator's --configmapServerImage is replaced with the pinned
 // configmapRegistryImage setting, and the operatorhubio-catalog
 // CatalogSource (the public community catalog, which nothing kind-ocp
-// targets consumes) is dropped rather than pinned.
+// targets consumes) is dropped rather than pinned. The release's other
+// image-carrying arguments (--opmImage, --util-image) it pins itself,
+// and only bundle-unpack jobs pull them — nothing kind-ocp targets
+// runs one (the monitoring catalog serves its manifests inline), so no
+// setting exists for them.
 //
 // Settings (`layers.olm`, all optional): version (default v0.46.0),
 // configmapRegistryImage, operatorImage (a mirror override: host and
 // repository changeable, the digest must stay the release's own
 // operator image's — the compiled DefaultOperatorImage digest for the
-// default version, the verified manifest's otherwise), and — for a
-// non-default version only — the two manifest digests.
+// default version, the verified manifest's otherwise; the release runs
+// that image in the two operator Deployments and in the packageserver
+// CSV's install strategy, and the rewrite reaches all of them), and —
+// for a non-default version only — the two manifest digests.
 // crdManifestsFile/olmManifestsFile (both or neither, absolute paths)
 // deliver the release's two manifests from local files instead of the
 // release host — the air-gapped path: the bytes answer to the same
@@ -106,10 +112,14 @@ var releaseAssetHosts = []string{"release-assets.githubusercontent.com"}
 // The release's operator Deployments, in the olm namespace: facts of the
 // release, not configuration.
 const (
-	operatorNamespace     = "olm"
-	olmOperatorDeployment = "olm-operator"
-	catalogDeployment     = "catalog-operator"
+	operatorNamespace       = "olm"
+	olmOperatorDeployment   = "olm-operator"
+	catalogDeployment       = "catalog-operator"
+	packageServerDeployment = "packageserver"
 )
+
+// The package server's Deployment is the one wait target this code
+// never applied: OLM creates it from the release's CSV.
 
 // operatorsAPI is the API group/version installing OLM provides; Verify
 // checks the server serves it.
@@ -470,9 +480,9 @@ func overrideOperatorImage(override string, refs []string) ([]string, error) {
 }
 
 // rewriteOperatorImages applies the operatorImage override to the
-// verified release objects: every Deployment image carrying the
-// override's digest is the operator image, wherever the release spells
-// it, and becomes the override's reference. overrideOperatorImage has
+// verified release objects: every pod image carrying the override's
+// digest is the operator image, wherever the release spells it, and
+// becomes the override's reference. overrideOperatorImage has
 // already validated the digest against these same objects, so the walk
 // always finds its targets.
 func rewriteOperatorImages(objs []*unstructured.Unstructured, override string) ([]*unstructured.Unstructured, error) {
@@ -481,18 +491,11 @@ func rewriteOperatorImages(objs []*unstructured.Unstructured, override string) (
 	}
 	digest := refDigest(override)
 	for _, obj := range objs {
-		if obj.GetKind() != "Deployment" {
-			continue
+		lists, err := podImageContainers(obj)
+		if err != nil {
+			return nil, err
 		}
-		for _, field := range []string{"containers", "initContainers"} {
-			raw, _, err := unstructured.NestedFieldNoCopy(obj.Object, "spec", "template", "spec", field)
-			if err != nil {
-				return nil, fmt.Errorf("reading the %s Deployment's %s: %w", obj.GetName(), field, err)
-			}
-			containers, ok := raw.([]any)
-			if !ok {
-				continue
-			}
+		for _, containers := range lists {
 			for _, c := range containers {
 				container, ok := c.(map[string]any)
 				if !ok {
@@ -503,12 +506,67 @@ func rewriteOperatorImages(objs []*unstructured.Unstructured, override string) (
 					continue
 				}
 				if err := unstructured.SetNestedField(container, override, "image"); err != nil {
-					return nil, fmt.Errorf("rewriting the %s Deployment's image: %w", obj.GetName(), err)
+					return nil, fmt.Errorf("rewriting the %s image slot: %w", obj.GetName(), err)
 				}
 			}
 		}
 	}
 	return objs, nil
+}
+
+// podImageContainers returns the container lists the release's operator
+// image can occupy in one object: a Deployment's own pod spec, and
+// every install-strategy deployment a ClusterServiceVersion declares —
+// the release ships its package server as a CSV, and OLM creates that
+// pod from the declared spec, so a mirror that misses it leaves the
+// package server pulling from the public registry. Image-carrying
+// arguments stay out: an argument is not an image slot. The lists are
+// the object's own nested values, so a rewrite through them lands in
+// the object that gets applied.
+func podImageContainers(obj *unstructured.Unstructured) ([][]any, error) {
+	var lists [][]any
+	switch obj.GetKind() {
+	case "Deployment":
+		l, err := containerLists(obj.Object)
+		if err != nil {
+			return nil, fmt.Errorf("reading the %s Deployment: %w", obj.GetName(), err)
+		}
+		lists = append(lists, l...)
+	case "ClusterServiceVersion":
+		raw, _, err := unstructured.NestedFieldNoCopy(obj.Object, "spec", "install", "spec", "deployments")
+		if err != nil {
+			return nil, fmt.Errorf("reading the %s CSV's install deployments: %w", obj.GetName(), err)
+		}
+		deployments, _ := raw.([]any)
+		for _, d := range deployments {
+			deployment, ok := d.(map[string]any)
+			if !ok {
+				continue
+			}
+			l, err := containerLists(deployment)
+			if err != nil {
+				return nil, fmt.Errorf("reading the %s CSV's install deployment: %w", obj.GetName(), err)
+			}
+			lists = append(lists, l...)
+		}
+	}
+	return lists, nil
+}
+
+// containerLists returns root's pod containers and initContainers, the
+// image slots a Deployment-shaped spec carries.
+func containerLists(root map[string]any) ([][]any, error) {
+	var lists [][]any
+	for _, field := range []string{"containers", "initContainers"} {
+		raw, _, err := unstructured.NestedFieldNoCopy(root, "spec", "template", "spec", field)
+		if err != nil {
+			return nil, err
+		}
+		if l, ok := raw.([]any); ok {
+			lists = append(lists, l)
+		}
+	}
+	return lists, nil
 }
 
 func refDigest(ref string) string {
@@ -543,24 +601,22 @@ func preflightFetchReason(err error) string {
 }
 
 // deploymentImages reads the digest-pinned container images the
-// release's Deployment pods pull at rollout. Images without a sha256
-// digest are skipped (not pins). The configmap-registry reference never
-// appears: it rides the catalog-operator's args, and Apply pins it
-// separately. Duplicates (the release's three Deployments share one
-// image) collapse to one ref.
+// release's pods pull at rollout, top-level Deployments and CSV
+// install-strategy deployments alike (see podImageContainers). Images
+// without a sha256 digest are skipped (not pins). The configmap-registry
+// reference never appears: it rides the catalog-operator's args, and
+// Apply pins it separately. Duplicates (the release's three pods share
+// one image) collapse to one ref.
 func deploymentImages(objs []*unstructured.Unstructured) []string {
 	var refs []string
 	seen := make(map[string]bool)
 	for _, obj := range objs {
-		if obj.GetKind() != "Deployment" {
+		lists, err := podImageContainers(obj)
+		if err != nil {
 			continue
 		}
-		for _, field := range []string{"containers", "initContainers"} {
-			raw, _, err := unstructured.NestedSlice(obj.Object, "spec", "template", "spec", field)
-			if err != nil {
-				continue
-			}
-			for _, c := range raw {
+		for _, containers := range lists {
+			for _, c := range containers {
 				container, ok := c.(map[string]any)
 				if !ok {
 					continue
@@ -580,10 +636,11 @@ func deploymentImages(objs []*unstructured.Unstructured) []string {
 // Apply converges the cluster to the pinned OLM release: fetch both
 // release manifests, close the release's floating image references,
 // server-side apply the CRDs, wait for them to be Established, apply the
-// remaining objects, then wait for both operator Deployments' rollouts.
-// Re-running is a converge: server-side apply of the same content under
-// the same field manager is a no-op, so a retry after a partial failure
-// completes what is missing.
+// remaining objects, then wait for the operator Deployments' rollouts —
+// the package server's included, the one OLM itself creates from the
+// release's CSV. Re-running is a converge: server-side apply of the same
+// content under the same field manager is a no-op, so a retry after a
+// partial failure completes what is missing.
 func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 	s, err := decodeSettings(env)
 	if err != nil {
@@ -627,7 +684,7 @@ func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 	if err := client.Apply(ctx, manager, rest); err != nil {
 		return fmt.Errorf("applying OLM resources: %w", err)
 	}
-	for _, deployment := range []string{olmOperatorDeployment, catalogDeployment} {
+	for _, deployment := range []string{olmOperatorDeployment, catalogDeployment, packageServerDeployment} {
 		if err := kube.WaitForDeploymentRolledOut(ctx, client.Clientset, operatorNamespace, deployment, rolloutTimeout); err != nil {
 			return err
 		}

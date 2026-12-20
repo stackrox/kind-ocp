@@ -80,7 +80,7 @@ func TestDecodeSettings(t *testing.T) {
 
 	t.Run("builderImage without a digest is an error", func(t *testing.T) {
 		_, err := decodeSettings(envWithSettings(t, "route-shim:\n  builderImage: registry.example.com/mirror/golang:1.27.4-alpine\n"))
-		if err == nil || !strings.Contains(err.Error(), "digest-pinned") {
+		if err == nil || !strings.Contains(err.Error(), "layers.route-shim.builderImage") || !strings.Contains(err.Error(), "@sha256") {
 			t.Fatalf("decodeSettings(builderImage, floating) = %v, want the shape refusal", err)
 		}
 	})

@@ -22,7 +22,7 @@ var (
 )
 
 func mustAssemble() *Assembled {
-	assembled, err := Assemble(ImageOverrides{})
+	assembled, err := Assemble(monitoringpins.OperatorImagePin.DigestRef(), monitoringpins.ReloaderImagePin.DigestRef())
 	if err != nil {
 		panic(err)
 	}
@@ -77,7 +77,7 @@ func TestCommittedImagesAreThePinnedDigests(t *testing.T) {
 func TestAssembleWithMirrorOverrides(t *testing.T) {
 	operatorMirror := "registry.example.com/mirror/prometheus-operator@sha256:" + monitoringpins.OperatorImagePin.Digest[len("sha256:"):]
 	reloaderMirror := "registry.example.com/mirror/prometheus-config-reloader@sha256:" + monitoringpins.ReloaderImagePin.Digest[len("sha256:"):]
-	a, err := Assemble(ImageOverrides{Operator: operatorMirror, Reloader: reloaderMirror})
+	a, err := Assemble(operatorMirror, reloaderMirror)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestAssembleWithMirrorOverrides(t *testing.T) {
 		t.Errorf("the validated images = %q, want the two mirrors", a.CSV.Images)
 	}
 
-	plain, err := Assemble(ImageOverrides{})
+	plain, err := Assemble(monitoringpins.OperatorImagePin.DigestRef(), monitoringpins.ReloaderImagePin.DigestRef())
 	if err != nil {
 		t.Fatal(err)
 	}

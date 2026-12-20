@@ -218,8 +218,30 @@ func TestDecodeSettings(t *testing.T) {
 
 	t.Run("operatorImage without a digest is an error", func(t *testing.T) {
 		_, err := decodeSettings(envWithSettings(t, "olm:\n  operatorImage: registry.example.com/mirror/olm:v0.46.0\n"))
-		if err == nil || !strings.Contains(err.Error(), operatorImageKey) || !strings.Contains(err.Error(), "digest-pinned") {
+		if err == nil || !strings.Contains(err.Error(), operatorImageKey) || !strings.Contains(err.Error(), "@sha256") {
 			t.Fatalf("decodeSettings(operatorImage, floating) = %v, want the shape refusal", err)
+		}
+	})
+
+	// The plan-time shape check is the same grammar the digest
+	// preflight applies (digestcheck's split), so a host the pullers
+	// cannot pull from refuses here — before the provider provisions
+	// anything — instead of at the preflight after the List.
+	t.Run("operatorImage on an invalid host is an error", func(t *testing.T) {
+		_, err := decodeSettings(envWithSettings(t, "olm:\n  operatorImage: reg_1.example/mirror/olm@sha256:"+refDigest(DefaultOperatorImage)+"\n"))
+		if err == nil || !strings.Contains(err.Error(), operatorImageKey) || !strings.Contains(err.Error(), "registry host") {
+			t.Fatalf("decodeSettings(operatorImage, underscore host) = %v, want the not-a-registry-host refusal", err)
+		}
+	})
+
+	t.Run("operatorImage on an IPv6 registry host keeps the compiled digest", func(t *testing.T) {
+		mirror := "[2001:db8::1]:5000/mirror/olm@sha256:" + refDigest(DefaultOperatorImage)
+		s, err := decodeSettings(envWithSettings(t, "olm:\n  operatorImage: \""+mirror+"\"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.OperatorImage != mirror {
+			t.Errorf("operatorImage = %q, want the override %q", s.OperatorImage, mirror)
 		}
 	})
 

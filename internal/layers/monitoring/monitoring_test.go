@@ -490,7 +490,7 @@ var (
 )
 
 func mustAssemble() *catalog.Assembled {
-	assembled, err := catalog.Assemble(catalog.ImageOverrides{})
+	assembled, err := catalog.Assemble(monitoringpins.OperatorImagePin.DigestRef(), monitoringpins.ReloaderImagePin.DigestRef())
 	if err != nil {
 		panic(fmt.Sprintf("assembling the committed catalog: %v", err))
 	}

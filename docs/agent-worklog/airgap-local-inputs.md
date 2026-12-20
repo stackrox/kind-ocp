@@ -3,6 +3,77 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 3 review rework: the package server, one grammar, one pass (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- olm: the operatorImage mirror reaches the packageserver CSV's
+  install-strategy pod spec — the release ships its package server as
+  a CSV and OLM creates the Deployment from it, so the two applied
+  Deployments and the CSV share one slot selection for validating
+  (preflight probe set, Apply digest check) and rewriting. Apply waits
+  the package server's rollout too, so a create can no longer report
+  success while it pulls from the public registry. The release's
+  --opmImage and --util-image arguments stay untouched: the release
+  pins their digests itself and only bundle-unpack jobs pull them,
+  which nothing kind-ocp targets runs.
+- layers: `ValidateDigestPinnedRef` validates through
+  `digestcheck.CanonicalRef` — the same grammar the digest preflight
+  applies — keeping the input spelling for the pull; the separate
+  digest-equality check is unchanged. Plan time now refuses what the
+  preflight would refuse after the provider List (a dotted host with
+  an underscore), and accepts what the pullers accept (a bracketed
+  IPv6 host); the layers-local regex grammar is deleted.
+- monitoring/catalog: `Assemble` takes the resolved operator/reloader
+  references (the empty-string fallback is gone — both production
+  callers already pass resolved values) and runs one pass: every
+  manifest parsed and encoded once, the CSV — the one manifest the
+  replacements touch — rewritten in that pass, the rollout
+  expectations validated from the rewritten CSV against the effective
+  pins. The second full-manifest map and the re-validation of
+  unchanged inputs are gone; the CRDs keep their single encoding path.
+- reference.md: the effective-image paragraph names the layers whose
+  `verify` reads image state (machine-config, service-ca, route-shim,
+  monitoring) for the same-config rule and states olm's verify scope
+  (deployment availability and the served API) instead of claiming
+  verify asserts the mirror ref everywhere.
+
+### Why
+Review gate on increment 3 at 8788ae1: P1 — the mirror missed the
+CSV-carried package server, and plan validation and the preflight
+applied two incompatible image grammars; simplicity gate — the
+catalog assembly parsed and encoded every manifest twice and validated
+unchanged inputs twice; P2 — reference.md overclaimed verify's mirror
+drift detection.
+
+### Testing / verification
+- layers: the grammar cases — invalid dotted host refused, valid IPv6
+  mirror accepted — beside the existing shape/digest matrix.
+- olm: decode refuses the underscore host at plan time and accepts an
+  IPv6 mirror; the rewrite and probe-set regressions model the real
+  CSV (shared image rewritten in all three pods, --util-image
+  argument and CatalogSource untouched, CSV image joining the
+  digest-set refusal).
+- catalog: the mirror-override assembly asserts the mirrors in all
+  three slots, the validated deployments follow, and the committed
+  stream identity is unchanged without overrides.
+- `make test` green, `make lint` 0 issues, gofmt clean, darwin and
+  windows builds ok. The live package-server rollout and mirror ref
+  belong to increment 4.
+
+### Follow-ups
+- Increment 4 unchanged in scope; its fixture config spells real
+  mirror refs (yaml null keeps the compiled pins, explicit "" is the
+  refusal path). The parked kindocp plan-time mirror-key regression
+  (/tmp/opencode/airgap_mirror_scratch_test.go) is adopt-or-drop
+  there.
+- /tmp/opencode/olm-v0.46.0.yaml and the two scratch test files in
+  /tmp/opencode still await deletion by a session permitted `rm`.
+- Round-level push + DRAFT PR + chait posting stay queued behind
+  ghtoken per the merge order.
+
 ## 2026-12-20 — Increment 3 concise pass: one canonical home per rule (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues

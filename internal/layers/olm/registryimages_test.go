@@ -57,6 +57,27 @@ func TestPinnedImagesCarryTheDeployedOperatorImage(t *testing.T) {
 func TestOverrideReleaseImagesApplyTheOperatorMirror(t *testing.T) {
 	sharedDigest := strings.Repeat("a", 64)
 	sharedImage := "quay.io/operator-framework/olm:v0.47.0@sha256:" + sharedDigest
+	packageServerCSV := strings.Join([]string{
+		"---",
+		"apiVersion: operators.coreos.com/v1alpha1",
+		"kind: ClusterServiceVersion",
+		"metadata:",
+		"  name: packageserver",
+		"  namespace: olm",
+		"spec:",
+		"  install:",
+		"    strategy: deployment",
+		"    spec:",
+		"      deployments:",
+		"      - name: packageserver",
+		"        spec:",
+		"          template:",
+		"            spec:",
+		"              containers:",
+		"              - name: packageserver",
+		"                image: " + sharedImage,
+		"                imagePullPolicy: Always",
+	}, "\n")
 	singleImageBody := strings.Join([]string{
 		"apiVersion: apps/v1",
 		"kind: Deployment",
@@ -83,8 +104,7 @@ func TestOverrideReleaseImagesApplyTheOperatorMirror(t *testing.T) {
 		"          image: " + sharedImage,
 		"          args:",
 		"            - --configmapServerImage=quay.io/operator-framework/configmap-operator-registry:v1.73.0",
-		"",
-	}, "\n")
+	}, "\n") + "\n" + packageServerCSV + "\n"
 	mirror := "registry.example.com/mirror/olm@sha256:" + sharedDigest
 
 	t.Run("a matching digest replaces the probe set", func(t *testing.T) {
@@ -112,23 +132,12 @@ func TestOverrideReleaseImagesApplyTheOperatorMirror(t *testing.T) {
 		}
 	})
 
-	t.Run("a release with distinct deployment images refuses", func(t *testing.T) {
-		initImage := "quay.io/operator-framework/olm-init@sha256:" + strings.Repeat("b", 64)
-		twoDigestBody := singleImageBody + strings.Join([]string{
-			"---",
-			"apiVersion: apps/v1",
-			"kind: Deployment",
-			"metadata:",
-			"  name: packageserver",
-			"  namespace: olm",
-			"spec:",
-			"  template:",
-			"    spec:",
-			"      initContainers:",
-			"        - name: kopf",
-			"          image: " + initImage,
-			"",
-		}, "\n")
+	t.Run("a release whose CSV image carries a different digest refuses", func(t *testing.T) {
+		// The one shape the mirror rule cannot forgive: the package
+		// server's pod would run bytes the override never vouches for.
+		otherImage := "quay.io/operator-framework/olm:v0.47.0@sha256:" + strings.Repeat("c", 64)
+		twoDigestBody := singleImageBody +
+			strings.Replace(packageServerCSV, sharedImage, otherImage, 1) + "\n"
 		tr := &fileTransport{bodies: map[string]string{olmManifest: twoDigestBody}}
 		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(twoDigestBody)))
 		s.OperatorImage = mirror
@@ -164,9 +173,10 @@ func TestOverrideReleaseImagesApplyTheOperatorMirror(t *testing.T) {
 }
 
 // rewriteOperatorImages carries a validated override into the objects
-// Apply applies: every Deployment image with the override's digest —
-// the release's three Deployments share it — becomes the mirror
-// reference, and nothing else moves.
+// Apply applies: every pod image with the override's digest — the two
+// Deployments and the CSV install strategy OLM renders the package
+// server from, the release's three pods sharing it — becomes the
+// mirror reference, and nothing else moves.
 func TestRewriteOperatorImages(t *testing.T) {
 	sharedDigest := strings.Repeat("a", 64)
 	sharedImage := "quay.io/operator-framework/olm@sha256:" + sharedDigest
@@ -196,6 +206,29 @@ func TestRewriteOperatorImages(t *testing.T) {
 		"          image: " + sharedImage,
 		"          args:",
 		"            - --configmapServerImage=quay.io/operator-framework/configmap-operator-registry:v1.73.0",
+		"            - --util-image",
+		"            - " + sharedImage,
+		// The release's own shape: the package server is a CSV, its
+		// Deployment created by OLM from the install strategy.
+		"---",
+		"apiVersion: operators.coreos.com/v1alpha1",
+		"kind: ClusterServiceVersion",
+		"metadata:",
+		"  name: packageserver",
+		"  namespace: olm",
+		"spec:",
+		"  install:",
+		"    strategy: deployment",
+		"    spec:",
+		"      deployments:",
+		"      - name: packageserver",
+		"        spec:",
+		"          template:",
+		"            spec:",
+		"              containers:",
+		"              - name: packageserver",
+		"                image: " + sharedImage,
+		"                imagePullPolicy: Always",
 		"---",
 		"apiVersion: operators.coreos.com/v1alpha1",
 		"kind: CatalogSource",
@@ -216,30 +249,72 @@ func TestRewriteOperatorImages(t *testing.T) {
 	}
 	rewritten := 0
 	for _, obj := range objs {
-		if obj.GetKind() != "Deployment" {
+		switch obj.GetKind() {
+		case "Deployment":
+			rawContainers, _, err := unstructured.NestedSlice(obj.Object, "spec", "template", "spec", "containers")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range rawContainers {
+				container, ok := c.(map[string]any)
+				if !ok {
+					t.Fatal("container is not a map")
+				}
+				image, _, _ := unstructured.NestedString(container, "image")
+				if image != mirror {
+					t.Errorf("the %s Deployment's container image = %q, want the mirror %q", obj.GetName(), image, mirror)
+				}
+			}
+			rewritten++
+		case "ClusterServiceVersion":
+			rawDeployments, _, err := unstructured.NestedSlice(obj.Object, "spec", "install", "spec", "deployments")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rawDeployments) != 1 {
+				t.Fatalf("the CSV declares %d install deployments, want 1", len(rawDeployments))
+			}
+			deployment := rawDeployments[0].(map[string]any)
+			rawContainers, _, err := unstructured.NestedSlice(deployment, "spec", "template", "spec", "containers")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rawContainers) != 1 {
+				t.Fatalf("the install deployment declares %d containers, want 1", len(rawContainers))
+			}
+			container := rawContainers[0].(map[string]any)
+			image, _, _ := unstructured.NestedString(container, "image")
+			if image != mirror {
+				t.Errorf("the CSV's package-server image = %q, want the mirror %q", image, mirror)
+			}
+			rewritten++
+		}
+	}
+	if rewritten != 3 {
+		t.Errorf("rewrote %d image-carrying objects, want the 2 Deployments and the CSV", rewritten)
+	}
+	// The override reaches image slots alone: the catalog-operator's
+	// --util-image argument keeps the public reference — only
+	// bundle-unpack jobs pull it, and nothing kind-ocp targets runs one.
+	for _, obj := range objs {
+		if obj.GetKind() != "Deployment" || obj.GetName() != "catalog-operator" {
 			continue
 		}
 		rawContainers, _, err := unstructured.NestedSlice(obj.Object, "spec", "template", "spec", "containers")
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, c := range rawContainers {
-			container, ok := c.(map[string]any)
-			if !ok {
-				t.Fatal("container is not a map")
-			}
-			image, _, _ := unstructured.NestedString(container, "image")
-			if image != mirror {
-				t.Errorf("the %s Deployment's container image = %q, want the mirror %q", obj.GetName(), image, mirror)
-			}
+		container := rawContainers[0].(map[string]any)
+		utilArgs, _, err := unstructured.NestedStringSlice(container, "args")
+		if err != nil {
+			t.Fatal(err)
 		}
-		rewritten++
-	}
-	if rewritten != 2 {
-		t.Errorf("rewrote %d Deployments, want 2", rewritten)
+		if utilArgs[2] != sharedImage {
+			t.Errorf("the --util-image argument = %q, want it untouched at %q", utilArgs[2], sharedImage)
+		}
 	}
 	// The CatalogSource keeps its own image: the override reaches the
-	// operator Deployments alone.
+	// operator image slots alone.
 	for _, obj := range objs {
 		if obj.GetKind() == "CatalogSource" {
 			image, _, _ := unstructured.NestedString(obj.Object, "spec", "image")
@@ -261,11 +336,12 @@ func TestRewriteOperatorImages(t *testing.T) {
 
 // An overridden release's probe set is its own verified bytes: the
 // release's olm.yaml is fetched, verified against the settings'
-// reviewed digest, and its Deployment images read out. The fixture
-// mirrors the release layout: three Deployments sharing one image
-// (deduplicated), an initContainer image, a floating tag (skipped — not
-// a pin), the catalog-operator's --configmapServerImage arg (never an
-// image field), and the CatalogSource Apply drops.
+// reviewed digest, and its pod images read out — the two Deployments
+// and the CSV install strategy the package server rides. The fixture
+// mirrors the release layout: those three pods sharing one image
+// (deduplicated), an initContainer image, a floating tag (skipped —
+// not a pin), the catalog-operator's --configmapServerImage arg (never
+// an image field), and the CatalogSource Apply drops.
 func TestPinnedImagesCarryAnOverriddenReleaseDeploymentImages(t *testing.T) {
 	sharedImage := "quay.io/operator-framework/olm:v0.47.0@sha256:" + strings.Repeat("a", 64)
 	initImage := "quay.io/operator-framework/olm-init@sha256:" + strings.Repeat("b", 64)
@@ -305,18 +381,27 @@ func TestPinnedImagesCarryAnOverriddenReleaseDeploymentImages(t *testing.T) {
 		"            - --configmapServerImage=quay.io/operator-framework/configmap-operator-registry:v1.73.0",
 		"        - name: floating",
 		"          image: operatorhubio/catalog:latest",
+		// The release's own shape: the package server rides the CSV's
+		// install strategy, not a top-level Deployment.
 		"---",
-		"apiVersion: apps/v1",
-		"kind: Deployment",
+		"apiVersion: operators.coreos.com/v1alpha1",
+		"kind: ClusterServiceVersion",
 		"metadata:",
 		"  name: packageserver",
 		"  namespace: olm",
 		"spec:",
-		"  template:",
+		"  install:",
+		"    strategy: deployment",
 		"    spec:",
-		"      containers:",
-		"        - name: packageserver",
-		"          image: " + sharedImage,
+		"      deployments:",
+		"      - name: packageserver",
+		"        spec:",
+		"          template:",
+		"            spec:",
+		"              containers:",
+		"              - name: packageserver",
+		"                image: " + sharedImage,
+		"                imagePullPolicy: Always",
 		"---",
 		"apiVersion: operators.coreos.com/v1alpha1",
 		"kind: CatalogSource",
@@ -334,7 +419,7 @@ func TestPinnedImagesCarryAnOverriddenReleaseDeploymentImages(t *testing.T) {
 	}
 	want := []string{sharedImage, initImage}
 	if !slices.Equal(refs, want) {
-		t.Errorf("the override's probe set = %v, want the manifest's Deployment images %v (deduplicated; the floating tag, the configmap-registry arg, and the CatalogSource excluded)", refs, want)
+		t.Errorf("the override's probe set = %v, want the manifest's pod images %v (deduplicated: the CSV's package-server image collapses into the operator image; the floating tag, the configmap-registry arg, and the CatalogSource excluded)", refs, want)
 	}
 	// Only olm.yaml is fetched: the images live there, and a crds.yaml
 	// fetch would double the preflight's release reads for nothing.

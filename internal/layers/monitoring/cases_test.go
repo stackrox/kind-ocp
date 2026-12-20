@@ -534,7 +534,7 @@ func TestSettingsDecode(t *testing.T) {
 
 			floating := "registry.example.com/mirror/monitoring:latest"
 			_, err = decodeSettings(envWithSettings(t, settingsYAML(floating)))
-			if err == nil || !strings.Contains(err.Error(), "digest-pinned") {
+			if err == nil || !strings.Contains(err.Error(), "layers.monitoring."+tc.name) || !strings.Contains(err.Error(), "@sha256") {
 				t.Fatalf("decodeSettings(%s, floating) = %v, want the shape refusal", tc.name, err)
 			}
 		})

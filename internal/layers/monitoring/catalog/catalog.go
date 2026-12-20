@@ -134,15 +134,6 @@ type Validated struct {
 	OwnedCRDs   []CRD
 }
 
-// ImageOverrides carries the monitoring layer's mirror overrides for
-// the two image references the committed CSV's operator Deployment
-// carries: the operator container's image and the config-reloader
-// argument. Empty means the compiled pin.
-type ImageOverrides struct {
-	Operator string
-	Reloader string
-}
-
 // ValidateManifests finds a manifest set's single ClusterServiceVersion,
 // parses it, and validates it against the pins package: the version must
 // agree with the pins (the committed content and the pin table must move
@@ -152,54 +143,63 @@ type ImageOverrides struct {
 // containers, the one operator container, the image's own entrypoint,
 // and the three pinned arguments scoping the watch to WatchNamespace),
 // and its two image slots must carry their own named pins. The layer's
-// assembly and the regeneration tool call the same function, so the
+// assembly and the regeneration tool run the same validation, so the
 // committed catalog, the tool's output, and the pin table cannot drift
 // apart.
 func ValidateManifests(manifests map[string][]byte) (*Validated, error) {
+	validated, _, err := validateCommitted(manifests)
+	return validated, err
+}
+
+// validateCommitted is the committed content's check — the compiled
+// pins, the same references ValidateManifests validates against — plus
+// the CSV's file name, the one manifest the mirror replacements
+// rewrite.
+func validateCommitted(manifests map[string][]byte) (*Validated, string, error) {
 	return validateManifestsWith(manifests, monitoringpins.OperatorImagePin.DigestRef(), monitoringpins.ReloaderImagePin.DigestRef())
 }
 
-// validateManifestsWith is ValidateManifests against the effective
-// image references — the compiled pins for the committed content, the
-// mirror overrides for the assembled stream. The slot checks are the
-// same, so an override cannot smuggle a different shape or digest past
-// the validator.
-func validateManifestsWith(manifests map[string][]byte, operator, reloader string) (*Validated, error) {
+// validateManifestsWith is the validation against the effective image
+// references — the compiled pins for the committed content, the mirror
+// overrides for the rewritten CSV — returning the CSV's file name. The
+// slot checks are the same, so an override cannot smuggle a different
+// shape or digest past the validator.
+func validateManifestsWith(manifests map[string][]byte, operator, reloader string) (*Validated, string, error) {
 	var csvName string
 	for name, content := range manifests {
 		var doc struct {
 			Kind string `yaml:"kind"`
 		}
 		if err := goyaml.Unmarshal(content, &doc); err != nil {
-			return nil, fmt.Errorf("parsing %s as YAML: %w", name, err)
+			return nil, "", fmt.Errorf("parsing %s as YAML: %w", name, err)
 		}
 		if doc.Kind == "ClusterServiceVersion" {
 			if csvName != "" {
-				return nil, fmt.Errorf("the manifest set carries two ClusterServiceVersions: %s and %s", csvName, name)
+				return nil, "", fmt.Errorf("the manifest set carries two ClusterServiceVersions: %s and %s", csvName, name)
 			}
 			csvName = name
 		}
 	}
 	if csvName == "" {
-		return nil, errors.New("the manifest set carries no ClusterServiceVersion")
+		return nil, "", errors.New("the manifest set carries no ClusterServiceVersion")
 	}
 	var parsed csv
 	if err := sigsyaml.Unmarshal(manifests[csvName], &parsed); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", csvName, err)
+		return nil, "", fmt.Errorf("parsing %s: %w", csvName, err)
 	}
 	if parsed.Metadata.Name == "" || parsed.Spec.Version == "" {
-		return nil, fmt.Errorf("%s carries no metadata.name or no spec.version", csvName)
+		return nil, "", fmt.Errorf("%s carries no metadata.name or no spec.version", csvName)
 	}
 	if parsed.Spec.Version != monitoringpins.OperatorVersion {
-		return nil, fmt.Errorf("%s is version %s, but the pins package records %s — the pin table and the bundle must move together (make pin-monitoring-catalog regenerates the committed manifests)", csvName, parsed.Spec.Version, monitoringpins.OperatorVersion)
+		return nil, "", fmt.Errorf("%s is version %s, but the pins package records %s — the pin table and the bundle must move together (make pin-monitoring-catalog regenerates the committed manifests)", csvName, parsed.Spec.Version, monitoringpins.OperatorVersion)
 	}
 	if len(parsed.Spec.CustomResourceDefinitions.Owned) == 0 {
-		return nil, fmt.Errorf("%s owns no CustomResourceDefinitions — OLM's resolver needs the provided APIs", csvName)
+		return nil, "", fmt.Errorf("%s owns no CustomResourceDefinitions — OLM's resolver needs the provided APIs", csvName)
 	}
 
 	images, err := pinnedOperatorDeployments(parsed, operator, reloader)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	return &Validated{
@@ -208,7 +208,7 @@ func validateManifestsWith(manifests map[string][]byte, operator, reloader strin
 		Images:      images,
 		Deployments: parsed.Spec.Install.Spec.Deployments,
 		OwnedCRDs:   parsed.Spec.CustomResourceDefinitions.Owned,
-	}, nil
+	}, csvName, nil
 }
 
 // pinnedOperatorDeployments refuses a CSV whose operator Deployments
@@ -281,47 +281,60 @@ type Assembled struct {
 	CSV          Validated
 }
 
-// Assemble assembles the committed catalog once, under the mirror
-// overrides the caller resolved. The bundle entry embeds every
-// manifest inline and carries no image of its own, so nothing is
-// pulled for the resolution. The committed manifests are validated
-// against the compiled pins first, then — where the overrides move a
-// reference — rewritten to the effective pins and validated again
-// against those, so a regenerated manifest set that ships a floating
-// reference fails here before anything is applied to a cluster, and an
-// override's stream is held to the same slot checks the committed
-// content answers to. The output is deterministic, and the stream's
-// SHA-256 is derived from the same bytes, so a cluster's delivery can
-// be bound to exactly what this run assembled.
-func Assemble(overrides ImageOverrides) (*Assembled, error) {
+// Assemble assembles the committed catalog once, under the effective
+// image references the caller resolved — the compiled pins, or the
+// mirror overrides the layer's settings validated. The bundle entry
+// embeds every manifest inline and carries no image of its own, so
+// nothing is pulled for the resolution. The committed content answers
+// to the compiled pins first; where the effective references move one,
+// the rewritten CSV answers to them through the same validator, so a
+// regenerated manifest set that ships a floating reference fails here
+// before anything is applied to a cluster, and an override's stream is
+// held to the same slot checks the committed content answers to. The
+// output is deterministic, and the stream's SHA-256 is derived from
+// the same bytes, so a cluster's delivery can be bound to exactly
+// what this run assembled.
+func Assemble(operator, reloader string) (*Assembled, error) {
 	names, raw, err := committedManifests()
 	if err != nil {
 		return nil, err
 	}
-	if _, err := ValidateManifests(raw); err != nil {
-		return nil, err
-	}
-	operator, reloader := effectiveImageRefs(overrides)
-	replacements := imageReplacements(operator, reloader)
-	effective := raw
-	if len(replacements) > 0 {
-		effective = make(map[string][]byte, len(raw))
-		for name, content := range raw {
-			var value any
-			if err := goyaml.Unmarshal(content, &value); err != nil {
-				return nil, fmt.Errorf("parsing the manifest %s: %w", name, err)
-			}
-			rewriteRefs(value, replacements)
-			encoded, err := json.Marshal(value)
-			if err != nil {
-				return nil, fmt.Errorf("encoding the manifest %s as JSON: %w", name, err)
-			}
-			effective[name] = encoded
-		}
-	}
-	validated, err := validateManifestsWith(effective, operator, reloader)
+	committed, csvFile, err := validateCommitted(raw)
 	if err != nil {
 		return nil, err
+	}
+	replacements := imageReplacements(operator, reloader)
+
+	// The CSV is the one manifest the replacements touch: it is
+	// rewritten in the delivery pass, and the rollout expectations are
+	// validated from its rewritten bytes — the committed validation
+	// when nothing is replaced.
+	var objects []catalogProperty
+	validated := committed
+	for _, name := range names {
+		var value any
+		if err := goyaml.Unmarshal(raw[name], &value); err != nil {
+			return nil, fmt.Errorf("parsing the manifest %s: %w", name, err)
+		}
+		if name == csvFile {
+			rewriteRefs(value, replacements)
+		}
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, fmt.Errorf("encoding the manifest %s as JSON: %w", name, err)
+		}
+		objects = append(objects, catalogProperty{
+			Type:  "olm.bundle.object",
+			Value: map[string]any{"data": base64.StdEncoding.EncodeToString(encoded)},
+		})
+		if name == csvFile && len(replacements) > 0 {
+			var v *Validated
+			v, _, err = validateManifestsWith(map[string][]byte{name: encoded}, operator, reloader)
+			if err != nil {
+				return nil, err
+			}
+			validated = v
+		}
 	}
 
 	// The properties OLM's resolver reads: package identity, one GVK per
@@ -343,20 +356,7 @@ func Assemble(overrides ImageOverrides) (*Assembled, error) {
 			},
 		})
 	}
-	for _, name := range names {
-		var value any
-		if err := goyaml.Unmarshal(effective[name], &value); err != nil {
-			return nil, fmt.Errorf("parsing the manifest %s: %w", name, err)
-		}
-		encoded, err := json.Marshal(value)
-		if err != nil {
-			return nil, fmt.Errorf("encoding the manifest %s as JSON: %w", name, err)
-		}
-		properties = append(properties, catalogProperty{
-			Type:  "olm.bundle.object",
-			Value: map[string]any{"data": base64.StdEncoding.EncodeToString(encoded)},
-		})
-	}
+	properties = append(properties, objects...)
 
 	// The related images the bundle entry records — all digest
 	// references, the operatorhub.io catalog's own entry shape.
@@ -413,24 +413,12 @@ func Assemble(overrides ImageOverrides) (*Assembled, error) {
 	return &Assembled{Stream: stream, StreamSHA256: hex.EncodeToString(digest[:]), CSV: *validated}, nil
 }
 
-// effectiveImageRefs resolves the overrides' two references.
-func effectiveImageRefs(overrides ImageOverrides) (operator, reloader string) {
-	operator = overrides.Operator
-	if operator == "" {
-		operator = monitoringpins.OperatorImagePin.DigestRef()
-	}
-	reloader = overrides.Reloader
-	if reloader == "" {
-		reloader = monitoringpins.ReloaderImagePin.DigestRef()
-	}
-	return operator, reloader
-}
-
-// imageReplacements maps the compiled references the mirror overrides
-// replace to their effective spellings: the operator image (the CSV's
-// containerImage annotation and its Deployment's image slot) and the
-// config-reloader argument. Only exact string matches are replaced, so
-// the walk cannot touch anything else.
+// imageReplacements maps the compiled references the effective
+// references replace: the operator image (the CSV's containerImage
+// annotation and its Deployment's image slot) and the config-reloader
+// argument. Only exact string matches are replaced, so the walk cannot
+// touch anything else. Empty when the effective references are the
+// compiled pins.
 func imageReplacements(operator, reloader string) map[string]string {
 	replacements := map[string]string{}
 	if operator != monitoringpins.OperatorImagePin.DigestRef() {
