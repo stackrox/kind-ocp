@@ -17,8 +17,6 @@ gate_e2e() {
     || die "the create action failed (see the step log above)"
   pass "the create action ran clean (scope, install, create, emit, verify) with default inputs"
 
-  # Resolve before exporting: an inline export would mask a
-  # gate_path failure and hand the steps a half-built PATH.
   gate_path_value="$(gate_path "$work")"
   export PATH="$gate_path_value"
 

@@ -37,17 +37,15 @@ test:
 lint:
 	$(GOLANGCI_LINT) run
 
-## lint-shell: ShellCheck (verified with 0.12.0) over the local
-## gate's ten bash files — the dispatcher, the harness, and every
-## scenario. Advisory hardening for a harness CI never runs (the
-## gate itself is not CI; the scenarios stay the real check): it
-## catches shell mistakes, not wrong assertions. Every file is a
-## lint root, so each is fully checked; -x plus the source
-## directives on the dispatcher's source lines hand the linter the
-## same source graph the dispatcher builds at run time, so a
-## variable used only across files (REPO in the harness, say)
-## counts as used. The bump procedures in docs/maintenance.md run
-## it beside the gate.
+## lint-shell: ShellCheck over the local gate's ten bash files —
+## the dispatcher, the harness, and every scenario. Advisory
+## hardening for a harness CI never runs (the gate itself is not
+## CI; the scenarios stay the real check): it catches shell
+## mistakes, not wrong assertions. Every file is a lint root, so
+## each is fully checked; -x plus the source directives on the
+## dispatcher's source lines hand the linter the same source graph
+## the dispatcher builds at run time, so a variable used only
+## across files (REPO in the harness, say) counts as used.
 lint-shell:
 	$(SHELLCHECK) -x --source-path=SCRIPTDIR \
 	  tools/local-gate.sh \

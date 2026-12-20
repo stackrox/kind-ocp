@@ -216,7 +216,8 @@ gate_lb() {
         # cloud-provider-kind is the provider DIRECTORY, the
         # executable and the launch marker live inside it, and the
         # collider path begins with the executable path plus
-        # " isolated" — the review P1 shape.
+        # " isolated" — a path-prefix match on the executable
+        # would wrongly catch it; the real stop code must not.
         mkdir -p /tmp/runner/cloud-provider-kind \
           "/tmp/runner/cloud-provider-kind/cloud-provider-kind isolated" /tmp/unrelated
         cp /bin/sleep /tmp/runner/cloud-provider-kind/cloud-provider-kind

@@ -9,19 +9,14 @@ package integration
 //   - every action.yml and the self-test parse as exactly one YAML
 //     document — the whole stream must parse, and nothing may
 //     follow the first document;
-//   - no ${{ }} inside any run: script (values cross through env:
-//     mappings, never script language), in the four actions, the
-//     self-test, and the operative lib.sh (it is sourced into run:
-//     scripts), which must also parse under bash -n;
+//   - no ${{ }} inside any run: script in the four actions, the
+//     self-test, or the operative lib.sh, which must also parse
+//     under bash -n;
 //   - no pull_request_target anywhere in the five files;
 //   - every remote uses: is SHA-pinned with a version comment;
 //   - each gate step array (CREATE/DELETE/START/STOP_RUN_STEPS)
-//     equals the declared run steps, in order — parsed out of
-//     tools/local-gate/lib.sh itself, the arrays the drivers
-//     iterate, so a harness-side edit that drops or reorders a step
-//     fails here, and a step the action declares is either missing
-//     from its array (fails here) or has no driver branch (dies at
-//     run);
+//     equals the declared run steps, in order, parsed out of
+//     tools/local-gate/lib.sh itself;
 //   - EVERY declared run step of all four actions carries exactly
 //     the recorded wiring: shell bash; no if:, continue-on-error:,
 //     or working-directory: key (presence is the refusal — `if:
@@ -37,14 +32,14 @@ package integration
 //     contract, kind_ocp_version present with no YAML default (the
 //     repository-root VERSION file is the single source).
 //
+// Each check's why sits with the check itself, in checkGateStatics.
+//
 // The id/env/output tables here transcribe lib.sh's
 // expected_step_id/expected_step_env/expected_action_outputs. A
 // drift between the two copies is caught live, not here: lib.sh's
 // check_step re-asserts them against the action.yml on every
 // invocation, while this file only ever sees its own copy — the
 // residual, recorded in docs/agent-worklog/local-gate-testinfra.md.
-// What the Go side rejects, the permanent mutation test below
-// proves per check against the real files.
 //
 // What stays in bash: gate_pins_resolve (network resolution of every
 // remote pin), the live scenarios in their entirety, and run_step's
@@ -713,12 +708,12 @@ func TestLocalGateStaticsHolds(t *testing.T) {
 }
 
 // gateStaticsMutations proves every ported check actually bites: each
-// case is a deliberate break of the real files — the same mutation
-// the bash originals rejected live before they were deleted (the
-// parity evidence is in docs/agent-worklog/local-gate-testinfra.md)
-// — and the check must refuse it naming the broken invariant. A case
-// whose anchor no longer matches the file is caught too, so the
-// table's anchors cannot rot silently.
+// case is a deliberate break of the real files, and the check must
+// refuse it naming the broken invariant — parity with the bash
+// checks the statics replaced is recorded in
+// docs/agent-worklog/local-gate-testinfra.md. A case whose anchor
+// no longer matches the file is caught too, so the table's anchors
+// cannot rot silently.
 var gateStaticsMutations = []struct {
 	name string
 	file gateFileKey
@@ -769,9 +764,8 @@ var gateStaticsMutations = []struct {
 	{name: "the kind_ocp_version input removed", file: gateCreateYML, from: "  kind_ocp_version:\n    description: >-\n      Released kind-ocp version installed from source by default, or\n      from its verified release asset when use_release_binary is true.\n      Empty resolves the VERSION file bundled with this action's\n      repository root — the single source the release tags ship, so\n      the `uses:` ref's own tree decides which kind-ocp runs; unset\n      and empty are indistinguishable on a runner, so both resolve\n      the file (a missing, blank, or multiline file is a refusal,\n      never a fallback to the newest release). An explicit value\n      overrides the file and must be a single token of letters,\n      digits, and . _ ~ ^ + < > / = - that is also one URL path:\n      no '.', '..', or empty path segments (CR/LF and every\n      workflow-command byte refused).\n  go_version:\n", to: "  go_version:\n", want: "the kind_ocp_version input is missing"},
 }
 
-// TestLocalGateStaticsMutations runs the whole table: every ported
-// check must refuse its deliberate break, and a drifted anchor is a
-// failure, not a vacuous pass.
+// TestLocalGateStaticsMutations runs every case in the
+// gateStaticsMutations table.
 func TestLocalGateStaticsMutations(t *testing.T) {
 	base := readGateStatics(t)
 	if violations := checkGateStatics(base); len(violations) > 0 {

@@ -21,7 +21,7 @@ SELF_TEST_STAGED_YML="$REPO/tools/ci/action-self-test-staging.yaml"
 STAGED_ACTIONS="$REPO/tools/ci/action-staging"
 CREATE_YML="$OPERATIVE_ACTIONS/create/action.yml"
 DELETE_YML="$OPERATIVE_ACTIONS/delete/action.yml"
-# Read by the lb scenario only; the linter checks one file at a time.
+# The linter checks one file at a time.
 # shellcheck disable=SC2034
 START_YML="$OPERATIVE_ACTIONS/start-load-balancer/action.yml"
 # shellcheck disable=SC2034
@@ -405,7 +405,11 @@ github_output_get() {
 
 # gate_path WORK — the PATH a step runs with: GATE_PATH_BASE plus
 # everything earlier steps appended to WORK/github-path (prepended,
-# the way the runner applies it).
+# the way the runner applies it). The result is resolved into a
+# variable before the export that consumes it, the rule for any
+# gate helper feeding an export: export's own status is 0, so an
+# inline export would mask the helper's failure and hand the step
+# a half-built value.
 gate_path() {
   local p="$GATE_PATH_BASE" line
   if [ -f "$1/github-path" ]; then

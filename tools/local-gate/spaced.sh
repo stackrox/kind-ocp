@@ -16,8 +16,6 @@ gate_spaced() {
   run_create_action "$work" "$rid" "profile=minimal" "state_root=$spaced_root" \
     || die "the create action failed under the spaced state root (see the step log above)"
 
-  # Resolve before exporting: an inline export would mask a
-  # gate_path failure and hand the steps a half-built PATH.
   gate_path_value="$(gate_path "$work")"
   export PATH="$gate_path_value"
   local prefix clusters name kc

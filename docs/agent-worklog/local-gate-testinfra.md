@@ -6,6 +6,50 @@ under odd TMPDIRs. The gate gates the consumer actions
 (docs/design/consumer-github-actions.md); this topic is about the
 gate itself, which CI never runs.
 
+## 2026-12-20 — the conciseness gate's findings, fixed: each comment fact stated once (run_00mxvi3hmm_d649f0c7d550, branch local-gate-testinfra)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit (commentary only; no behavior change)
+
+### What
+- yaml.sh loses the dead `disable=SC2016` and its why-comment —
+  the check patterns they cited moved to gate_statics_test.go in
+  increment 2. The gate asked for the whole directive line to go;
+  deleting the dialect pin too makes shellcheck 0.12.0 fail the
+  file with SC2148 (dialect unknown — verified live), so
+  `shell=bash` stays, matching the other five scenario files.
+- gate_statics_test.go's file header states each invariant once
+  and points at the check sites for the why; the mutation table's
+  var comment is the one home of the table's contract; the test
+  function's comment says only what the var comment does not.
+- lib.sh's START_YML/STOP_YML disables lose the false "read by
+  the lb scenario only" claim: gate_pins_resolve reads START_YML,
+  and yaml and lb both read STOP_YML.
+- The resolve-before-export hazard (export's own status is 0, so
+  an inline export masks a helper's failure) moves to gate_path's
+  doc comment; the per-site copies in e2e, spaced, and smoke go.
+- lb.sh's collider comment states the property (a path-prefix
+  match would wrongly catch it) instead of naming the review
+  round.
+- The Makefile's lint-shell block and yaml.sh's header stop
+  restating maintenance.md's recipes and toolchain version.
+- PLAN.md's Increment-2 box matches the tree: the stop script
+  crosses as one quoted docker argument, and the mutation matrix
+  carries 35 rows.
+
+### Corrections
+The mutation table carries 35 rows, not the 36 the two entries
+below report — "36/36" counted the parent test beside its 35
+subtests. PLAN.md's box said 30, the parity-time count.
+
+### Verification
+`bash -n` over every edited bash file; `make lint-shell` exit 0
+(shellcheck 0.12.0) with the yaml.sh disable gone; `make test`
+fresh (uncached) ok — the holds test plus 35/35 mutation rows;
+`make lint` 0 issues; `tools/local-gate.sh yaml` and `smoke` ALL
+PASS live on the final tree (the scenarios that source the edited
+files; the full `all` battery is the round's verify pass).
+
 ## 2026-12-20 — review remediation: the statics read the real arrays, YAML parity restored, the probe simplified (run_00mxvi3hmm_d649f0c7d550, branch local-gate-testinfra)
 
 **Status:** review-remediation landing on branch

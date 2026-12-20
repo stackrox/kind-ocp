@@ -5,17 +5,13 @@
 #   yaml    A: every remote pin resolves on GitHub — a token from
 #             the environment rides the Authorization header; one
 #             SHA per repo across the actions and the self-test.
-#             The offline statics (parse, no-${{ }}-in-run, pin
-#             shape, step sequences, per-step wiring, the
-#             create/delete defaults) live under make test (test/
+#             The offline statics live under make test (test/
 #             integration/gate_statics_test.go) — a floor no live
 #             scenario run is needed for.
 #
 # Sourced under the dispatcher's bash — a shebang would invite
-# direct runs. The disable: the check patterns quote ${{ }} (and
-# the fixed strings the install step must carry) verbatim in single
-# quotes; expansion is exactly what they must not do.
-# shellcheck shell=bash disable=SC2016
+# direct runs.
+# shellcheck shell=bash
 
 # gate_pins_resolve — the remote-uses: pin resolution the yaml
 # scenario runs. A correctly-shaped SHA can still name no commit

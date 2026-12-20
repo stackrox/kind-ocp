@@ -671,9 +671,6 @@ KIND_OCP_INSTALL_BASE="${STEP_TEST_FIXTURE_BASE:?STEP_TEST_FIXTURE_BASE is not s
   exec /bin/sh "$@"
 FAKE_SH
   chmod +x "$fakes/go" "$fakes/sh"
-  # Resolved into a variable before the export: export's own status
-  # is 0, so an inline substitution would mask a gate_url_path
-  # failure.
   fixture_base="file://$(gate_url_path "$fiw/releases")"
   export STEP_TEST_FIXTURE_BASE="$fixture_base"
   for action in create delete; do
