@@ -49,7 +49,11 @@
 # must not end or split the fixture URL (curl reads '#' as a
 # fragment delimiter), and curl decodes %xx back to the byte.
 gate_url_path() {
-  local out="" i c
+  # LC_ALL=C: slice and encode BYTES. In a UTF-8 locale bash slices
+  # ${1:i:1} per character and printf renders the codepoint, so a
+  # multibyte scratch path would encode to %xx that names bytes the
+  # real file does not carry and curl could not open the fixture.
+  local LC_ALL=C out="" i c
   for ((i = 0; i < ${#1}; i++)); do
     c="${1:i:1}"
     case "$c" in

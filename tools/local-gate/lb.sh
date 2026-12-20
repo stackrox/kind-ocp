@@ -39,10 +39,11 @@
 #             args= prefix compare is asserted to own the collider
 #             too, proving the fixture) — by running the stop
 #             action's REAL Linux stop code, extracted from its
-#             action.yml and executed against the planted marker:
-#             only the recorded executable is signaled, with empty
-#             output; the hosted-runner image is where all share
-#             the truncated comm; then the
+#             action.yml and executed against the planted marker
+#             with its own binary unlinked (the " (deleted)"
+#             shape): only the recorded executable is signaled,
+#             with empty output; the hosted-runner image is where
+#             all share the truncated comm; then the
 #             lifecycle on one minimal cluster: create → start
 #             (with the exclusion label re-added gate-side so the
 #             removal runs for real; scope + marker recorded, the
@@ -169,9 +170,10 @@ gate_lb() {
   #    is the code a runner executes. The old ps args= prefix
   #    compare is asserted to match the collider too — the
   #    probe proves the fixture is the review's defect, not a
-  #    lookalike — and the unlinked-binary shape proves the strip
-  #    the real script relies on.
-  local total recorded llog="$GATE_ROOT/lb-linux-comm.log" stop_script stop_b64
+  #    lookalike — and the recorded binary is unlinked before the
+  #    real code runs, so the " (deleted)" strip it relies on is
+  #    exercised by that code, not by a fixture-side idiom.
+  local total recorded llog="$GATE_ROOT/lb-linux-comm.log" stop_script
   for action in start-load-balancer stop-load-balancer; do
     yml="$OPERATIVE_ACTIONS/$action/action.yml"
     total="$(grep -c "pgrep -x '" "$yml" || true)"
@@ -191,17 +193,21 @@ gate_lb() {
   [ "$total" -eq 1 ] \
     || die "$STOP_YML: $total kill call site(s) found, expected exactly 1 — every signal must sit inside the re-verifying signal_owned helper"
   # The real stop script, extracted the way run_step extracts step
-  # scripts, carried into the container base64 so no host path
-  # crosses; the container mounts the operative .github tree
-  # read-only for the lib the script sources through ACTION_LIB.
-  stop_script="$(GATE_STEP="Stop the cloud provider" yq -r \
-    '.runs.steps[] | select(.name == strenv(GATE_STEP)) | .run' "$STOP_YML")" \
-    || die "cannot extract the stop action's stop script for the Linux probe"
+  # scripts: exactly one step of that name, or the probe refuses — a
+  # duplicated name must not silently hand it a merged script. The
+  # script crosses into the container as one quoted argument, and
+  # only the operative lib it sources through ACTION_LIB is mounted,
+  # read-only.
+  stop_script="$(GATE_STEP="Stop the cloud provider" yq -o=json \
+    '[.runs.steps[] | select(.name == strenv(GATE_STEP))]' "$STOP_YML")" \
+    || die "cannot read the steps of $STOP_YML"
+  [ "$(jq 'length' <<<"$stop_script")" -eq 1 ] \
+    || die "$STOP_YML: expected exactly one step named 'Stop the cloud provider' (found $(jq 'length' <<<"$stop_script"))"
+  stop_script="$(jq -r '.[0].run' <<<"$stop_script")"
   [ -n "$stop_script" ] \
-    || die "the stop action declares no 'Stop the cloud provider' run script — the probe has no real code to run"
-  stop_b64="$(printf '%s' "$stop_script" | base64 | tr -d '\n')"
-  if ! docker run --rm -e PROVIDER_PATTERN="$PROVIDER_PATTERN" -e STOP_SCRIPT_B64="$stop_b64" \
-      -v "$REPO/.github:/gh:ro" \
+    || die "the stop action's 'Stop the cloud provider' step declares no run script — the probe has no real code to run"
+  if ! docker run --rm -e PROVIDER_PATTERN="$PROVIDER_PATTERN" \
+      -v "$OPERATIVE_ACTIONS/lib.sh:/action-lib.sh:ro" \
       ubuntu:24.04 bash -c '
         set -euo pipefail
         apt-get -qq update
@@ -258,25 +264,24 @@ gate_lb() {
           echo "FAIL: the old args= prefix compare returned [$old], wanted [$owned $collider ] — the fixture no longer reproduces the review defect"
           exit 1
         }
-        cp /bin/sleep /tmp/unlinked
-        /tmp/unlinked 30 & unlinked=$!
-        link="$(readlink /proc/$unlinked/exe)"
-        unlink /tmp/unlinked
-        link="$(readlink /proc/$unlinked/exe)"
-        [ "$link" = "/tmp/unlinked (deleted)" ] || {
-          echo "FAIL: an unlinked binary reports [$link], not the (deleted) suffix"
+        # Unlink the recorded binary BEFORE the code under test runs:
+        # its /proc/<pid>/exe then reports the " (deleted)" suffix, so
+        # the strip that turns the report back into the recorded path
+        # runs inside the real stop code, and a broken strip fails the
+        # match (owned stays alive) instead of passing beside a
+        # fixture-side idiom.
+        unlink "$exe"
+        [ "$(readlink /proc/$owned/exe)" = "$exe (deleted)" ] || {
+          echo "FAIL: unlinking the recorded binary left no (deleted) suffix: $(readlink /proc/$owned/exe)"
           exit 1
         }
-        link="${link% (deleted)}"
-        [ "$link" = "/tmp/unlinked" ] || { echo "FAIL: stripping the suffix lost the path: [$link]"; exit 1; }
         # The code under test: the real stop script from the stop
-        # action, with the marker naming the owned executable and
-        # the real operative lib. It must signal exactly the owned
-        # one and print nothing.
-        printf "%s" "$STOP_SCRIPT_B64" | base64 -d >/tmp/stop-step.sh
+        # action (one quoted argument, no encoding), with the marker
+        # naming the owned executable and the real operative lib. It
+        # must signal exactly the owned one and print nothing.
         printf "%s\n" "$exe" >/tmp/runner/cloud-provider-kind/launched
-        RUNNER_TEMP=/tmp/runner ACTION_LIB=/gh/actions/lib.sh \
-          bash /tmp/stop-step.sh >/tmp/stop-out.log 2>&1
+        RUNNER_TEMP=/tmp/runner ACTION_LIB=/action-lib.sh \
+          bash -c "$1" >/tmp/stop-out.log 2>&1
         kill -0 "$owned" 2>/dev/null && {
           echo "FAIL: the real stop code left the owned provider alive"
           exit 1
@@ -294,12 +299,12 @@ gate_lb() {
           cat /tmp/stop-out.log
           exit 1
         }
-        kill "$collider" "$foreign" "$unlinked" 2>/dev/null || true
-        echo "container probe ok: three comms cloud-provider-, pattern matched all pids with empty stderr, the old args= compare owned the collider too, and the stop action'\''s own Linux stop code signaled only the recorded executable and printed nothing; the unlinked shape strips to the recorded path"
-      ' >"$llog" 2>&1; then
+        kill "$collider" "$foreign" 2>/dev/null || true
+        echo "container probe ok: three comms cloud-provider-, pattern matched all pids with empty stderr, the old args= compare owned the collider too, and the stop action'\''s own Linux stop code — its recorded binary unlinked — signaled only that executable through its own \" (deleted)\" strip and printed nothing"
+      ' gate-stop-step "$stop_script" >"$llog" 2>&1; then
     die "the stop action's real Linux stop code failed the planted-executable check (see $llog)"
   fi
-  pass "the pair's every pgrep -x call carries the recorded pattern; on Linux the stop action's own stop code — the real script, the real operative lib — signals exactly the recorded executable of the three planted and prints nothing (ubuntu:24.04, empty stderr)"
+  pass "the pair's every pgrep -x call carries the recorded pattern; on Linux the stop action's own stop code — the real script, the real operative lib — signals exactly the recorded executable of the three planted, its binary unlinked so the \" (deleted)\" strip is its own, and prints nothing (ubuntu:24.04, empty stderr)"
 
   # 3. Input refusals at the first step: empty or multiline paths,
   #    empty/malformed/wrong-shape file contents, and credential-looking

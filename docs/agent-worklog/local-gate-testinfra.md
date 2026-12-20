@@ -6,6 +6,89 @@ under odd TMPDIRs. The gate gates the consumer actions
 (docs/design/consumer-github-actions.md); this topic is about the
 gate itself, which CI never runs.
 
+## 2026-12-20 — review remediation: the statics read the real arrays, YAML parity restored, the probe simplified (run_00mxvi3hmm_d649f0c7d550, branch local-gate-testinfra)
+
+**Status:** review-remediation landing on branch
+`local-gate-testinfra` (draft PR #48)
+**Commits:** this commit
+
+### What
+The review round's findings, fixed:
+
+- The Go statics parse the four step arrays out of
+  tools/local-gate/lib.sh itself (gateLibRunSteps) instead of
+  transcribing them, so a harness-side edit that drops or reorders
+  a step fails `make test` — the reviewer's proof edit (removing
+  `Verify the clusters` from CREATE_RUN_STEPS) is now refused, and
+  two harness-side mutation rows pin the omission and the reorder.
+- YAML parity restored: if:/continue-on-error:/working-directory:
+  refuse on key PRESENCE (`if: null` decodes into the same nil as
+  absence); a step with an empty-string run counts as declared for
+  the sequence check (select(.run != null) semantics); the whole
+  YAML stream must parse and no document may follow the first. The
+  three reviewer mutations are permanent matrix rows.
+- gate_url_path pins LC_ALL=C: bash slices per character in a UTF-8
+  locale, so the `é` of a scratch path encoded to `%e9` — bytes the
+  real file does not carry, curl exit 37. Each byte encodes now
+  (`%c3%a9`).
+- The lb container probe drops the base64 transport and the temp
+  script file: the stop script crosses as one quoted docker
+  argument; the extraction requires exactly one step named
+  "Stop the cloud provider" (run_step's query); only the operative
+  lib.sh is mounted; the fourth (unlinked-binary) process is gone —
+  the recorded binary itself is unlinked before the real stop code
+  runs, so the ` (deleted)` strip it matches through is the
+  action's own code.
+- run_step's PATH: the step subshell is the left operand of
+  `|| rc=$?`, so set -e is off inside it — a failing gate_path now
+  exits explicitly (`|| exit $?`) instead of handing the step a
+  half-built PATH.
+- The pin-comment mutation rows select the uses: line by dependency
+  name (stripPinComment), so a routine pin bump cannot rot the
+  fixture's anchor.
+- maintenance.md's two bump recipes run `make test` beside
+  `make lint-shell`.
+
+### Why
+The Go port accepted three inputs the bash checks rejected (a
+present `if: null`, an added `run: ''` step, a malformed trailing
+document) and could not see harness-side array edits at all; smoke
+false-failed on a UTF-8 TMPDIR; the base64 transport was complexity
+without a requirement.
+
+### How
+Parity for the three new rows was proven BOTH ways before landing:
+the pre-removal tree (git archive 0bf1237, the INC 2 base) refuses
+all three live — smoke's probe-1 preflight dies "carries an if:
+condition", yaml dies "the declared run steps and the gate's
+CREATE_RUN_STEPS differ", and the malformed trailing document
+aborts the yaml scenario at `yq eval` (exit 1, no ALL PASS) — and
+the Go check refuses all three through the permanent matrix.
+
+### Decisions & trade-offs
+- The id/env tables stay transcribed. Reading them would mean
+  executing a bash case statement from `make test` (a subprocess
+  contract plus a die stub), and their harness-side drift is caught
+  live: check_step re-asserts them per invocation, fail-closed. The
+  arrays were different — their drift was silent (the step just
+  never ran).
+- A WELL-FORMED trailing document is refused where the old yq
+  selectors accepted one (verified: `yq eval '.'` and the sequence
+  query both exit 0 over `first-doc + --- + {}`). Fail-closed
+  direction, the runner's own single-document contract, and the
+  review's instruction; the malformed case is the permanent row.
+
+### Testing / verification
+- `make test` fresh (uncached): ok — 36/36 mutation rows and the
+  holds test; `make lint` 0 issues; `make lint-shell` exit 0
+  (0.12.0).
+- `tools/local-gate.sh all` under TMPDIR `…/café#dir/` (UTF-8 + `#`
+  + trailing slash): 64 PASS lines, 0 FAIL, ALL PASS — the fixture
+  URL shows `caf%c3%a9%23dir//` and curl reads it; the lb probe
+  runs the real stop code against the unlinked recorded binary.
+- `tokenprobe` standalone ALL PASS; the daemon left clean (0
+  containers, no provider processes).
+
 ## 2026-12-20 — the concise pass: standing facts where the comments retold the migration (run_00mxvi3hmm_d649f0c7d550, branch local-gate-testinfra)
 
 **Status:** gate-feedback remediation inside the round's increments

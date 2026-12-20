@@ -163,8 +163,9 @@ wait_plant() {
 # The gate's step sequences: every run step of each action, by
 # name, in order — the single source of the call sequence. The
 # untagged Go statics (test/integration/gate_statics_test.go, under
-# make test) assert each array equals the action.yml's run steps;
-# the drivers iterate the arrays.
+# make test) parse these blocks out of this file and assert each
+# array equals the action.yml's run steps; the drivers iterate the
+# arrays. One quoted name per line is the shape that parser reads.
 CREATE_RUN_STEPS=(
   "Validate the inputs"
   "Resolve the scope"
@@ -488,7 +489,7 @@ run_step() {
   local action="$1" want="$2" work="$3" tag="$4"
   shift 4
   local yml step script id out log rc=0 kv
-  local expected_keys supplied_keys
+  local step_path expected_keys supplied_keys
   yml="$OPERATIVE_ACTIONS/$action/action.yml"
   # Name selection: ONE yq query by name — strenv reads GATE_STEP
   # from this command's environment. Wrapping the matches in an
@@ -568,9 +569,10 @@ $supplied_keys"
         export CLOUD_PROVIDER_KIND_REGISTRY_URL=ambient-registry.invalid
         ;;
     esac
-    # Resolve before exporting: an inline export would mask a
-    # gate_path failure and hand the step a half-built PATH.
-    step_path="${GATE_PATH_PREPEND:+${GATE_PATH_PREPEND}:}$(gate_path "$work")"
+    # This subshell is the left operand of `|| rc=$?`, so set -e is
+    # off inside it: a failing gate_path must exit explicitly, or
+    # the step would run on a half-built PATH.
+    step_path="${GATE_PATH_PREPEND:+${GATE_PATH_PREPEND}:}$(gate_path "$work")" || exit $?
     export PATH="$step_path"
     cd "$work" || exit 1
     bash -c "$script"

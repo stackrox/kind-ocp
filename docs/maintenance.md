@@ -153,8 +153,10 @@ bump"); the bullets below are that procedure's per-layer detail.
   minimum moved. The referenced actions are SHA-pinned with a
   version comment, the same discipline as
   [ci.yaml](../.github/workflows/ci.yaml). After the edit, run
-  `make lint-shell` (ShellCheck over the local gate's own bash,
-  advisory), run [tools/local-gate.sh](../tools/local-gate.sh) `all`
+  `make test` (the offline statics over the action YAML and the
+  gate's harness), run `make lint-shell` (ShellCheck over the
+  local gate's own bash, advisory), run
+  [tools/local-gate.sh](../tools/local-gate.sh) `all`
   (the script's header lists its prerequisites), and dispatch the
   [self-test workflow](../.github/workflows/action-self-test.yaml)
   remotely and require green.
@@ -167,7 +169,8 @@ bump"); the bullets below are that procedure's per-layer detail.
   the pin `case`, re-verifying each against the GitHub release API
   digest for that asset (they must match the release's own
   `checksums.txt`), update the provenance comment's date, then run
-  `make lint-shell`, run [tools/local-gate.sh](../tools/local-gate.sh)
+  `make test`, run `make lint-shell`, run
+  [tools/local-gate.sh](../tools/local-gate.sh)
   `lb` (the real download and the full lifecycle) and `all`. The
   self-test
   exercises the pair end to end nightly (since 2026-12-18: the

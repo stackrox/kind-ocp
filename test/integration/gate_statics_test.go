@@ -6,23 +6,28 @@ package integration
 // preflights — as a floor under `make test`, independent of which
 // scenario a machine runs:
 //
-//   - every action.yml and the self-test parse;
+//   - every action.yml and the self-test parse as exactly one YAML
+//     document — the whole stream must parse, and nothing may
+//     follow the first document;
 //   - no ${{ }} inside any run: script (values cross through env:
 //     mappings, never script language), in the four actions, the
 //     self-test, and the operative lib.sh (it is sourced into run:
 //     scripts), which must also parse under bash -n;
 //   - no pull_request_target anywhere in the five files;
 //   - every remote uses: is SHA-pinned with a version comment;
-//   - each gate step array (CREATE/DELETE/START/STOP_RUN_STEPS in
-//     tools/local-gate/lib.sh) equals the declared run steps, in
-//     order — the arrays are the drivers' call sequence, so a step
-//     the action declares is either missing from its array (fails
-//     here) or has no driver branch (dies at run);
+//   - each gate step array (CREATE/DELETE/START/STOP_RUN_STEPS)
+//     equals the declared run steps, in order — parsed out of
+//     tools/local-gate/lib.sh itself, the arrays the drivers
+//     iterate, so a harness-side edit that drops or reorders a step
+//     fails here, and a step the action declares is either missing
+//     from its array (fails here) or has no driver branch (dies at
+//     run);
 //   - EVERY declared run step of all four actions carries exactly
 //     the recorded wiring: shell bash; no if:, continue-on-error:,
-//     or working-directory:; the recorded id; the whole env mapping
-//     verbatim; every INPUT_*/ACTION_LIB/ACTION_INSTALLER the
-//     script references mapped; every recorded ${{ inputs.* }} /
+//     or working-directory: key (presence is the refusal — `if:
+//     null` must not read as absence); the recorded id; the whole
+//     env mapping verbatim; every INPUT_*/ACTION_LIB/ACTION_INSTALLER
+//     the script references mapped; every recorded ${{ inputs.* }} /
 //     ${{ steps.<id>.outputs.* }} naming a declared input / step id
 //     and every github.action_path reference pointing at a real
 //     file — run_step asserts wiring per invocation, so a step no
@@ -32,14 +37,14 @@ package integration
 //     contract, kind_ocp_version present with no YAML default (the
 //     repository-root VERSION file is the single source).
 //
-// The recorded wiring tables here transcribe lib.sh's
-// expected_step_id/expected_step_env/expected_action_outputs and the
-// step arrays. A drift between the two copies is caught live, not
-// here: lib.sh's run_step re-checks its own tables against the
-// action.yml on every invocation, while this file only ever sees its
-// own copy — the residual, recorded in docs/agent-worklog/
-// local-gate-testinfra.md. What the Go side rejects, the permanent
-// mutation test below proves per check against the real files.
+// The id/env/output tables here transcribe lib.sh's
+// expected_step_id/expected_step_env/expected_action_outputs. A
+// drift between the two copies is caught live, not here: lib.sh's
+// check_step re-asserts them against the action.yml on every
+// invocation, while this file only ever sees its own copy — the
+// residual, recorded in docs/agent-worklog/local-gate-testinfra.md.
+// What the Go side rejects, the permanent mutation test below
+// proves per check against the real files.
 //
 // What stays in bash: gate_pins_resolve (network resolution of every
 // remote pin), the live scenarios in their entirety, and run_step's
@@ -48,6 +53,7 @@ package integration
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"sort"
@@ -59,7 +65,9 @@ import (
 
 // gateFileKey names one body the statics check reads. Each of the
 // five YAML files is named individually (a directory scan could
-// lose files); the sixth body is the operative lib.sh.
+// lose files); the sixth body is the operative lib.sh the actions
+// source, the seventh the harness lib whose step arrays the
+// drivers iterate.
 type gateFileKey string
 
 const (
@@ -69,6 +77,7 @@ const (
 	gateStopYML      gateFileKey = "../../.github/actions/stop-load-balancer/action.yml"
 	gateSelfTest     gateFileKey = "../../.github/workflows/action-self-test.yaml"
 	gateActionLib    gateFileKey = "../../.github/actions/lib.sh"
+	gateHarnessLib   gateFileKey = "../../tools/local-gate/lib.sh"
 	gateVersionRef               = "../../VERSION"
 	gateInstallerRef             = "../../install.sh"
 )
@@ -82,32 +91,64 @@ const (
 	gatePEnd        = " }}"
 )
 
-// gateRunSteps transcribes the four step arrays from
-// tools/local-gate/lib.sh: every run step of each action, by name, in
-// order — the single source of the drivers' call sequence.
-var gateRunSteps = map[string][]string{
-	"create": {
-		"Validate the inputs",
-		"Resolve the scope",
-		"Install kind-ocp",
-		"Create the clusters",
-		"Emit the clusters output",
-		"Verify the clusters",
-	},
-	"delete": {
-		"Validate the inputs",
-		"Install kind-ocp",
-		"Delete the clusters",
-	},
-	"start-load-balancer": {
-		"Validate the inputs and unexclude the cluster nodes",
-		"Install the cloud provider",
-		"Start the cloud provider",
-	},
-	"stop-load-balancer": {
-		"Stop the cloud provider",
-		"Clean up the load balancer containers",
-	},
+// The step arrays are parsed, not transcribed: these regexes read
+// the blocks out of tools/local-gate/lib.sh — one opening line
+// naming the array, then one quoted step name per line, then the
+// closing paren. That shape is the contract; anything else is an
+// error, never a vacuous pass.
+var (
+	gateArrayOpenRe = regexp.MustCompile(`^([A-Z_]+_RUN_STEPS)=\($`)
+	gateArrayItemRe = regexp.MustCompile(`^  "(.*)"$`)
+)
+
+// gateLibRunSteps parses the four step arrays out of the harness
+// lib body — the arrays the drivers iterate, so the check compares
+// each action.yml against what actually drives the scenarios.
+func gateLibRunSteps(body string) (map[string][]string, error) {
+	gateOfArray := map[string]string{
+		"CREATE_RUN_STEPS": "create",
+		"DELETE_RUN_STEPS": "delete",
+		"START_RUN_STEPS":  "start-load-balancer",
+		"STOP_RUN_STEPS":   "stop-load-balancer",
+	}
+	lines := strings.Split(body, "\n")
+	arrays := map[string][]string{}
+	for i := 0; i < len(lines); i++ {
+		m := gateArrayOpenRe.FindStringSubmatch(lines[i])
+		if m == nil {
+			continue
+		}
+		gate, known := gateOfArray[m[1]]
+		if !known {
+			return nil, fmt.Errorf("unknown step array %s", m[1])
+		}
+		if _, dup := arrays[gate]; dup {
+			return nil, fmt.Errorf("%s is declared more than once", m[1])
+		}
+		var steps []string
+		closed := false
+		for i++; i < len(lines); i++ {
+			if lines[i] == ")" {
+				closed = true
+				break
+			}
+			im := gateArrayItemRe.FindStringSubmatch(lines[i])
+			if im == nil {
+				return nil, fmt.Errorf("%s carries a line that is not one quoted step name: %q", m[1], lines[i])
+			}
+			steps = append(steps, im[1])
+		}
+		if !closed || len(steps) == 0 {
+			return nil, fmt.Errorf("%s is empty or unterminated", m[1])
+		}
+		arrays[gate] = steps
+	}
+	for array, gate := range gateOfArray {
+		if _, ok := arrays[gate]; !ok {
+			return nil, fmt.Errorf("%s is missing", array)
+		}
+	}
+	return arrays, nil
 }
 
 // gateStepIDs transcribes expected_step_id: the id the named run step
@@ -219,11 +260,14 @@ var gateActionOutputs = map[string][]string{
 }
 
 // gateInputShape/gateStepShape/gateActionShape are the subsets of an
-// action document the check asserts. If, ContinueOnError, and
-// WorkingDirectory stay `any`: a present key of any value is the
-// refusal (the gate runs every step unconditionally in its own
-// scratch directory and takes every failure), so a decoded `false`
-// must not read as absence the way a typed bool would.
+// action document the check asserts. The forbidden overrides are
+// refused on key PRESENCE, not value: `if: null` decodes into the
+// same nil any as absence, and the gate runs every step
+// unconditionally in its own scratch directory and takes every
+// failure, so a decoded `false` must not read as absence either.
+// hasRun/runNull carry the sequence criterion select(.run != null):
+// a step with an empty-string run is a declared run step; a null or
+// absent run key is not.
 type gateInputShape struct {
 	Default string `yaml:"default"`
 }
@@ -238,6 +282,30 @@ type gateStepShape struct {
 	WorkingDirectory any               `yaml:"working-directory"`
 	ContinueOnError  any               `yaml:"continue-on-error"`
 	Env              map[string]string `yaml:"env"`
+
+	hasIf, hasContinueOnError, hasWorkingDirectory bool
+	hasRun, runNull                                bool
+}
+
+// UnmarshalYAML records the key presence the typed fields cannot
+// express, then decodes the values.
+func (s *gateStepShape) UnmarshalYAML(node *yaml.Node) error {
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, val := node.Content[i], node.Content[i+1]
+		switch key.Value {
+		case "if":
+			s.hasIf = true
+		case "continue-on-error":
+			s.hasContinueOnError = true
+		case "working-directory":
+			s.hasWorkingDirectory = true
+		case "run":
+			s.hasRun = true
+			s.runNull = val.Tag == "!!null"
+		}
+	}
+	type plain gateStepShape
+	return node.Decode((*plain)(s))
 }
 
 type gateActionShape struct {
@@ -258,10 +326,29 @@ type gateActionShape struct {
 var gateEnvTokenRe = regexp.MustCompile(`(INPUT_[A-Z0-9_]+|ACTION_LIB|ACTION_INSTALLER)`)
 
 var (
-	gateUsesLineRe = regexp.MustCompile(`^[[:space:]]*-?[[:space:]]*uses:`)
-	gatePinnedRe   = regexp.MustCompile(`uses: [^@[:space:]]+@[0-9a-f]{40} # .+$`)
-	gateCommentRe  = regexp.MustCompile(`^[[:space:]]*#`)
+	gateUsesLineRe   = regexp.MustCompile(`^[[:space:]]*-?[[:space:]]*uses:`)
+	gatePinnedRe     = regexp.MustCompile(`uses: [^@[:space:]]+@[0-9a-f]{40} # .+$`)
+	gatePinCommentRe = regexp.MustCompile(` # .+$`)
+	gateCommentRe    = regexp.MustCompile(`^[[:space:]]*#`)
 )
+
+// stripPinComment returns a mutation that removes the version
+// comment from the first pinned uses: line of dep, selecting the
+// line by dependency name — never by its current SHA or comment, so
+// a routine pin bump cannot rot the fixture's anchor. It reports
+// false when no pinned line for dep exists.
+func stripPinComment(dep string) func(string) (string, bool) {
+	return func(body string) (string, bool) {
+		for _, line := range strings.Split(body, "\n") {
+			if !strings.Contains(line, "uses: "+dep+"@") || !gatePinnedRe.MatchString(line) {
+				continue
+			}
+			stripped := strings.TrimSuffix(line, gatePinCommentRe.FindString(line))
+			return strings.Replace(body, line, stripped, 1), true
+		}
+		return "", false
+	}
+}
 
 // gateActionFile pairs each action's yml body with its gate name (the
 // key the recorded wiring tables use and the step arrays hang off).
@@ -275,12 +362,12 @@ var gateActionFiles = []struct {
 	{"stop-load-balancer", gateStopYML},
 }
 
-// readGateStatics loads the six bodies, fail-closed: a missing file
+// readGateStatics loads the seven bodies, fail-closed: a missing file
 // is an error naming it, never a vacuous pass.
 func readGateStatics(t *testing.T) map[gateFileKey]string {
 	t.Helper()
 	bodies := map[gateFileKey]string{}
-	for _, key := range []gateFileKey{gateCreateYML, gateDeleteYML, gateStartYML, gateStopYML, gateSelfTest, gateActionLib} {
+	for _, key := range []gateFileKey{gateCreateYML, gateDeleteYML, gateStartYML, gateStopYML, gateSelfTest, gateActionLib, gateHarnessLib} {
 		body, err := os.ReadFile(string(key))
 		if err != nil {
 			t.Fatalf("reading %s: %v — the statics check must never pass vacuously", key, err)
@@ -288,6 +375,32 @@ func readGateStatics(t *testing.T) map[gateFileKey]string {
 		bodies[key] = string(body)
 	}
 	return bodies
+}
+
+// gateUnmarshalStream parses a YAML stream the way the runner
+// consumes these files: the first document decodes into dst, and
+// nothing may follow it — a trailing document never runs on a
+// runner, and its bytes would be invisible to every check below, so
+// presence alone is a refusal. A parse failure anywhere in the
+// stream is a refusal too.
+func gateUnmarshalStream(body string, dst any) error {
+	dec := yaml.NewDecoder(strings.NewReader(body))
+	if err := dec.Decode(dst); err != nil {
+		if err == io.EOF {
+			return fmt.Errorf("no YAML document in the stream")
+		}
+		return err
+	}
+	var extra any
+	err := dec.Decode(&extra)
+	switch err {
+	case nil:
+		return fmt.Errorf("a trailing YAML document follows the first — one file, one action document")
+	case io.EOF:
+		return nil
+	default:
+		return err
+	}
 }
 
 // checkGateStatics asserts every ported invariant and returns each
@@ -304,7 +417,7 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 	var shapes []gateActionShape
 	for _, af := range gateActionFiles {
 		var shape gateActionShape
-		if err := yaml.Unmarshal([]byte(bodies[af.key]), &shape); err != nil {
+		if err := gateUnmarshalStream(bodies[af.key], &shape); err != nil {
 			addf("%s must parse as YAML: %v", path(af.key), err)
 			shapes = append(shapes, gateActionShape{})
 			continue
@@ -312,7 +425,7 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 		shapes = append(shapes, shape)
 	}
 	var wf selfTestShape
-	if err := yaml.Unmarshal([]byte(bodies[gateSelfTest]), &wf); err != nil {
+	if err := gateUnmarshalStream(bodies[gateSelfTest], &wf); err != nil {
 		addf("%s must parse as YAML: %v", path(gateSelfTest), err)
 	}
 
@@ -325,7 +438,7 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 	// scenario run.
 	for i, af := range gateActionFiles {
 		for _, step := range shapes[i].Runs.Steps {
-			if step.Run != "" && strings.Contains(step.Run, "${{") {
+			if step.hasRun && !step.runNull && strings.Contains(step.Run, "${{") {
 				addf("%s: step '%s' carries a ${{ }} expression inside a run: script — values cross through env: mappings, never script language", path(af.key), step.Name)
 			}
 		}
@@ -373,6 +486,10 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 	}
 
 	// -- per-action: step arrays, per-step wiring, outputs ----------
+	libArrays, arrErr := gateLibRunSteps(bodies[gateHarnessLib])
+	if arrErr != nil {
+		addf("tools/local-gate/lib.sh: %v — the step arrays are the drivers' call sequence and this check reads them from that file; it must never pass vacuously", arrErr)
+	}
 	for i, af := range gateActionFiles {
 		shape := shapes[i]
 		yml := path(af.key)
@@ -384,11 +501,11 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 		// silently never run.
 		var declared []string
 		for _, step := range shape.Runs.Steps {
-			if step.Run != "" {
+			if step.hasRun && !step.runNull {
 				declared = append(declared, step.Name)
 			}
 		}
-		recorded := gateRunSteps[af.name]
+		recorded := libArrays[af.name]
 		if !equalStrings(declared, recorded) {
 			addf("%s: the declared run steps and the gate's recorded step array for %s differ:\n%s", yml, af.name, strings.Join(declared, "\n"))
 		}
@@ -405,7 +522,7 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 		}
 
 		for _, step := range shape.Runs.Steps {
-			if step.Run == "" {
+			if !step.hasRun || step.runNull {
 				continue
 			}
 			gateCheckStep(af.name, step, yml, declaredInputs, declaredIDs, addf)
@@ -488,13 +605,13 @@ func gateCheckStep(action string, step gateStepShape, yml string, declaredInputs
 	if step.Shell != "bash" {
 		addf("%s: step '%s' must declare shell: bash (got '%s') — the gate runs scripts through bash", yml, step.Name, step.Shell)
 	}
-	if step.If != nil {
+	if step.hasIf {
 		addf("%s: step '%s' carries an if: condition — the gate runs every step unconditionally and would ignore it", yml, step.Name)
 	}
-	if step.ContinueOnError != nil {
+	if step.hasContinueOnError {
 		addf("%s: step '%s' carries continue-on-error: — the gate takes every failure and would ignore the override", yml, step.Name)
 	}
-	if step.WorkingDirectory != nil {
+	if step.hasWorkingDirectory {
 		addf("%s: step '%s' carries working-directory: — the gate runs every step in its own scratch directory and would ignore it", yml, step.Name)
 	}
 	recordedEnv, ok := gateStepEnv[key]
@@ -607,23 +724,32 @@ var gateStaticsMutations = []struct {
 	file gateFileKey
 	from string
 	to   string
-	want string // a substring of some violation the break must produce
+	// mutate replaces from/to for breaks a literal anchor cannot
+	// express: it returns the mutated body, or false when its
+	// selector no longer matches.
+	mutate func(string) (string, bool)
+	want   string // a substring of some violation the break must produce
 }{
 	{name: "create action does not parse", file: gateCreateYML, from: "runs:\n  using: composite\n", to: "runs:\n  using: [composite\n", want: "must parse as YAML"},
 	{name: "self-test does not parse", file: gateSelfTest, from: "jobs:\n  self-test:\n", to: "jobs:\n  self-test: {\n", want: "must parse as YAML"},
+	{name: "a malformed trailing YAML document", file: gateCreateYML, from: "        ko_run_tool kind-ocp verify \"${args[@]}\"\n", to: "        ko_run_tool kind-ocp verify \"${args[@]}\"\n---\n{\n", want: "must parse as YAML"},
 	{name: "${{ }} inside a create run script", file: gateCreateYML, from: `ko_run_tool kind-ocp create "${args[@]}"`, to: `echo "${{ steps.scope.outputs.prefix }}"
         ko_run_tool kind-ocp create "${args[@]}"`, want: "inside a run: script"},
 	{name: "${{ }} inside the self-test's run script", file: gateSelfTest, from: "        run: |\n          set -euo pipefail\n          # Drop node-role.kubernetes.io/master from the first\n", to: "        run: |\n          echo \"${{ steps.create.outputs.clusters }}\"\n          set -euo pipefail\n          # Drop node-role.kubernetes.io/master from the first\n", want: "inside a run: script"},
 	{name: "${{ }} inside the operative lib", file: gateActionLib, from: "ko_neutralize_log() {\n", to: "ko_neutralize_log() {\n  echo '${{ inputs.x }}'\n", want: "sourced into run: scripts"},
 	{name: "the operative lib stops parsing under bash -n", file: gateActionLib, from: "ko_run_tool() {\n  \"$@\" 2>&1 | ko_neutralize_log\n", to: "ko_run_tool() {\n  if [ -n \"unclosed\n", want: "does not parse under bash -n"},
 	{name: "pull_request_target reaches the self-test", file: gateSelfTest, from: "on:\n  workflow_dispatch:", to: "on:\n  pull_request_target:\n  workflow_dispatch:", want: "pull_request_target in"},
-	{name: "an action pin loses its version comment", file: gateCreateYML, from: "uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0", to: "uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5", want: "not SHA-pinned with a version comment"},
-	{name: "the self-test's checkout pin loses its version comment", file: gateSelfTest, from: "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", to: "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", want: "not SHA-pinned with a version comment"},
+	{name: "an action pin loses its version comment", file: gateCreateYML, mutate: stripPinComment("actions/setup-go"), want: "not SHA-pinned with a version comment"},
+	{name: "the self-test's checkout pin loses its version comment", file: gateSelfTest, mutate: stripPinComment("actions/checkout"), want: "not SHA-pinned with a version comment"},
 	{name: "a create run step renamed off the step array", file: gateCreateYML, from: "    - name: Verify the clusters\n", to: "    - name: Verify all the clusters\n", want: "recorded step array for create differ"},
 	{name: "a stop run step renamed off the step array", file: gateStopYML, from: "    - name: Clean up the load balancer containers\n", to: "    - name: Clean up all the load balancer containers\n", want: "recorded step array for stop-load-balancer differ"},
+	{name: "a create run step is added with an empty run", file: gateCreateYML, from: "    - name: Verify the clusters\n", to: "    - name: Do nothing\n      run: ''\n    - name: Verify the clusters\n", want: "recorded step array for create differ"},
+	{name: "the harness's create array omits a declared run step", file: gateHarnessLib, from: "  \"Install kind-ocp\"\n  \"Create the clusters\"\n", to: "  \"Create the clusters\"\n", want: "recorded step array for create differ"},
+	{name: "the harness's create array reorders two steps", file: gateHarnessLib, from: "  \"Install kind-ocp\"\n  \"Create the clusters\"\n", to: "  \"Create the clusters\"\n  \"Install kind-ocp\"\n", want: "recorded step array for create differ"},
 	{name: "a create run step stops declaring shell: bash", file: gateCreateYML, from: "      shell: bash\n      run: |\n        set -euo pipefail\n        source \"${ACTION_LIB:?ACTION_LIB is not set}\"\n        # The single validation point (review round 6): the guards\n", to: "      shell: sh\n      run: |\n        set -euo pipefail\n        source \"${ACTION_LIB:?ACTION_LIB is not set}\"\n        # The single validation point (review round 6): the guards\n", want: "must declare shell: bash"},
 	{name: "a stop run step stops declaring shell: bash", file: gateStopYML, from: "    - name: Stop the cloud provider\n      env:\n        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n      shell: bash\n", to: "    - name: Stop the cloud provider\n      env:\n        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n      shell: zsh\n", want: "must declare shell: bash"},
 	{name: "a create run step gains an if: condition", file: gateCreateYML, from: "    - name: Emit the clusters output\n      id: clusters\n", to: "    - name: Emit the clusters output\n      id: clusters\n      if: always()\n", want: "carries an if: condition"},
+	{name: "a create run step carries if: null", file: gateCreateYML, from: "    - name: Resolve the scope\n      id: scope\n", to: "    - name: Resolve the scope\n      id: scope\n      if: null\n", want: "carries an if: condition"},
 	{name: "a create run step gains continue-on-error", file: gateCreateYML, from: "    - name: Verify the clusters\n", to: "    - name: Verify the clusters\n      continue-on-error: true\n", want: "carries continue-on-error"},
 	{name: "a create run step gains working-directory", file: gateCreateYML, from: "    - name: Resolve the scope\n      id: scope\n", to: "    - name: Resolve the scope\n      id: scope\n      working-directory: .\n", want: "carries working-directory"},
 	{name: "the scope step's id renamed", file: gateCreateYML, from: "    - name: Resolve the scope\n      id: scope\n", to: "    - name: Resolve the scope\n      id: scope-renamed\n", want: "declares id 'scope-renamed', expected 'scope'"},
@@ -657,11 +783,19 @@ func TestLocalGateStaticsMutations(t *testing.T) {
 			for k, v := range base {
 				mutated[k] = v
 			}
-			changed := strings.Replace(mutated[tc.file], tc.from, tc.to, 1)
-			if changed == mutated[tc.file] {
-				t.Fatalf("the mutation did not change %s — the anchor %q no longer matches the file; update the mutation with the contract", tc.file, tc.from)
+			if tc.mutate != nil {
+				changed, ok := tc.mutate(mutated[tc.file])
+				if !ok {
+					t.Fatalf("the mutation's selector no longer matches %s — update the mutation with the contract", tc.file)
+				}
+				mutated[tc.file] = changed
+			} else {
+				changed := strings.Replace(mutated[tc.file], tc.from, tc.to, 1)
+				if changed == mutated[tc.file] {
+					t.Fatalf("the mutation did not change %s — the anchor %q no longer matches the file; update the mutation with the contract", tc.file, tc.from)
+				}
+				mutated[tc.file] = changed
 			}
-			mutated[tc.file] = changed
 			violations := checkGateStatics(mutated)
 			if len(violations) == 0 {
 				t.Fatal("the statics check accepted a deliberately broken tree — the invariant is not asserted")
