@@ -55,12 +55,22 @@
 # array (yaml fails) or has no driver branch (the run dies) — it
 # cannot silently never run.
 #
-# Scenarios (argument; `all` runs them in order). The full record of
-# each — every probe and refusal it holds — lives in the header of
-# its file under tools/local-gate/; the one-line gists here keep the
-# usage text honest:
+# Scenarios (argument; `all` runs them in order, tokenprobe
+# excepted — its two extra PASS lines would change the all run's
+# output, which stays byte-identical to a token-free run of the
+# listed scenarios). The full record of each — every probe and
+# refusal it holds — lives in the header of its file under
+# tools/local-gate/; the one-line gists here keep the usage text
+# honest:
 #   yaml    A: the four actions and the self-test parse; remote pins
-#             resolve; injection and step-sequence invariants hold
+#             resolve, a token from the environment riding the
+#             Authorization header; injection and step-sequence
+#             invariants hold
+#   tokenprobe  A: the yaml pin resolution hermetically under a curl
+#             shim, xtrace forced on — a planted token rides the
+#             stdin header alone, never argv or captured output;
+#             token-free, no Authorization, the anonymous curl's
+#             flags and trace kept
 #   smoke   A: exact per-step wiring and outputs; refusals; the
 #             allocator, VERSION-resolution, and installer
 #             contracts; inert diagnostics
@@ -95,6 +105,7 @@ GATE_DIR="$SCRIPT_DIR/local-gate"
 # gate functions; nothing runs until the dispatch at the bottom.
 source "$GATE_DIR/lib.sh"
 source "$GATE_DIR/yaml.sh"
+source "$GATE_DIR/tokenprobe.sh"
 source "$GATE_DIR/smoke.sh"
 source "$GATE_DIR/e2e.sh"
 source "$GATE_DIR/failure.sh"
@@ -111,6 +122,7 @@ usage() {
 
 case "${1:-}" in
   yaml) gate_yaml ;;
+  tokenprobe) gate_tokenprobe ;;
   smoke) gate_smoke ;;
   e2e) preflight_docker; gate_e2e ;;
   failure) preflight_docker; gate_failure ;;

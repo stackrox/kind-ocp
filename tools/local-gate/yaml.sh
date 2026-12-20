@@ -3,9 +3,53 @@
 # file runs under that script's set -euo pipefail. Full record:
 #
 #   yaml    A: the action YAML parses; the shared lib parses;
-#             remote pins resolve on GitHub; injection, pin-shape,
-#             and step-sequence invariants hold — over the four
-#             actions and the self-test explicitly, by name
+#             remote pins resolve on GitHub — a token from the
+#             environment rides the Authorization header; injection,
+#             pin-shape, and step-sequence invariants hold — over
+#             the four actions and the self-test explicitly, by name
+
+# gate_pins_resolve — the remote-uses: pin resolution the yaml
+# scenario runs. A correctly-shaped SHA can still name no commit
+# (a typo), and such a pin loads nowhere on a runner;
+# each repo must sit at ONE SHA, so the two setup-go pins cannot
+# drift apart. A GitHub token in the environment (GITHUB_TOKEN, else
+# GH_TOKEN; set-but-empty reads as absent) rides the Authorization
+# header so the resolution cannot exhaust api.github.com's anonymous
+# 60/hour-per-IP budget; without one the request stays anonymous —
+# the curl invocation byte-identical to a run without a token.
+# The presence check expands only a set/absent marker, never the
+# value; the authenticated substitution turns xtrace off before the
+# value is in scope (xtrace prints expanded values) — a subshell, so
+# the caller's tracing survives. The header crosses to curl on
+# stdin (never argv, where ps would see it), and -q — first
+# argument — skips curlrc, whose config a --verbose or --trace
+# entry could log the header from.
+gate_pins_resolve() {
+  local refs ref repo sha code repos
+  refs="$( { grep -hoE 'uses: [^@[:space:]]+@[0-9a-f]{40}' \
+      "$CREATE_YML" "$DELETE_YML" "$START_YML" "$STOP_YML" "$SELF_TEST_YML" || true; } \
+    | awk '{print $2}' | sort -u)"
+  [ -n "$refs" ] || die "no SHA-pinned uses: found (setup-go and checkout pins expected)"
+  while read -r ref; do
+    [ -n "$ref" ] || continue
+    repo="${ref%@*}"; sha="${ref#*@}"
+    if [[ -n ${GITHUB_TOKEN:+set}${GH_TOKEN:+set} ]]; then
+      code="$(set +x; printf 'Authorization: Bearer %s\n' "${GITHUB_TOKEN:-${GH_TOKEN:-}}" \
+        | curl -q -s -o /dev/null -w '%{http_code}' -H @- \
+          "https://api.github.com/repos/$repo/commits/$sha")" \
+        || die "could not reach api.github.com to resolve $ref (the pin check needs network)"
+    else
+      code="$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$repo/commits/$sha")" \
+        || die "could not reach api.github.com to resolve $ref (the pin check needs network)"
+    fi
+    [ "$code" = 200 ] \
+      || die "uses: pin $ref does not resolve on GitHub (HTTP $code) — a runner could not load it"
+  done <<<"$refs"
+  repos="$(awk -F@ '{print $1}' <<<"$refs" | uniq -d)"
+  [ -z "$repos" ] || die "one repo pinned at multiple SHAs across the actions and the self-test:
+$repos"
+  pass "every remote pin resolves on GitHub; one SHA per repo across the actions and the self-test"
+}
 
 gate_yaml() {
   echo "=== yaml: the action files parse and hold their invariants"
@@ -59,28 +103,7 @@ gate_yaml() {
 $bad"
   fi
   pass "every remote uses: is SHA-pinned with a version comment (actions and self-test)"
-  # Every remote pin also RESOLVES on GitHub — a correctly-shaped
-  # SHA can still name no commit (a typo), and such a pin loads
-  # nowhere on a runner — and each repo is pinned at ONE SHA across
-  # the actions and the self-test, so the two setup-go pins cannot
-  # drift apart.
-  local refs ref repo sha code repos
-  refs="$( { grep -hoE 'uses: [^@[:space:]]+@[0-9a-f]{40}' \
-      "$CREATE_YML" "$DELETE_YML" "$START_YML" "$STOP_YML" "$SELF_TEST_YML" || true; } \
-    | awk '{print $2}' | sort -u)"
-  [ -n "$refs" ] || die "no SHA-pinned uses: found (setup-go and checkout pins expected)"
-  while read -r ref; do
-    [ -n "$ref" ] || continue
-    repo="${ref%@*}"; sha="${ref#*@}"
-    code="$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$repo/commits/$sha")" \
-      || die "could not reach api.github.com to resolve $ref (the pin check needs network)"
-    [ "$code" = 200 ] \
-      || die "uses: pin $ref does not resolve on GitHub (HTTP $code) — a runner could not load it"
-  done <<<"$refs"
-  repos="$(awk -F@ '{print $1}' <<<"$refs" | uniq -d)"
-  [ -z "$repos" ] || die "one repo pinned at multiple SHAs across the actions and the self-test:
-$repos"
-  pass "every remote pin resolves on GitHub; one SHA per repo across the actions and the self-test"
+  gate_pins_resolve
   # The gate's step arrays are the single source of the driver
   # call sequence (the drivers iterate them): a step the action
   # declares is either missing from its array — fails HERE — or

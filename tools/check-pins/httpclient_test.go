@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -1140,6 +1141,238 @@ func TestGetTimesOutAcrossTheRedirectChain(t *testing.T) {
 	}
 	if elapsed > 2*time.Second {
 		t.Errorf("the stalled chain took %s, want a fast timeout failure", elapsed)
+	}
+}
+
+// TestGitHubTokenInjection pins the GitHub API token contract: a
+// token from the environment (GITHUB_TOKEN, else GH_TOKEN; a
+// set-but-empty value reads as absent) is attached as a Bearer
+// header to api.github.com requests only, and no failure path ever
+// echoes it: every error the client returns is a fixed
+// classification, so the planted marker can never surface.
+func TestGitHubTokenInjection(t *testing.T) {
+	const marker = "ghp-INJECTION-TEST-MARKER-4d2f9a"
+
+	singleAuth := func(t *testing.T, tr *fakeTransport, want string, what string) {
+		t.Helper()
+		auths := tr.sentAuthorizations()
+		if len(auths) != 1 || auths[0] != want {
+			t.Errorf("%s: Authorization headers = %q, want exactly [%q]", what, auths, want)
+		}
+	}
+
+	t.Run("attached to api.github.com requests", func(t *testing.T) {
+		t.Setenv("GITHUB_TOKEN", marker)
+		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.github.com")
+		tr.files["https://api.github.com/repos/o/r/releases"] = fakeResponse{status: 200, body: `[]`}
+		if _, err := c.get(context.Background(), "https://api.github.com/repos/o/r/releases"); err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		singleAuth(t, tr, "Bearer "+marker, "the api.github.com request")
+	})
+
+	t.Run("GITHUB_TOKEN wins over GH_TOKEN", func(t *testing.T) {
+		t.Setenv("GITHUB_TOKEN", marker)
+		t.Setenv("GH_TOKEN", "ghp-THE-OTHER-TOKEN")
+		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.github.com")
+		tr.files["https://api.github.com/repos/o/r/releases"] = fakeResponse{status: 200, body: `[]`}
+		if _, err := c.get(context.Background(), "https://api.github.com/repos/o/r/releases"); err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		singleAuth(t, tr, "Bearer "+marker, "the api.github.com request under both env names")
+	})
+
+	t.Run("empty GITHUB_TOKEN falls through to GH_TOKEN", func(t *testing.T) {
+		t.Setenv("GITHUB_TOKEN", "")
+		t.Setenv("GH_TOKEN", marker)
+		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.github.com")
+		tr.files["https://api.github.com/repos/o/r/releases"] = fakeResponse{status: 200, body: `[]`}
+		if _, err := c.get(context.Background(), "https://api.github.com/repos/o/r/releases"); err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		singleAuth(t, tr, "Bearer "+marker, "the api.github.com request under a set-but-empty GITHUB_TOKEN")
+	})
+
+	t.Run("no token configured means no header", func(t *testing.T) {
+		t.Setenv("GITHUB_TOKEN", "")
+		t.Setenv("GH_TOKEN", "")
+		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.github.com")
+		tr.files["https://api.github.com/repos/o/r/releases"] = fakeResponse{status: 200, body: `[]`}
+		if _, err := c.get(context.Background(), "https://api.github.com/repos/o/r/releases"); err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		singleAuth(t, tr, "", "the api.github.com request without a token")
+	})
+
+	t.Run("never attached to another host", func(t *testing.T) {
+		t.Setenv("GITHUB_TOKEN", marker)
+		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "codeload.github.com")
+		tr.files["https://codeload.github.com/o/r/tar.gz/refs/tags/v1"] = fakeResponse{status: 200, body: "bytes"}
+		if _, err := c.get(context.Background(), "https://codeload.github.com/o/r/tar.gz/refs/tags/v1"); err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		singleAuth(t, tr, "", "the codeload request")
+	})
+
+	t.Run("an explicit Authorization is never displaced", func(t *testing.T) {
+		t.Setenv("GITHUB_TOKEN", marker)
+		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.github.com")
+		tr.files["https://api.github.com/repos/o/r/releases"] = fakeResponse{status: 200, body: `[]`}
+		if _, err := c.getAuthorized(context.Background(), "https://api.github.com/repos/o/r/releases", "", "Bearer quay-anonymous-token"); err != nil {
+			t.Fatalf("getAuthorized: %v", err)
+		}
+		singleAuth(t, tr, "Bearer quay-anonymous-token", "the explicitly authorized request")
+	})
+
+	t.Run("stripped on a redirect hop to a subdomain of api.github.com", func(t *testing.T) {
+		// net/http's own copying rule forwards Authorization to a
+		// subdomain of the original host, so this hop is the one
+		// that distinguishes the package's strip from the default.
+		t.Setenv("GITHUB_TOKEN", marker)
+		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.github.com", "hop.api.github.com")
+		tr.files["https://api.github.com/redirect"] = fakeResponse{
+			status: 302,
+			header: http.Header{"Location": {"https://hop.api.github.com/target"}},
+		}
+		tr.files["https://hop.api.github.com/target"] = fakeResponse{status: 200, body: "ok"}
+		if _, err := c.get(context.Background(), "https://api.github.com/redirect"); err != nil {
+			t.Fatalf("the subdomain redirect was refused: %v", err)
+		}
+		auths := tr.sentAuthorizations()
+		if len(auths) != 2 || auths[0] != "Bearer "+marker || auths[1] != "" {
+			t.Errorf("Authorization headers = %q, want the token on the api.github.com request and none on the subdomain hop", auths)
+		}
+	})
+
+	t.Run("kept on a redirect hop within api.github.com", func(t *testing.T) {
+		t.Setenv("GITHUB_TOKEN", marker)
+		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.github.com")
+		tr.files["https://api.github.com/redirect"] = fakeResponse{
+			status: 302,
+			header: http.Header{"Location": {"https://api.github.com/target"}},
+		}
+		tr.files["https://api.github.com/target"] = fakeResponse{status: 200, body: "ok"}
+		if _, err := c.get(context.Background(), "https://api.github.com/redirect"); err != nil {
+			t.Fatalf("the same-host redirect was refused: %v", err)
+		}
+		auths := tr.sentAuthorizations()
+		if len(auths) != 2 || auths[0] != "Bearer "+marker || auths[1] != "Bearer "+marker {
+			t.Errorf("Authorization headers = %q, want the token on both api.github.com requests", auths)
+		}
+	})
+
+	t.Run("an explicit Authorization keeps its redirect semantics", func(t *testing.T) {
+		// The quay handshake's token must survive a same-domain hop
+		// untouched — the strip is keyed on a chain that started on
+		// api.github.com, and this one started on quay.io.
+		t.Setenv("GITHUB_TOKEN", marker)
+		c, tr, _, _ := testClient(map[string][]fakeResponse{}, "quay.io", "*.quay.io")
+		tr.files["https://quay.io/v2/o/r/manifests/tag"] = fakeResponse{
+			status: 302,
+			header: http.Header{"Location": {"https://cdn01.quay.io/v2/o/r/blobs/sha256:abc"}},
+		}
+		tr.files["https://cdn01.quay.io/v2/o/r/blobs/sha256:abc"] = fakeResponse{status: 200, body: "manifest"}
+		if _, err := c.getAuthorized(context.Background(), "https://quay.io/v2/o/r/manifests/tag", "", "Bearer quay-anonymous-token"); err != nil {
+			t.Fatalf("the CDN redirect was refused: %v", err)
+		}
+		auths := tr.sentAuthorizations()
+		if len(auths) != 2 || auths[0] != "Bearer quay-anonymous-token" || auths[1] != "Bearer quay-anonymous-token" {
+			t.Errorf("Authorization headers = %q, want the quay token on both hops", auths)
+		}
+	})
+
+	t.Run("never in any diagnostic", func(t *testing.T) {
+		t.Setenv("GITHUB_TOKEN", marker)
+		cases := []struct {
+			name    string
+			url     string
+			prepare func(tr *fakeTransport)
+			wantErr string
+		}{
+			{name: "a non-200 status", url: "https://api.github.com/graph", prepare: func(tr *fakeTransport) {
+				tr.files["https://api.github.com/graph"] = fakeResponse{status: 404, body: "no such"}
+			}, wantErr: "unexpected status 404"},
+			{name: "a transport failure", url: "https://api.github.com/graph", prepare: func(tr *fakeTransport) {
+				tr.queues["https://api.github.com/graph"] = []fakeResponse{
+					{err: fmt.Errorf("connection reset by peer")},
+					{err: fmt.Errorf("connection reset by peer")},
+					{err: fmt.Errorf("connection reset by peer")},
+					{err: fmt.Errorf("connection reset by peer")},
+				}
+			}, wantErr: "the request failed"},
+			{name: "a refused redirect", url: "https://api.github.com/redirect", prepare: func(tr *fakeTransport) {
+				tr.files["https://api.github.com/redirect"] = fakeResponse{
+					status: 302,
+					header: http.Header{"Location": {"https://evil.test/target"}},
+				}
+			}, wantErr: "the redirect's destination host is not one of the reviewed sources"},
+			{name: "a body past the cap", url: "https://api.github.com/graph", prepare: func(tr *fakeTransport) {
+				tr.files["https://api.github.com/graph"] = fakeResponse{status: 200, body: strings.Repeat("a", 1025)}
+			}, wantErr: "body exceeds"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.github.com")
+				tc.prepare(tr)
+				_, err := c.get(context.Background(), tc.url)
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("get returned %v, want an error naming %q", err, tc.wantErr)
+				}
+				if strings.Contains(err.Error(), marker) {
+					t.Errorf("the failure leaked the planted token: %v", err)
+				}
+				if !strings.Contains(err.Error(), tc.url) {
+					t.Errorf("the failure does not name the original reviewed URL: %v", err)
+				}
+				// The marker rode the request header, so the leak
+				// check covers a real exchange, not an unfetched one.
+				auths := tr.sentAuthorizations()
+				if len(auths) == 0 || auths[0] != "Bearer "+marker {
+					t.Errorf("the failing exchange never carried the token, so nothing proved the no-leak rule: %q", auths)
+				}
+			})
+		}
+	})
+}
+
+// End to end over real TLS: the injected token's request must arrive
+// on HTTP/1.1 (ghtoken.Transport's doc holds the why). The URL keeps
+// api.github.com so the injection branch itself runs; the dial
+// override lands the request on the local h2-capable server instead
+// of GitHub.
+func TestGitHubTokenRidesAnHTTP1Transport(t *testing.T) {
+	const marker = "ghp_H1-WIRING-PROBE-51f0a2"
+	t.Setenv("GITHUB_TOKEN", marker)
+	observations := make(chan string, 1)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case observations <- r.Proto + "|" + r.Header.Get("Authorization"):
+		default:
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	// The throwaway test CA is not in the system pool; the TLS layer
+	// is not what this test exercises.
+	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, srv.Listener.Addr().String())
+	}
+	c := newBoundedClient(tr, "api.github.com")
+	if _, err := c.get(context.Background(), "https://api.github.com/repos/o/r/releases"); err != nil {
+		t.Fatalf("the authenticated fetch through the local server failed: %v", err)
+	}
+	select {
+	case got := <-observations:
+		if want := "HTTP/1.1|Bearer " + marker; got != want {
+			t.Errorf("the server saw %q, want %q — the request left the HTTP/1-only transport or lost its header", got, want)
+		}
+	default:
+		t.Fatal("the local server was never reached, so nothing proved the transport swap")
 	}
 }
 

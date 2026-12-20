@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -15,38 +16,39 @@ import (
 )
 
 // The pins-stale workflow's structural contract (PLAN.md §7,
-// increment 5): the workflow staged beside this tool must be exactly
-// the job the authorized session will move into .github/workflows/ —
-// one daily job (same-tag re-publishes garbage-collect pinned
-// digests; a weekly gap was long enough to lose one), read-only
-// permissions, no secrets, ci.yaml's own
-// SHA-pinned actions — and nothing in it may depend on where it
-// lives, so the move stays a pure git mv.
+// increment 5): the operative workflow must be exactly one daily
+// job (same-tag re-publishes garbage-collect pinned digests; a
+// weekly gap was long enough to lose one), read-only permissions,
+// no secrets-store secret, ci.yaml's own SHA-pinned actions, and
+// the run step wired with the job's own read-scoped github.token
+// (the api.github.com rate-limit lift) — and nothing in it may
+// depend on where it lives, so the placement stays a pure git mv.
 //
-// TestPinsStaleWorkflowContract checks the real workflow, at
-// whichever path it occupies, against the repository's real ci.yaml
-// (reading .github is allowed; writing it is what these sessions must
-// not do). TestPinsStaleWorkflowContractMutations proves every
-// invariant the check asserts actually bites, by breaking a fixed
-// valid fixture of the workflow and requiring the check to refuse
-// each break naming the broken invariant.
+// TestPinsStaleWorkflowContract checks the operative workflow
+// against the repository's real ci.yaml (reading .github is
+// allowed; writing it is what these sessions must not do). The
+// placed file is the only valid subject: any entry at the retired
+// staging path fails the resolution.
+// TestPinsStaleWorkflowContractMutations proves every invariant the
+// check asserts actually bites, by breaking a fixed valid fixture
+// of the workflow and requiring the check to refuse each break
+// naming the broken invariant.
 
-// workflowCandidates are the two paths the pins-stale workflow can
-// occupy: staged beside the tool before the authorized move, at its
-// operative filename under .github/workflows after. Holding both
-// keeps the contract check valid across the move with no test edit.
-var workflowCandidates = []string{
-	"workflow.yaml",
-	"../../.github/workflows/pins-stale.yaml",
-}
+// workflowStagedPath is the retired authoring path, relative to
+// this package. workflowPlacedPath is the operative file GitHub runs.
+const (
+	workflowStagedPath = "../../workflow-staging/pins-stale.yaml"
+	workflowPlacedPath = "../../.github/workflows/pins-stale.yaml"
+)
 
 // workflowStepShape is the subset of a workflow job step the
 // contract asserts: the action reference (empty for run steps), the
-// run script, and the with mapping.
+// run script, the with mapping, and the env mapping.
 type workflowStepShape struct {
-	Uses string         `yaml:"uses"`
-	Run  string         `yaml:"run"`
-	With map[string]any `yaml:"with"`
+	Uses string            `yaml:"uses"`
+	Run  string            `yaml:"run"`
+	With map[string]any    `yaml:"with"`
+	Env  map[string]string `yaml:"env"`
 }
 
 // workflowJobShape is the subset of a workflow job the contract
@@ -176,33 +178,31 @@ func parseLiteralInt(field string, lo, hi int) (int, bool) {
 	return n, true
 }
 
-// resolveWorkflow returns the path and bytes of the one existing
-// pins-stale workflow. Both candidates existing means the authorized
-// move left a copy behind — dead text that would drift from the live
-// file, and the move was to be a pure git mv. Neither existing means
-// the workflow is gone and the contract is vacuous.
-func resolveWorkflow(t *testing.T) (string, []byte) {
-	t.Helper()
-	var found []string
-	for _, path := range workflowCandidates {
-		if _, err := os.Stat(path); err == nil {
-			found = append(found, path)
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("stat %s: %v", path, err)
-		}
+// resolveWorkflow returns the bytes of the pins-stale workflow the
+// contract validates: the operative placed file, the one GitHub
+// runs. Any entry at the retired staging path — a file, a directory,
+// even a dangling symlink, which a read would report as absence — is
+// a refusal naming both paths, whether the placed file exists or not:
+// the placement removed the staging copy, so an entry there now is a
+// leftover or a reappearance that must never silently shadow the
+// live workflow. The probe is os.Lstat, so only a clean ErrNotExist
+// falls through; any other lookup error is the same refusal. The
+// staged body is never returned. Neither file present fails the same
+// way: the contract must never pass vacuously on a missing workflow.
+func resolveWorkflow(staged, placed string) ([]byte, error) {
+	if _, err := os.Lstat(staged); err == nil {
+		return nil, fmt.Errorf("an entry exists at the staging path %s — the placement removed that path, and an entry there must never shadow the placed workflow %s", staged, placed)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("checking the staging path %s: %v — refusing to guard the placed workflow %s while the check fails", staged, err, placed)
 	}
-	switch len(found) {
-	case 1:
-	case 0:
-		t.Fatalf("the pins-stale workflow exists at none of %v", workflowCandidates)
-	default:
-		t.Fatalf("the pins-stale workflow exists at every one of %v — the authorized move must be a pure git mv, not a copy", found)
+	body, err := os.ReadFile(placed)
+	if err == nil {
+		return body, nil
 	}
-	body, err := os.ReadFile(found[0])
-	if err != nil {
-		t.Fatalf("reading %s: %v", found[0], err)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("no pins-stale workflow to guard: neither the staged %s nor the placed %s exists — the placed file must", staged, placed)
 	}
-	return found[0], body
+	return nil, fmt.Errorf("reading %s: %v", placed, err)
 }
 
 // checkWorkflowContract asserts the pins-stale workflow's structural
@@ -216,8 +216,8 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 	if strings.Contains(string(body), "secrets.") {
 		return fmt.Errorf("the workflow must not reference secrets — the checks read public upstream APIs only")
 	}
-	if strings.Contains(string(body), "tools/check-pins") {
-		return fmt.Errorf(`the workflow must not contain the string "tools/check-pins" — the job works from the repository root through make, and the authorized move must stay a pure git mv`)
+	if strings.Contains(string(body), "tools/check-pins") || strings.Contains(string(body), "workflow-staging") {
+		return fmt.Errorf(`the workflow must not contain the strings "tools/check-pins" or "workflow-staging" — the job works from the repository root through make, and the authorized move must stay a pure git mv`)
 	}
 
 	var wf workflowShape
@@ -338,6 +338,14 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 	if s.Run != "make check-pins" {
 		return fmt.Errorf("step 3: the run must be exactly make check-pins, got %q", s.Run)
 	}
+	// The run step passes the job's own read-scoped token through env
+	// (internal/ghtoken holds the rate-limit rationale). The token
+	// github.token provides is bounded by the workflow-level
+	// contents: read grant — never a secrets-store secret (the
+	// byte-level ban above).
+	if !reflect.DeepEqual(s.Env, map[string]string{"GITHUB_TOKEN": "${{ github.token }}"}) {
+		return fmt.Errorf("step 3: the run must carry exactly one env entry, GITHUB_TOKEN: ${{ github.token }} (the job's own read-scoped token, lifting api.github.com's anonymous rate limit), got %v", s.Env)
+	}
 	if len(s.With) > 0 {
 		return fmt.Errorf("step 3: the run step must carry no with mapping, got %v", s.With)
 	}
@@ -356,14 +364,86 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 	return nil
 }
 
-// TestPinsStaleWorkflowContract holds the staged (or, after the
-// authorized move, operative) pins-stale workflow to its structural
-// contract against the repository's real ci.yaml.
+// TestPinsStaleWorkflowContract holds the operative pins-stale
+// workflow to its structural contract against the repository's
+// real ci.yaml.
 func TestPinsStaleWorkflowContract(t *testing.T) {
-	path, body := resolveWorkflow(t)
-	if err := checkWorkflowContract(body, readCIFacts(t)); err != nil {
-		t.Fatalf("%s violates the pins-stale workflow contract:\n%s", path, err)
+	body, err := resolveWorkflow(workflowStagedPath, workflowPlacedPath)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if err := checkWorkflowContract(body, readCIFacts(t)); err != nil {
+		t.Fatalf("%s violates the pins-stale workflow contract:\n%s", workflowPlacedPath, err)
+	}
+}
+
+// TestPinsStaleWorkflowResolutionPaths pins the placed-file-only
+// resolution against temp directories instead of the repository's
+// real files: a staging entry is a refusal naming both paths whether
+// the placed file exists (the shadow shape) or not, the placed file
+// alone serves, and neither present fails the same way. The staging
+// probe is pinned beyond a plain file: a dangling symlink (a read
+// would report absence) and a directory are refusals too — only a
+// missing entry falls through.
+func TestPinsStaleWorkflowResolutionPaths(t *testing.T) {
+	dir := t.TempDir()
+	staged := filepath.Join(dir, "pins-stale-staged.yaml")
+	placed := filepath.Join(dir, "pins-stale.yaml")
+
+	refusalMustNameBoth := func(state string) {
+		t.Helper()
+		body, err := resolveWorkflow(staged, placed)
+		if err == nil {
+			t.Fatalf("%s: the resolution served a body — it must refuse: body=%q", state, body)
+		}
+		if len(body) != 0 {
+			t.Errorf("%s: a refusal must return no body: body=%q", state, body)
+		}
+		for _, path := range []string{staged, placed} {
+			if !strings.Contains(err.Error(), path) {
+				t.Errorf("%s: the refusal must name %s: %v", state, path, err)
+			}
+		}
+	}
+
+	if err := os.WriteFile(staged, []byte("staged body\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refusalMustNameBoth("with the staging copy alone")
+
+	if err := os.WriteFile(placed, []byte("placed body\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refusalMustNameBoth("with a staging copy beside the placed workflow")
+
+	if err := os.Remove(staged); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "nothing-at-this-target"), staged); err != nil {
+		t.Fatal(err)
+	}
+	refusalMustNameBoth("with a dangling staging symlink beside the placed workflow")
+
+	if err := os.Remove(staged); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(staged, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refusalMustNameBoth("with a directory at the staging path")
+
+	if err := os.Remove(staged); err != nil {
+		t.Fatal(err)
+	}
+	body, err := resolveWorkflow(staged, placed)
+	if err != nil || string(body) != "placed body\n" {
+		t.Fatalf("with the staging copy gone the placed file must serve: body=%q err=%v", body, err)
+	}
+
+	if err := os.Remove(placed); err != nil {
+		t.Fatal(err)
+	}
+	refusalMustNameBoth("with neither file")
 }
 
 // mutationWorkflow is the mutation table's subject: a small, fixed,
@@ -395,6 +475,8 @@ jobs:
           go-version-file: go.mod
       - name: Report pinned-input staleness
         run: make check-pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 `
 
 // mutationCI is the ci.yaml side the fixture is valid against: pins
@@ -504,6 +586,17 @@ func TestPinsStaleWorkflowContractMutations(t *testing.T) {
 		{name: "run step changed", mutate: func() string {
 			return strings.Replace(mutationWorkflow, "run: make check-pins", "run: make test", 1)
 		}, want: "the run must be exactly make check-pins"},
+		{name: "token env dropped", mutate: func() string {
+			return strings.Replace(mutationWorkflow,
+				"        run: make check-pins\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n",
+				"        run: make check-pins\n", 1)
+		}, want: "GITHUB_TOKEN: ${{ github.token }}"},
+		{name: "token env value changed", mutate: func() string {
+			return strings.Replace(mutationWorkflow, "GITHUB_TOKEN: ${{ github.token }}", "GITHUB_TOKEN: ${{ github.repository }}", 1)
+		}, want: "GITHUB_TOKEN: ${{ github.token }}"},
+		{name: "token env key renamed", mutate: func() string {
+			return strings.Replace(mutationWorkflow, "GITHUB_TOKEN: ${{ github.token }}", "GH_TOKEN: ${{ github.token }}", 1)
+		}, want: "GITHUB_TOKEN: ${{ github.token }}"},
 		{name: "extra action step added", mutate: func() string {
 			return mutationWorkflow + "      - name: Lint\n        uses: golangci/golangci-lint-action@3333333333333333333333333333333333333333 # v9.3.0\n"
 		}, want: "exactly three steps"},
@@ -512,7 +605,10 @@ func TestPinsStaleWorkflowContractMutations(t *testing.T) {
 		}, want: "must not reference secrets"},
 		{name: "staged path named in the file", mutate: func() string {
 			return mutationWorkflow + "# staged at tools/check-pins/workflow.yaml\n"
-		}, want: `must not contain the string "tools/check-pins"`},
+		}, want: `must not contain the strings "tools/check-pins" or "workflow-staging"`},
+		{name: "staging directory named in the file", mutate: func() string {
+			return mutationWorkflow + "# staged under workflow-staging/pins-stale.yaml\n"
+		}, want: `must not contain the strings "tools/check-pins" or "workflow-staging"`},
 	}
 
 	for _, tc := range cases {
