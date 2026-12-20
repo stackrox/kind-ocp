@@ -3,6 +3,40 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 1 simplicity rework: the source rides the bytes (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- `manifestSource` and `manifestBytes` are gone. `fetchRelease`
+  selects the local path or the release URL in its per-file loop;
+  `overrideReleaseImages` keeps the path or URL its branches already
+  know; each decode error names that source — the same strings the
+  tests pin.
+- PLAN §3.2 states the regular-file check and byte cap without
+  promising non-blocking reads; the increment-1 Done clause records
+  the bounded-read rework; the `localManifests` comment keeps only
+  the one non-obvious clause.
+
+### Why
+Review gate on increment 1 at 4d4be67 (blocking): Apply had a
+one-caller delivery helper (`manifestBytes`) and a separate source
+resolver (`manifestSource`) that repeated the delivery decision only
+to label decode errors. Review P3: PLAN promised non-blocking reads.
+Concise P3s: the Done clause understated the pinned refusals; the
+`localManifests` comment restated `validateLocalManifests`'s
+invariant.
+
+### Testing / verification
+- Full `go test ./...` green (47 packages), `-race` green on olm,
+  `make lint` 0 issues, gofmt clean, linux/darwin/windows builds ok.
+  No test changed: the decode-source, refusal, and no-HTTP tests
+  still pin the same error strings.
+
+### Follow-ups
+- Increments 2–5 (PLAN §7) unchanged.
+
 ## 2026-12-20 — Increment 1 review-gate fixes: bounded, non-blocking local reads (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues

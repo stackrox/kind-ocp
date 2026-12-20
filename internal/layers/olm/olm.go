@@ -234,8 +234,7 @@ func (s settings) validateLocalManifests() error {
 	return nil
 }
 
-// localManifests: either key set means both are — validateLocalManifests
-// refuses the one-key shape.
+// The OR is safe: decodeSettings refuses the one-key shape.
 func (s settings) localManifests() bool {
 	return s.CrdManifestsFile != "" || s.OlmManifestsFile != ""
 }
@@ -290,21 +289,6 @@ func readLocalFile(path string) ([]byte, error) {
 		return nil, fmt.Errorf("%s exceeds the %d-byte manifest cap", path, kube.MaxManifestBytes)
 	}
 	return b, nil
-}
-
-// manifestSource names where one manifest's bytes came from — the
-// configured local path, or the release URL — so a decode failure
-// points at the bytes that failed to decode.
-func manifestSource(s settings, file string) string {
-	if path := s.localManifestPath(file); path != "" {
-		return path
-	}
-	if url, err := releaseManifestURL(s.Version, file); err == nil {
-		return url
-	}
-	// decodeSettings already validated the version; the filename is the
-	// defensive fallback.
-	return file
 }
 
 // releaseManifestURL builds the download URL for one file of an OLM
@@ -388,12 +372,13 @@ func (Layer) PinnedImages(ctx context.Context, env layers.Env) ([]layers.PinnedI
 // the injection point the unit tests replay fixtures through.
 func overrideReleaseImages(ctx context.Context, log *slog.Logger, transport http.RoundTripper, s settings) ([]string, error) {
 	var body []byte
-	if s.localManifestPath(olmManifest) != "" {
+	var source string
+	if path := s.localManifestPath(olmManifest); path != "" {
 		b, err := readLocalManifest(s, olmManifest)
 		if err != nil {
 			return nil, err
 		}
-		body = b
+		body, source = b, path
 	} else {
 		url, err := releaseManifestURL(s.Version, olmManifest)
 		if err != nil {
@@ -411,11 +396,11 @@ func overrideReleaseImages(ctx context.Context, log *slog.Logger, transport http
 		if err := verifyReviewedDigest(s.manifestDigests(), s.Version, olmManifest, fetched); err != nil {
 			return nil, err
 		}
-		body = fetched
+		body, source = fetched, url
 	}
 	objs, err := kube.DecodeManifests(bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("manifest %s: %w", manifestSource(s, olmManifest), err)
+		return nil, fmt.Errorf("manifest %s: %w", source, err)
 	}
 	return deploymentImages(objs), nil
 }
@@ -581,35 +566,35 @@ func (l Layer) verify(ctx context.Context, env layers.Env, readTimeout time.Dura
 func fetchRelease(ctx context.Context, transport http.RoundTripper, s settings, retryWindow, retryInterval time.Duration) ([]*unstructured.Unstructured, error) {
 	var objs []*unstructured.Unstructured
 	for _, file := range []string{crdsManifest, olmManifest} {
-		body, err := manifestBytes(ctx, transport, s, file, retryWindow, retryInterval)
-		if err != nil {
-			return nil, err
+		var body []byte
+		var source string
+		if path := s.localManifestPath(file); path != "" {
+			b, err := readLocalManifest(s, file)
+			if err != nil {
+				return nil, err
+			}
+			body, source = b, path
+		} else {
+			url, err := releaseManifestURL(s.Version, file)
+			if err != nil {
+				return nil, err
+			}
+			fetched, err := fetchManifestWithRetry(ctx, transport, url, retryWindow, retryInterval)
+			if err != nil {
+				return nil, err
+			}
+			if err := verifyReviewedDigest(s.manifestDigests(), s.Version, file, fetched); err != nil {
+				return nil, err
+			}
+			body, source = fetched, url
 		}
 		fileObjs, err := kube.DecodeManifests(bytes.NewReader(body))
 		if err != nil {
-			return nil, fmt.Errorf("manifest %s: %w", manifestSource(s, file), err)
+			return nil, fmt.Errorf("manifest %s: %w", source, err)
 		}
 		objs = append(objs, fileObjs...)
 	}
 	return objs, nil
-}
-
-func manifestBytes(ctx context.Context, transport http.RoundTripper, s settings, file string, retryWindow, retryInterval time.Duration) ([]byte, error) {
-	if s.localManifestPath(file) != "" {
-		return readLocalManifest(s, file)
-	}
-	url, err := releaseManifestURL(s.Version, file)
-	if err != nil {
-		return nil, err
-	}
-	body, err := fetchManifestWithRetry(ctx, transport, url, retryWindow, retryInterval)
-	if err != nil {
-		return nil, err
-	}
-	if err := verifyReviewedDigest(s.manifestDigests(), s.Version, file, body); err != nil {
-		return nil, err
-	}
-	return body, nil
 }
 
 // fetchRetryWindow bounds one manifest fetch's whole retry sequence —
