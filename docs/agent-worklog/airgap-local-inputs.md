@@ -3,6 +3,108 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 4: live integration proof from local inputs (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues (concise, review,
+security to run)
+**Commits:** see the branch
+
+### What
+- test/integration/airgap_test.go, three tests, all landing in
+  SHARD_1_TESTS (the least-loaded shard — see the balance note below):
+  - TestAirGapLocalInputsFullProfileCreate: one full-profile create
+    whose olm manifests come from local files (staged by fetching the
+    release once and verifying against the compiled digests — the
+    connected-machine acquisition increment 5 documents), whose 33
+    CRDs come from a local manifestsDir (staged from the pinned go
+    module via `go list -m`, verified against ModuleDigests), and
+    whose seven mirror keys are all spelled with their connected
+    aliases (each key's compiled pin's own reference, on hosts the
+    preflight probes). Asserts the complete record, verify green
+    under the same config, the live packageserver Deployment rolled
+    out with its pod template and running pods carrying exactly the
+    configured ref, and the CRD cache untouched by the local path.
+  - TestAirGapOLMLocalManifestCorruptionRefused: a corrupt crds.yaml
+    refuses at the digest preflight — nothing provisioned (no record,
+    no container) — naming the file and the reviewed digest.
+  - TestAirGapCRDLocalManifestCorruptionRefused: a corrupt
+    routes.route.openshift.io entry (the last source — all 32 before
+    it verify first) refuses at Apply, after provisioning started:
+    the failed create leaves the running pending cluster for the
+    registered cleanup delete, and the cache stays untouched.
+- Folded the approved P2/P3 from increment 3's gates: waits_test's
+  mirror keeps DefaultOperatorImage's digest on another host (a wait
+  regressed to digest-only equality now fails the old-image subtest),
+  the narrating fixture/test docs are gone, the package-server
+  "OLM renders it" comment lives once at the packageserverDeployment
+  const, deploymentImages' doc drops its error-string restatement,
+  Apply's three-refusal comment is unspliced, and reference.md's
+  "overridden executable" wrap is joined.
+- Makefile: the balance note's stale 961 s floor (the mco red test
+  refuses at plan time now, 0.7 s) is refreshed to the 2026-12-19
+  main-run shard measurements; the trio lands in shard 1 per the
+  standing least-loaded rule.
+- PLAN's increment-4 claim is scoped to what the tests prove: a
+  corrupt local manifest refuses with no fetch fallback, not zero
+  public requests (the preflight's probes run in parallel with its
+  local reads — carry-forward from the review and security gates).
+
+### Why
+The increment's AC: the airgap plumbing proven end to end on a real
+daemon — local manifest delivery, every mirror key, the mirror-gated
+package-server wait, and the two layers' honest refusal points.
+
+### Decisions & trade-offs
+- Connected aliases for the mirror fixtures: the mirror grammar keeps
+  the compiled digest, no second reviewed-host repo serves it (Docker
+  Hub has no operatorframework/olm — probed, 401), and standing up a
+  registry is explicitly out of the fixture strategy. The alias still
+  exercises the full plumbing: every key decodes and validates at plan
+  time, the preflight probes the configured refs, and the
+  mirror-gated package-server wait runs against the live cluster.
+  The rewrite itself is unit-pinned; the test comments keep the
+  alias/no-egress distinction the gates demanded.
+- CRD staging from the go module, not raw.githubusercontent.com: the
+  module is the pin's own source of truth (pin_gen is generated from
+  it), the module cache must exist wherever the test binary was built,
+  and the staging verifies each file against ModuleDigests — the same
+  discipline a mirroring consumer follows. OLM staging has no such
+  local source, so it fetches the release once at test setup (CI
+  runners must have egress anyway — every create pulls images).
+- Dropped the parked scratch files rather than adopting:
+  airgap_mirror_scratch_test.go's plan-time mirror refusals (wrong
+  digest, floating, role swap) are the layers validator's and each
+  layer's decode matrices (increment 3), its happy path is the live
+  green create, and its validation-precedes-provisioning shape is
+  pinned live by TestCreateWithOLMLayer's version-rejection subtest;
+  scratch_null_semantics_test.go only logged what the decode matrices
+  already assert; olm-v0.46.0.yaml is superseded by the staging fetch.
+
+### Testing / verification
+- All three green on the local daemon (Docker available, node image
+  cached): 336 s green / 1.2 s red-olm / 42 s red-crd, then the whole
+  `make integration-core-1` target green end to end (288 s, 13 tests,
+  daemon clean after). Local runs need umask 022 — the ambient 002
+  makes Go's t.TempDir() group-writable and the state boundary
+  refuses it, the same ambient fact internal/testscratch exists for;
+  CI runners run 022 (the 2026-12-19 main run is green).
+- `make test` green (47 packages), `make lint` 0 issues,
+  golangci-lint with --build-tags integration reports nothing in the
+  new file (5 pre-existing findings elsewhere in the tagged suite,
+  unlinted by the committed config). TestCIContract validates the new
+  shard partition.
+- Evidence: /tmp/opencode/green-run.log, /tmp/opencode/shard1-run.log
+  (local run logs).
+
+### Follow-ups
+- Increment 5 (air-gapped quickstart) remains; round-level push +
+  DRAFT PR + chait posting stay queued behind ghtoken per the merge
+  order.
+- Scratch files in /tmp/opencode still await a session-permitted rm
+  (airgap_mirror_scratch_test.go, airgap_scratch_mirror_test.go,
+  scratch_null_semantics_test.go, olm-v0.46.0.yaml, plus this
+  increment's crds.yaml, olm.yaml, modecheck/, and the two run logs).
+
 ## 2026-12-20 — Increment 3 second review rework: the package-server wait and the floating-slot refusal (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues

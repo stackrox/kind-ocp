@@ -228,9 +228,8 @@ reverse. `olm`'s `verify` reads the operator Deployments' availability
 and the served API only; at `create` the mirror ref is applied
 everywhere the release runs it and, mirror configured, the package
 server's rollout to it is waited on (OLM renders that Deployment
-from the CSV, so the wait holds until its re-render). Nothing scans an
-overridden
-executable — the scan discipline in
+from the CSV, so the wait holds until its re-render). Nothing scans
+an overridden executable — the scan discipline in
 [maintenance.md](maintenance.md#defaults-and-pins) covers the
 compiled defaults; an override is the consumer's trust decision,
 and a non-pullable override fails the rollout naming it.

@@ -13,10 +13,8 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-// rolledOutDeployment builds the Deployment shape the rollout waits
-// accept: the current generation observed, one updated, available
-// replica. A package server left over on the old registry looks exactly
-// like this, which is why rollout alone cannot be the mirror's proof.
+// rolledOutDeployment builds a Deployment kube.DeploymentRolledOut
+// accepts.
 func rolledOutDeployment(name, image string) *appsv1.Deployment {
 	return &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: operatorNamespace, Generation: 1},
@@ -34,12 +32,10 @@ func rolledOutDeployment(name, image string) *appsv1.Deployment {
 	}
 }
 
-// The package-server wait is the mirror's: without operatorImage the
-// wait sequence never reads the package server, and with it a ready
-// package server on the old image does not pass — the wait holds for
-// OLM's re-render to the mirror.
 func TestWaitOperatorRollouts(t *testing.T) {
-	const mirror = "registry.example.com/mirror/olm@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	// Same digest, different host and repository: a wait that regressed
+	// to digest-only equality would pass the old-image subtest below.
+	mirror := "registry.example.com/mirror/olm@sha256:" + refDigest(DefaultOperatorImage)
 	seed := func(extra ...*appsv1.Deployment) *fake.Clientset {
 		objs := []runtime.Object{
 			rolledOutDeployment(olmOperatorDeployment, mirror),
