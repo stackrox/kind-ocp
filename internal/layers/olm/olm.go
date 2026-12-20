@@ -55,8 +55,10 @@ import (
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/stackrox/kind-ocp/internal/kube"
 	"github.com/stackrox/kind-ocp/layers"
@@ -112,14 +114,14 @@ var releaseAssetHosts = []string{"release-assets.githubusercontent.com"}
 // The release's operator Deployments, in the olm namespace: facts of the
 // release, not configuration.
 const (
-	operatorNamespace       = "olm"
-	olmOperatorDeployment   = "olm-operator"
-	catalogDeployment       = "catalog-operator"
+	operatorNamespace     = "olm"
+	olmOperatorDeployment = "olm-operator"
+	catalogDeployment     = "catalog-operator"
+
+	// OLM renders this Deployment from the release's CSV, never this
+	// code; the operatorImage wait polls it (waitForPackageServerImage).
 	packageServerDeployment = "packageserver"
 )
-
-// The package server's Deployment is the one wait target this code
-// never applied: OLM creates it from the release's CSV.
 
 // operatorsAPI is the API group/version installing OLM provides; Verify
 // checks the server serves it.
@@ -448,7 +450,11 @@ func overrideReleaseImages(ctx context.Context, log *slog.Logger, transport http
 	if err != nil {
 		return nil, fmt.Errorf("manifest %s: %w", source, err)
 	}
-	return overrideOperatorImage(s.OperatorImage, deploymentImages(objs))
+	refs, err := deploymentImages(objs, s.OperatorImage != "")
+	if err != nil {
+		return nil, err
+	}
+	return overrideOperatorImage(s.OperatorImage, refs)
 }
 
 // overrideOperatorImage validates the operatorImage override against a
@@ -600,14 +606,17 @@ func preflightFetchReason(err error) string {
 	return "the fetch could not read the release asset"
 }
 
-// deploymentImages reads the digest-pinned container images the
-// release's pods pull at rollout, top-level Deployments and CSV
-// install-strategy deployments alike (see podImageContainers). Images
-// without a sha256 digest are skipped (not pins). The configmap-registry
-// reference never appears: it rides the catalog-operator's args, and
-// Apply pins it separately. Duplicates (the release's three pods share
-// one image) collapse to one ref.
-func deploymentImages(objs []*unstructured.Unstructured) []string {
+// deploymentImages reads the container images the release's pods pull
+// at rollout, top-level Deployments and CSV install-strategy
+// deployments alike (see podImageContainers). A floating image (no
+// sha256 digest) is skipped — it is not a pin — unless refuseFloating
+// is set: the operatorImage mirror must reach every image slot, and a
+// slot with no digest keeps pulling from wherever its tag resolves at
+// run time. The configmap-registry reference never appears: it rides
+// the catalog-operator's args, and Apply pins it separately.
+// Duplicates (the release's three pods share one image) collapse to
+// one ref.
+func deploymentImages(objs []*unstructured.Unstructured, refuseFloating bool) ([]string, error) {
 	var refs []string
 	seen := make(map[string]bool)
 	for _, obj := range objs {
@@ -622,7 +631,16 @@ func deploymentImages(objs []*unstructured.Unstructured) []string {
 					continue
 				}
 				image, _, err := unstructured.NestedString(container, "image")
-				if err != nil || image == "" || !strings.Contains(image, "@sha256:") || seen[image] {
+				if err != nil || image == "" {
+					continue
+				}
+				if !strings.Contains(image, "@sha256:") {
+					if refuseFloating {
+						return nil, fmt.Errorf("%s: the %s %s carries the floating image %q — the mirror override must reach every image slot, and a slot with no digest keeps pulling from wherever its tag resolves; the release's images must be digest-pinned to be mirrored", operatorImageKey, obj.GetKind(), obj.GetName(), image)
+					}
+					continue
+				}
+				if seen[image] {
 					continue
 				}
 				seen[image] = true
@@ -630,15 +648,17 @@ func deploymentImages(objs []*unstructured.Unstructured) []string {
 			}
 		}
 	}
-	return refs
+	return refs, nil
 }
 
 // Apply converges the cluster to the pinned OLM release: fetch both
 // release manifests, close the release's floating image references,
 // server-side apply the CRDs, wait for them to be Established, apply the
 // remaining objects, then wait for the operator Deployments' rollouts —
-// the package server's included, the one OLM itself creates from the
-// release's CSV. Re-running is a converge: server-side apply of the same
+// and, when the operatorImage mirror is configured, the package
+// server's rollout to the mirror image (OLM renders that Deployment
+// from the release's CSV, so the wait holds until its re-render
+// reaches the pod). Re-running is a converge: server-side apply of the same
 // content under the same field manager is a no-op, so a retry after a
 // partial failure completes what is missing.
 func (l Layer) Apply(ctx context.Context, env layers.Env) error {
@@ -662,9 +682,13 @@ func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 	}
 	// The mirror override answers to the same verified objects the
 	// preflight read: a release whose images disagree with it — or with
-	// the compiled mirror the settings already matched — refuses here,
-	// before anything is applied.
-	if _, err := overrideOperatorImage(s.OperatorImage, deploymentImages(objs)); err != nil {
+	// the compiled mirror the settings already matched — or that leaves
+	// an image slot floating refuses here, before anything is applied.
+	refs, err := deploymentImages(objs, s.OperatorImage != "")
+	if err != nil {
+		return err
+	}
+	if _, err := overrideOperatorImage(s.OperatorImage, refs); err != nil {
 		return err
 	}
 	if objs, err = rewriteOperatorImages(objs, s.OperatorImage); err != nil {
@@ -684,12 +708,68 @@ func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 	if err := client.Apply(ctx, manager, rest); err != nil {
 		return fmt.Errorf("applying OLM resources: %w", err)
 	}
-	for _, deployment := range []string{olmOperatorDeployment, catalogDeployment, packageServerDeployment} {
-		if err := kube.WaitForDeploymentRolledOut(ctx, client.Clientset, operatorNamespace, deployment, rolloutTimeout); err != nil {
+	return waitOperatorRollouts(ctx, client.Clientset, s.OperatorImage, rolloutTimeout)
+}
+
+// waitOperatorRollouts waits the two operator Deployments' rollouts
+// and, when the operatorImage mirror is configured, the package
+// server's rollout to the mirror image (waitForPackageServerImage).
+// Without the mirror the package server is not waited on: the release
+// pulls the two operators IfNotPresent but the package server Always,
+// so a create whose nodes cache the operator image while no registry
+// is reachable succeeds on the operators alone, and an unconditional
+// wait would turn it into a ten-minute failure.
+func waitOperatorRollouts(ctx context.Context, cs kubernetes.Interface, operatorImage string, timeout time.Duration) error {
+	for _, deployment := range []string{olmOperatorDeployment, catalogDeployment} {
+		if err := kube.WaitForDeploymentRolledOut(ctx, cs, operatorNamespace, deployment, timeout); err != nil {
 			return err
 		}
 	}
-	return nil
+	if operatorImage == "" {
+		return nil
+	}
+	return waitForPackageServerImage(ctx, cs, operatorImage, timeout)
+}
+
+// waitForPackageServerImage waits until the package server — the
+// Deployment OLM renders from the release's CSV, never this code — is
+// rolled out running exactly the configured mirror reference. Rollout
+// alone does not suffice: on a retry against an existing cluster a
+// ready package server still pulling the old registry's image passes a
+// rollout-only wait before OLM processes the rewritten CSV.
+func waitForPackageServerImage(ctx context.Context, cs kubernetes.Interface, image string, timeout time.Duration) error {
+	return kube.WaitForCondition(ctx, timeout,
+		fmt.Sprintf("the %s Deployment rolling out with the configured operatorImage", packageServerDeployment),
+		fmt.Sprintf("the %s Deployment did not roll out with the configured operatorImage — OLM renders it from the applied CSV; read the catalog-operator's logs and the Deployment's events", packageServerDeployment),
+		func(ctx context.Context) (bool, string) {
+			d, err := cs.AppsV1().Deployments(operatorNamespace).Get(ctx, packageServerDeployment, metav1.GetOptions{})
+			if err != nil {
+				return false, fmt.Sprintf("reading the %s Deployment: %v", packageServerDeployment, err)
+			}
+			if rolled, why := kube.DeploymentRolledOut(d); !rolled {
+				return false, why
+			}
+			return podTemplateRunsImage(&d.Spec.Template.Spec, image)
+		})
+}
+
+// podTemplateRunsImage reports whether every container the pod
+// template declares runs exactly image — the rewritten CSV's slots, all
+// of them: the pre-apply check refused any other spelling, so a
+// mismatch here is OLM rendering from a CSV this code did not just
+// apply.
+func podTemplateRunsImage(spec *corev1.PodSpec, image string) (bool, string) {
+	for i := range spec.Containers {
+		if spec.Containers[i].Image != image {
+			return false, fmt.Sprintf("the container %s runs an image other than the configured operatorImage", spec.Containers[i].Name)
+		}
+	}
+	for i := range spec.InitContainers {
+		if spec.InitContainers[i].Image != image {
+			return false, fmt.Sprintf("the init container %s runs an image other than the configured operatorImage", spec.InitContainers[i].Name)
+		}
+	}
+	return true, ""
 }
 
 // Verify checks the layer's postconditions and mutates nothing: both

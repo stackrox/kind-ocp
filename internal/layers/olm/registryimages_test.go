@@ -147,7 +147,7 @@ func TestOverrideReleaseImagesApplyTheOperatorMirror(t *testing.T) {
 		}
 	})
 
-	t.Run("a release with no pinned deployment image refuses", func(t *testing.T) {
+	t.Run("a release whose deployment image floats refuses", func(t *testing.T) {
 		floatingBody := strings.Join([]string{
 			"apiVersion: apps/v1",
 			"kind: Deployment",
@@ -166,8 +166,23 @@ func TestOverrideReleaseImagesApplyTheOperatorMirror(t *testing.T) {
 		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(floatingBody)))
 		s.OperatorImage = mirror
 		_, err := overrideReleaseImages(context.Background(), nil, tr, s)
-		if err == nil || !strings.Contains(err.Error(), "nothing to replace") {
-			t.Fatalf("overrideReleaseImages(mirror, no pins) = %v, want the nothing-to-replace refusal", err)
+		if err == nil || !strings.Contains(err.Error(), "floating image") {
+			t.Fatalf("overrideReleaseImages(mirror, floating image) = %v, want the floating-slot refusal", err)
+		}
+	})
+
+	t.Run("a release whose CSV image floats refuses beside the pinned operators", func(t *testing.T) {
+		// Only the CSV's image floats: the two direct pins must not let
+		// the walk miss the slot the package server pulls.
+		mixedBody := strings.Replace(singleImageBody,
+			"image: "+sharedImage+"\n                imagePullPolicy: Always",
+			"image: quay.io/operator-framework/olm:v0.47.0\n                imagePullPolicy: Always", 1)
+		tr := &fileTransport{bodies: map[string]string{olmManifest: mixedBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(mixedBody)))
+		s.OperatorImage = mirror
+		_, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err == nil || !strings.Contains(err.Error(), "floating image") || !strings.Contains(err.Error(), "packageserver") {
+			t.Fatalf("overrideReleaseImages(mirror, floating CSV image) = %v, want the floating-slot refusal naming the CSV", err)
 		}
 	})
 }
@@ -294,8 +309,7 @@ func TestRewriteOperatorImages(t *testing.T) {
 		t.Errorf("rewrote %d image-carrying objects, want the 2 Deployments and the CSV", rewritten)
 	}
 	// The override reaches image slots alone: the catalog-operator's
-	// --util-image argument keeps the public reference — only
-	// bundle-unpack jobs pull it, and nothing kind-ocp targets runs one.
+	// --util-image argument keeps the public reference.
 	for _, obj := range objs {
 		if obj.GetKind() != "Deployment" || obj.GetName() != "catalog-operator" {
 			continue

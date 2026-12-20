@@ -3,6 +3,70 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 3 second review rework: the package-server wait and the floating-slot refusal (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- olm: the package-server wait is image-aware and mirror-gated.
+  `waitOperatorRollouts` keeps the two operator Deployment rollout
+  waits unconditional and, with `operatorImage` set, runs
+  `waitForPackageServerImage`: rollout and every pod-template image
+  equal to the mirror ref, polled through `kube.WaitForCondition`
+  after monitoring's operator-deployment wait. A ready package server
+  on the old registry no longer passes before OLM processes the
+  rewritten CSV. Without the mirror the package server is not waited
+  on — the release pulls the operators IfNotPresent and the package
+  server Always, so an unconditional wait would fail a cached-image
+  create that succeeds today.
+- olm: `deploymentImages` gained refuseFloating — with the mirror
+  set, a pod image slot with no digest refuses before anything is
+  applied (the preflight's override lookup and Apply share the walk);
+  without the mirror the probe path keeps skipping floating images.
+  The all-floating regression now expects the floating refusal; a
+  mixed pinned-and-floating CSV regression is added beside it.
+- reference.md: the mirror-keys paragraph states the empty-value
+  semantics (`operatorImage`'s "" is its no-override; the other keys
+  refuse ""), and the effective-image paragraph names the
+  mirror-gated package-server wait. PLAN's increment-3 clause states
+  the gated wait and the floating refusal. Folded the concise pass's
+  packageserver const comment (now a pointer inside the const block)
+  and the --util-image test-comment trim.
+
+### Why
+Review gate on the increment-3 fix at 80d59df, three P1s: the rollout
+wait accepted a ready package server on the old image; the wait ran
+without the mirror, contrary to PLAN's increment-3 clause; a mirrored
+release could keep a floating CSV image the rewrite never reached.
+
+### Testing / verification
+- TestWaitOperatorRollouts (fake clientset): without the mirror a
+  nonexistent package server does not hold the waits; with it an
+  already-ready old-image package server does not pass (the error
+  carries the image-difference observation) and the re-rendered
+  mirror-image one passes.
+- The mixed pinned-and-floating CSV and the all-floating release both
+  refuse through the preflight's override lookup; mutation check: with
+  the floating refusal disabled, the mixed case fails exactly as the
+  review described (the probe set returns the mirror, no error).
+- `go test ./... -count=1` green (47 packages, exit 0), `make lint`
+  0 issues, gofmt clean, linux/darwin-arm64/windows-amd64 builds ok.
+  The live mirror rollout stays increment 4's proof.
+
+### Follow-ups
+- The carried P3s on untouched files stay: monitoring's
+  registryimages_test.go probe-behavior comment, catalog.go:308-311's
+  narrating clause, the stale Dockerfile comment literals (deferred by
+  the reviewer — changing them rolls default build tags).
+- Scratch files in /tmp/opencode (the two airgap mirror scratch tests,
+  olm-v0.46.0.yaml, scratch_null_semantics_test.go) still await a
+  session permitted `rm`; increment 4 adopts the extended scratch
+  test's coverage, corrected per the review (right digest, shape
+  diagnostics asserted), not the parked file as written.
+- Round-level push + DRAFT PR + chait posting stay queued behind
+  ghtoken per the merge order.
+
 ## 2026-12-20 — Increment 3 review rework: the package server, one grammar, one pass (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues

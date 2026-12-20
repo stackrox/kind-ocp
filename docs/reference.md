@@ -209,7 +209,10 @@ digest: the compiled `DefaultOperatorImage` digest for the default
 version, the verified release manifest's otherwise); a different
 digest is a validation error naming both, because an override
 changes where the verified bytes come from, never which bytes are
-accepted. Unset keys keep the compiled pins.
+accepted. Unset keys keep the compiled pins. An explicitly empty
+value is refused across this set — the compiled pin it would displace
+is load-bearing — except `olm`'s `operatorImage`, whose empty
+spelling is its no-override: the release's own image stays.
 
 The effective image — the override where configured, the compiled
 pin otherwise — is what the layer applies everywhere the image runs:
@@ -222,8 +225,11 @@ asserts the effective reference, so `create` and `verify` must run
 with the same configuration for those layers: an overridden cluster
 verified with the default config fails naming the drift, and the
 reverse. `olm`'s `verify` reads the operator Deployments' availability
-and the served API only; the mirror ref is applied and its rollout
-waited on at `create`. Nothing scans an overridden
+and the served API only; at `create` the mirror ref is applied
+everywhere the release runs it and, mirror configured, the package
+server's rollout to it is waited on (OLM renders that Deployment
+from the CSV, so the wait holds until its re-render). Nothing scans an
+overridden
 executable — the scan discipline in
 [maintenance.md](maintenance.md#defaults-and-pins) covers the
 compiled defaults; an override is the consumer's trust decision,
