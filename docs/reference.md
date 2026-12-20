@@ -125,6 +125,7 @@ layers:                     # per-layer settings
     olmManifestsDigest: "0123…"   # only valid with a non-default version
     crdManifestsFile: ""    # air-gap: absolute path to the release's crds.yaml (both keys together)
     olmManifestsFile: ""    # air-gap: absolute path to the release's olm.yaml
+    operatorImage: ""       # air-gap mirror: host/repository for the release's operator image (digest kept)
   openshift-api-crds:
     manifestsDir: ""        # air-gap: absolute path to the 33 staged `<crd name>.crd.yaml` files
   scc-admission:
@@ -137,6 +138,15 @@ layers:                     # per-layer settings
   service-ca:
     images:
       operator: quay.io/your-registry/sco@sha256:<64-hex>
+  monitoring:
+    images:                  # air-gap mirrors; defaults are the compiled pins, digests kept
+      catalogServer: quay.io/your-registry/opm@sha256:<64-hex>
+      prometheus: quay.io/your-registry/prometheus@sha256:<64-hex>
+      operator: quay.io/your-registry/prometheus-operator@sha256:<64-hex>
+      reloader: quay.io/your-registry/prometheus-config-reloader@sha256:<64-hex>
+    builderImage: quay.io/your-registry/golang@sha256:<64-hex>
+  route-shim:
+    builderImage: quay.io/your-registry/golang@sha256:<64-hex>
 ```
 
 Wherever the `service-ca` layer also applies, `openshift-service-ca`
@@ -162,11 +172,12 @@ The `openshift-api-crds` layer's `manifestsDir` (absolute path) is its
 air-gap counterpart: the directory carries the cache's
 `<crd name>.crd.yaml` file names, reads them instead of the fetch —
 no request — and is governed by PLAN §3.2's override-delivery rule.
-The directory must resolve through kind-ocp's on-disk boundary — a
-caller-owned chain whose entries no other local user can substitute —
-and every entry must be a private (0600), caller-owned regular file;
-anything else is a hard error, never a fetch. The state cache is left
-untouched.
+The directory's chain must pass kind-ocp's on-disk boundary, its
+components caller- or root-owned (the boundary rule is the layer's
+package doc's), and each of the 33 named entries must be a private
+(0600), caller-owned regular file; unrelated files in the directory
+are never read. Anything else is a hard error, never a fetch, and the
+state cache is left untouched.
 
 The `machine-config` and `service-ca` layers' `images` maps are the
 escape hatch for consumers with restricted networks or their own
@@ -186,14 +197,30 @@ controller and daemon pods and every rendered node MachineConfig;
 `CONTROLLER_IMAGE` env (the operand runs the same image), and the
 synthetic ClusterVersion status.
 
+The mirror keys — `olm`'s `operatorImage`, `monitoring`'s
+`images.{catalogServer,prometheus,operator,reloader}` and
+`builderImage`, and `route-shim`'s `builderImage` — serve an
+air-gapped registry: the host and repository change, the digest does
+not (`scc-admission`'s `builderImage` keeps its own any-digest
+convention — an existing knob, unchanged). Each value must be
+exactly one digest-pinned reference carrying the compiled pin's
+digest (for `olm`'s `operatorImage`, the release's own operator
+digest: the compiled `DefaultOperatorImage` digest for the default
+version, the verified release manifest's otherwise); a different
+digest is a validation error naming both, because an override
+changes where the verified bytes come from, never which bytes are
+accepted. Unset keys keep the compiled pins.
+
 The effective image — the override where configured, the compiled
 pin otherwise — is what the layer applies everywhere the image runs
 and what `verify` asserts: the applied manifests, the pre-pulled
 images, the ClusterVersion status, and every image check derive
-from it. `create` and `verify` must therefore run with the same
-configuration: an overridden cluster verified with the default
-config fails naming the drift, and the reverse. Nothing scans an
-overridden executable — the scan discipline in
+from it. A builder override reaches the Dockerfile the locally
+built images are hashed from, so their tags roll with it. `create`
+and `verify` must therefore run with the same configuration: an
+overridden cluster verified with the default config fails naming
+the drift, and the reverse. Nothing scans an overridden
+executable — the scan discipline in
 [maintenance.md](maintenance.md#defaults-and-pins) covers the
 compiled defaults; an override is the consumer's trust decision,
 and a non-pullable override fails the rollout naming it.

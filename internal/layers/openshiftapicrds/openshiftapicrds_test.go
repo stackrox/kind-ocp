@@ -721,7 +721,7 @@ func TestLoadCRDsLocalManifests(t *testing.T) {
 	})
 
 	// The staged bytes all verify: only the boundary can refuse this
-	// create. The world-writable, non-sticky parent leaves every entry
+	// load. The world-writable, non-sticky parent leaves every entry
 	// substitutable, which is what ResolveDir must reject before a read.
 	t.Run("a substitutable staging directory is refused before any read", func(t *testing.T) {
 		shared := t.TempDir()

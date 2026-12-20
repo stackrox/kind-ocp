@@ -165,14 +165,11 @@ func loadCRDs(ctx context.Context, env layers.Env, transport http.RoundTripper) 
 	}
 }
 
-// loadLocalCRDs delivers the 33 manifests from the configured local
-// directory. fscheck.ResolveDir runs first: like the cache branch's
-// walk-verified state tree, a chain whose entries no other local user
-// can substitute — without it the check-then-open read below could
-// consume a swapped entry or block on a named pipe. A bad directory
-// or entry is a hard Apply error (the layer has no preflight), never
-// a fetch fallback: an air-gapped create must not make the egress a
-// fetch would.
+// fscheck.ResolveDir runs before any read: without it the
+// check-then-open read below could consume a swapped entry or block
+// on a named pipe. A bad directory or entry is a hard Apply error
+// (the layer has no preflight), never a fetch fallback: an
+// air-gapped create must not make the egress a fetch would.
 func loadLocalCRDs(dir string) ([]*unstructured.Unstructured, error) {
 	resolved, err := fscheck.ResolveDir(dir)
 	if err != nil {

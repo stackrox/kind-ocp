@@ -3,6 +3,105 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 3 concise pass: one canonical home per rule (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** amended into the increment-3 commit (unpushed branch)
+
+### What
+- Comment and doc cuts on the increment-3 change, amended into its
+  commit. The where-not-what sentence survives in layers/mirror.go
+  (validator doc + runtime error) and reference.md's mirror-keys
+  paragraph; the package docs, call sites, and test comments keep
+  pointers (layers.ValidateMirrorImage) or local whys only. "Unset
+  keeps the pins" is one statement per package doc. The per-key reach
+  list merged into reference.md's pre-existing effective-image
+  paragraph, keeping the one non-obvious instance (a builder override
+  reaches the Dockerfile the built image's tag is hashed from).
+  PLAN's increment-3 clause states the present rule without the gate
+  history. Deleted WHAT-narration comments (catalog_test's restated
+  assertions, olm's operatorImageKey const comment, refDigest's
+  duplicate of mirrorDigest's doc, olm's "as before" clause) and
+  rewrote the commit message to the repo's short convention.
+
+### Why
+Concise gate on increment 3: every restated fact had a canonical home.
+
+### Testing / verification
+No behavior change: gofmt clean, `make lint` 0 issues, the touched
+packages' tests green.
+
+## 2026-12-20 — Increment 3: image-ref set completion (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- Six mirror keys complete the image-ref configuration set:
+  `layers.olm.operatorImage`, `layers.monitoring.images.{catalogServer,
+  prometheus,operator,reloader}`, `layers.monitoring.builderImage`,
+  `layers.route-shim.builderImage`. Host/repository changeable, the
+  compiled pin's digest kept — one shared validator
+  (`layers.ValidateMirrorImage`) enforces the pullers' reference
+  grammar plus digest equality, refusing a different digest naming
+  both. Unset keys keep today's behavior; scc-admission's own
+  builderImage and the machine-config/service-ca any-digest knobs are
+  untouched.
+- olm: decode checks shape always and the compiled
+  `DefaultOperatorImage` digest for the default version; a
+  non-default version's comparison runs where its manifest is
+  verified — the preflight's override image lookup and Apply — and an
+  unreadable release stays advisory. Apply rewrites every Deployment
+  image carrying the digest (the release's three Deployments share
+  one) and refuses a manifest whose images disagree with the override.
+- monitoring: `Assemble(overrides)` validates the committed content
+  against the compiled pins first, rewrites the operator/reloader
+  refs (image slot, reloader arg, containerImage annotation), and
+  revalidates the rewritten stream against the effective pins through
+  the same validator — the delivery, the rollout waits, and Verify
+  read one set of effective refs. The rendered catalog server,
+  Prometheus, and exporter Dockerfile take the effective refs.
+- routeshim: the builder threads through the Dockerfile hash, so a
+  mirror override rolls the locally built controller image.
+- The gates' non-blocking cleanups from increments 1–2 landed in the
+  same commit: cache.go's doc comment keeps only its local why,
+  reference.md's CRD paragraph distinguishes the caller-/root-owned
+  directory chain from the 33 private files, acl_darwin's managed-ACL
+  error quotes its chmod operand and drops the recreate advice, and
+  the openshiftapicrds race test's comment says "this load".
+
+### Why
+The objective's binding design note: an override changes where
+verified bytes come from, never which bytes are accepted. PLAN's
+increment-3 wording granted the two new builderImage keys
+scc-admission's any-digest convention; the security gate flagged the
+conflict, and the mirror rule won — the plan wording now matches the
+implementation.
+
+### Testing / verification
+- Unit matrix green: layers (validator shape/digest cases), olm
+  (decode matrix incl. the non-default deferral; preflight probe-set
+  replacement, wrong-digest and multi-digest and no-pin refusals;
+  Apply rewrite over the three-Deployment shape), monitoring (decode
+  mirror matrix, imageRef rolls under a builder mirror, PinnedImages
+  effective set), catalog (assembled stream carries the mirrors in
+  all three slots, validated deployments follow, committed stream
+  unchanged without overrides), routeshim (decode matrix, imageRef
+  roll, PinnedImages).
+- `make test` green, `make lint` 0 issues, gofmt clean. No integration
+  test added, so no SHARD_N_TESTS change. acl_darwin is darwin+cgo
+  and cannot compile on this VM; the change is the shell.Quote wrap
+  the neighboring errors already use.
+- The fetched default release was checked against the compiled mirror
+  before writing the rewrite: v0.46.0's olm.yaml carries
+  `quay.io/operator-framework/olm@sha256:4404…` in all three
+  Deployments, no initContainers.
+
+### Follow-ups
+- Increment 4 (live integration proof) and increment 5 (air-gapped
+  quickstart) unchanged; round-level push + DRAFT PR + chait posting
+  stay queued behind ghtoken per the merge order.
+
 ## 2026-12-20 — Increment 2 review rework: boundary-verified local directory (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues

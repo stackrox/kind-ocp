@@ -195,6 +195,47 @@ func TestDecodeSettings(t *testing.T) {
 			t.Fatalf("decodeSettings(empty pin) = %v, want a non-empty rejection", err)
 		}
 	})
+
+	t.Run("operatorImage mirror keeps the compiled operator digest", func(t *testing.T) {
+		mirror := "registry.example.com/mirror/olm@sha256:" + refDigest(DefaultOperatorImage)
+		s, err := decodeSettings(envWithSettings(t, "olm:\n  operatorImage: "+mirror+"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.OperatorImage != mirror {
+			t.Errorf("operatorImage = %q, want the override %q", s.OperatorImage, mirror)
+		}
+	})
+
+	t.Run("operatorImage with a different digest is an error naming both", func(t *testing.T) {
+		other := "registry.example.com/mirror/olm@sha256:" + strings.Repeat("1", 64)
+		_, err := decodeSettings(envWithSettings(t, "olm:\n  operatorImage: "+other+"\n"))
+		if err == nil || !strings.Contains(err.Error(), operatorImageKey) ||
+			!strings.Contains(err.Error(), refDigest(DefaultOperatorImage)) || !strings.Contains(err.Error(), strings.Repeat("1", 64)) {
+			t.Fatalf("decodeSettings(operatorImage, wrong digest) = %v, want the mirror refusal naming both digests", err)
+		}
+	})
+
+	t.Run("operatorImage without a digest is an error", func(t *testing.T) {
+		_, err := decodeSettings(envWithSettings(t, "olm:\n  operatorImage: registry.example.com/mirror/olm:v0.46.0\n"))
+		if err == nil || !strings.Contains(err.Error(), operatorImageKey) || !strings.Contains(err.Error(), "digest-pinned") {
+			t.Fatalf("decodeSettings(operatorImage, floating) = %v, want the shape refusal", err)
+		}
+	})
+
+	// A non-default release has no compiled operator digest: the
+	// comparison waits for the reads that verify its manifest, so a
+	// wrong digest passes decode and refuses there instead.
+	t.Run("a non-default version defers the operatorImage digest check", func(t *testing.T) {
+		other := "registry.example.com/mirror/olm@sha256:" + strings.Repeat("2", 64)
+		s, err := decodeSettings(envWithSettings(t, "olm:\n  version: v0.47.0\n  crdManifestsDigest: "+strings.Repeat("a", 64)+"\n  olmManifestsDigest: "+strings.Repeat("b", 64)+"\n  operatorImage: "+other+"\n"))
+		if err != nil {
+			t.Fatalf("decodeSettings(non-default version, operatorImage) refused at decode: %v", err)
+		}
+		if s.OperatorImage != other {
+			t.Errorf("operatorImage = %q, want the override kept for the manifest check", s.OperatorImage)
+		}
+	})
 }
 
 // Apply and Verify validate their settings before any work: a bad

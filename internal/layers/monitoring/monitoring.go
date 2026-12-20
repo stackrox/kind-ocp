@@ -37,8 +37,12 @@
 // charts' ServiceMonitors reference, while this layer denies file-backed
 // credentials — nothing this layer mounts is named by them.
 //
-// The layer registers after olm and has no settings: any key under
-// layers.monitoring is a validation error.
+// Settings (`layers.monitoring`, all optional): the `images` map
+// (catalogServer, prometheus, operator, reloader) and builderImage —
+// mirror overrides under layers.ValidateMirrorImage. Unset keys
+// keep the compiled pins byte-identically; the effective references
+// drive the assembled catalog, the rendered objects, the preflight's
+// probe set, and Verify's assertions.
 package monitoring
 
 import (
@@ -103,27 +107,33 @@ func (Layer) Name() string { return Name }
 func (Layer) BuildsImages() {}
 
 // ValidateSettings checks the layer's section at plan time through the
-// same decode Apply runs. The layer has no settings: any key under
-// layers.monitoring is a validation error.
+// same decode Apply runs.
 func (Layer) ValidateSettings(env layers.Env) error {
-	return decodeSettings(env)
+	_, err := decodeSettings(env)
+	return err
 }
 
 // PinnedImages returns the layer's resolved registry images for
 // create's digest preflight: the catalog server and Prometheus the layer
-// deploys, and the operator and reloader digests the committed CSV
+// deploys, and the operator and reloader digests the assembled catalog
 // carries — all pulled by the kind nodes — plus the exporter build's
-// pinned builder, which the host's `docker build` pulls with its own
+// builder, which the host's `docker build` pulls with its own
 // credential store (HostPulled: an anonymous denial there is advisory).
-// BundleImage — the content source the committed catalog was extracted
-// from — stays out: create never pulls it.
-func (Layer) PinnedImages(context.Context, layers.Env) ([]layers.PinnedImage, error) {
+// Under a mirror override the effective reference is probed, never the
+// compiled pin it replaced. BundleImage — the content source the
+// committed catalog was extracted from — stays out: create never pulls
+// it.
+func (Layer) PinnedImages(_ context.Context, env layers.Env) ([]layers.PinnedImage, error) {
+	s, err := decodeSettings(env)
+	if err != nil {
+		return nil, err
+	}
 	return []layers.PinnedImage{
-		{Ref: monitoringpins.CatalogServerImage},
-		{Ref: monitoringpins.PrometheusImage},
-		{Ref: monitoringpins.OperatorImagePin.DigestRef()},
-		{Ref: monitoringpins.ReloaderImagePin.DigestRef()},
-		{Ref: monitoringpins.BuilderImage, HostPulled: true},
+		{Ref: s.Images.CatalogServer},
+		{Ref: s.Images.Prometheus},
+		{Ref: s.Images.Operator},
+		{Ref: s.Images.Reloader},
+		{Ref: s.BuilderImage, HostPulled: true},
 	}, nil
 }
 
@@ -140,7 +150,8 @@ func (Layer) Prerequisites() []string {
 // Re-running converges; a pin bump is delete-and-recreate by design (the
 // binding gate refuses a delivery this run cannot verifiably bind).
 func (l Layer) Apply(ctx context.Context, env layers.Env) error {
-	if err := decodeSettings(env); err != nil {
+	s, err := decodeSettings(env)
+	if err != nil {
 		return err
 	}
 	if env.BuildImage == nil {
@@ -155,7 +166,10 @@ func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 	// delivers, the CSV identity the resolution wait requires, and the
 	// Deployment inputs the rollout wait polls — so the delivery and the
 	// waits cannot drift apart.
-	assembled, err := catalog.Assemble()
+	assembled, err := catalog.Assemble(catalog.ImageOverrides{
+		Operator: s.Images.Operator,
+		Reloader: s.Images.Reloader,
+	})
 	if err != nil {
 		return fmt.Errorf("assembling the monitoring catalog: %w", err)
 	}
@@ -190,14 +204,14 @@ func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 	// The proof exporter image is built and loaded before anything is
 	// applied; which container runtime turns the context into an image
 	// is the provider's business.
-	ref := imageRef()
-	dir, err := materializeContext()
+	ref := imageRef(s)
+	dir, err := materializeContext(s)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	started := time.Now()
-	env.Log.Info("building the monitoring proof exporter image", "ref", ref, "builder", monitoringpins.BuilderImage)
+	env.Log.Info("building the monitoring proof exporter image", "ref", ref, "builder", s.BuilderImage)
 	if err := env.BuildImage(ctx, ref, dir); err != nil {
 		return fmt.Errorf("building the monitoring proof exporter image: %w", err)
 	}
@@ -206,7 +220,7 @@ func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 		return fmt.Errorf("loading the monitoring proof exporter image into cluster %s: %w", env.ClusterName, err)
 	}
 
-	return l.install(ctx, env, client, assembled, ref, defaultBudgets())
+	return l.install(ctx, env, client, s, assembled, ref, defaultBudgets())
 }
 
 // preflight refuses a cluster without the olm layer in seconds, not at a
@@ -251,7 +265,7 @@ func applyGates(ctx context.Context, client *kube.Client, assembled *catalog.Ass
 // install is the cluster side of Apply after the gates. Separate so the
 // unit tests can drive it against a fake apiserver without Docker (the
 // image build and load are the only parts of Apply that touch the host).
-func (l Layer) install(ctx context.Context, env layers.Env, client *kube.Client, assembled *catalog.Assembled, exporterImage string, b budgets) error {
+func (l Layer) install(ctx context.Context, env layers.Env, client *kube.Client, s settings, assembled *catalog.Assembled, exporterImage string, b budgets) error {
 	manager := kube.LayerFieldManager(Name)
 
 	// Namespaces before anything that lives in them, so the applies that
@@ -265,7 +279,7 @@ func (l Layer) install(ctx context.Context, env layers.Env, client *kube.Client,
 	// that refuses the catalog or an unpullable image fails at the wait
 	// below with the pod's own state as the reason.
 	env.Log.Info("staging the monitoring layer's catalog", "server", catalogServerName, "namespace", catalogNamespace)
-	if err := client.Apply(ctx, manager, catalogObjects(assembled)); err != nil {
+	if err := client.Apply(ctx, manager, catalogObjects(assembled, s.Images.CatalogServer)); err != nil {
 		return fmt.Errorf("applying the monitoring layer's catalog server: %w", err)
 	}
 	if err := waitForCatalogServer(ctx, client.Clientset, b.wait); err != nil {
@@ -300,7 +314,7 @@ func (l Layer) install(ctx context.Context, env layers.Env, client *kube.Client,
 	}
 
 	env.Log.Info("applying the monitoring proof objects", "prometheus", prometheusName, "namespace", proofNamespace)
-	if err := client.Apply(ctx, manager, proofObjects(exporterImage)); err != nil {
+	if err := client.Apply(ctx, manager, proofObjects(exporterImage, s.Images.Prometheus)); err != nil {
 		return fmt.Errorf("applying the monitoring layer's proof objects: %w", err)
 	}
 	if err := waitForPrometheusAvailable(ctx, client.Dynamic, b.wait); err != nil {
@@ -325,10 +339,14 @@ func (l Layer) install(ctx context.Context, env layers.Env, client *kube.Client,
 // pinned image and rendered input scope, the ingress boundary exactly as
 // rendered, and the live scrape and boundary proofs.
 func (l Layer) Verify(ctx context.Context, env layers.Env) error {
-	if err := decodeSettings(env); err != nil {
+	s, err := decodeSettings(env)
+	if err != nil {
 		return err
 	}
-	assembled, err := catalog.Assemble()
+	assembled, err := catalog.Assemble(catalog.ImageOverrides{
+		Operator: s.Images.Operator,
+		Reloader: s.Images.Reloader,
+	})
 	if err != nil {
 		return fmt.Errorf("assembling the monitoring catalog: %w", err)
 	}
@@ -346,7 +364,7 @@ func (l Layer) Verify(ctx context.Context, env layers.Env) error {
 	// The delivery. The pre-apply gate reads absence permissively because
 	// it is about to stage what is missing; Verify stages nothing, so
 	// the requirements are absolute.
-	problems = append(problems, catalogDeliveryProblems(readCtx, client, assembled)...)
+	problems = append(problems, catalogDeliveryProblems(readCtx, client, assembled, s.Images.CatalogServer)...)
 
 	// The retained Subscription config as a Verify finding: a field
 	// another manager left survives every re-apply, so a PASS must not
@@ -396,9 +414,9 @@ func (l Layer) Verify(ctx context.Context, env layers.Env) error {
 		problems = append(problems, fmt.Sprintf("reading the %s/%s Deployment: %v (was the %s layer applied?)", exporterNamespace, exporterName, err, Name))
 	} else if available, why := kube.DeploymentAvailable(exporter); !available {
 		problems = append(problems, fmt.Sprintf("the %s/%s Deployment is not Available: %s", exporterNamespace, exporterName, why))
-	} else if image := exporterContainerImage(exporter); image != imageRef() {
+	} else if image := exporterContainerImage(exporter); image != imageRef(s) {
 		problems = append(problems, fmt.Sprintf("the exporter image is %q, want exactly the locally built %q — the reference this binary's embedded exporter source and builder pin derive%s",
-			image, imageRef(), version.DriftHint(env.CreatorVersion, version.Version())))
+			image, imageRef(s), version.DriftHint(env.CreatorVersion, version.Version())))
 	}
 
 	// The Prometheus instance: the pinned image and the rendered input
@@ -409,8 +427,8 @@ func (l Layer) Verify(ctx context.Context, env layers.Env) error {
 	} else {
 		if image, _, ierr := unstructured.NestedString(prom.Object, "spec", "image"); ierr != nil {
 			problems = append(problems, fmt.Sprintf("reading the %s Prometheus's spec.image: %v", prometheusName, ierr))
-		} else if image != monitoringpins.PrometheusImage {
-			problems = append(problems, fmt.Sprintf("the %s Prometheus's spec.image is %q, want the pinned %q", prometheusName, image, monitoringpins.PrometheusImage))
+		} else if image != s.Images.Prometheus {
+			problems = append(problems, fmt.Sprintf("the %s Prometheus's spec.image is %q, want the pinned %q", prometheusName, image, s.Images.Prometheus))
 		}
 		problems = append(problems, prometheusScopeProblems(prom)...)
 	}
@@ -435,16 +453,56 @@ func (l Layer) Verify(ctx context.Context, env layers.Env) error {
 	// The boundary's live proof, after the scrape proof. An open-boundary
 	// verdict is re-probed within the convergence budget: a policy
 	// re-applied moments before is not yet enforced on the node.
-	if err := runBoundaryProbeConverging(ctx, client.Clientset, imageRef(), boundaryConvergenceBudget); err != nil {
+	if err := runBoundaryProbeConverging(ctx, client.Clientset, imageRef(s), boundaryConvergenceBudget); err != nil {
 		return fmt.Errorf("the Prometheus ingress boundary did not hold: %w", err)
 	}
 	return nil
 }
 
-// decodeSettings resolves the layer's configuration. The layer has
-// none: any key under layers.monitoring is a validation error naming the
-// mistake instead of a silently ignored knob.
-func decodeSettings(env layers.Env) error {
-	var s struct{}
-	return env.DecodeSettings(Name, &s)
+// settings is the layer's resolved configuration: the mirror overrides
+// over the compiled pins.
+type settings struct {
+	// Images carries the four registry images the layer deploys or
+	// hands to the operator.
+	Images struct {
+		CatalogServer string `yaml:"catalogServer"`
+		Prometheus    string `yaml:"prometheus"`
+		Operator      string `yaml:"operator"`
+		Reloader      string `yaml:"reloader"`
+	} `yaml:"images"`
+	BuilderImage string `yaml:"builderImage"`
+}
+
+// defaultSettings returns the compiled pins as the overlay target: only
+// keys present in the config file move.
+func defaultSettings() settings {
+	var s settings
+	s.Images.CatalogServer = monitoringpins.CatalogServerImage
+	s.Images.Prometheus = monitoringpins.PrometheusImage
+	s.Images.Operator = monitoringpins.OperatorImagePin.DigestRef()
+	s.Images.Reloader = monitoringpins.ReloaderImagePin.DigestRef()
+	s.BuilderImage = monitoringpins.BuilderImage
+	return s
+}
+
+// decodeSettings resolves the layer's configuration. Every value must
+// be exactly one digest-pinned reference carrying its pin's digest
+// (layers.ValidateMirrorImage).
+func decodeSettings(env layers.Env) (settings, error) {
+	s := defaultSettings()
+	if err := env.DecodeSettings(Name, &s); err != nil {
+		return settings{}, err
+	}
+	for _, key := range []struct{ name, value, pinned string }{
+		{"images.catalogServer", s.Images.CatalogServer, monitoringpins.CatalogServerImage},
+		{"images.prometheus", s.Images.Prometheus, monitoringpins.PrometheusImage},
+		{"images.operator", s.Images.Operator, monitoringpins.OperatorImagePin.DigestRef()},
+		{"images.reloader", s.Images.Reloader, monitoringpins.ReloaderImagePin.DigestRef()},
+		{"builderImage", s.BuilderImage, monitoringpins.BuilderImage},
+	} {
+		if err := layers.ValidateMirrorImage("layers.monitoring."+key.name, key.value, key.pinned); err != nil {
+			return settings{}, err
+		}
+	}
+	return s, nil
 }

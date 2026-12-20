@@ -22,7 +22,7 @@ var (
 )
 
 func mustAssemble() *Assembled {
-	assembled, err := Assemble()
+	assembled, err := Assemble(ImageOverrides{})
 	if err != nil {
 		panic(err)
 	}
@@ -65,6 +65,93 @@ func TestCommittedImagesAreThePinnedDigests(t *testing.T) {
 	if !slices.Equal(assembledOnce.CSV.Images, want) {
 		t.Errorf("the committed CSV carries the images %q, want exactly the two named pins %q", assembledOnce.CSV.Images, want)
 	}
+}
+
+// A mirror override rewrites the references the assembled stream
+// carries — the Deployment's image slot, the config-reloader argument,
+// and the CSV's containerImage annotation — and the validated
+// deployments follow, so the waits and proofs read the effective
+// references the delivery serves. The committed bytes stay untouched:
+// an assembly without the overrides still produces the committed
+// stream.
+func TestAssembleWithMirrorOverrides(t *testing.T) {
+	operatorMirror := "registry.example.com/mirror/prometheus-operator@sha256:" + monitoringpins.OperatorImagePin.Digest[len("sha256:"):]
+	reloaderMirror := "registry.example.com/mirror/prometheus-config-reloader@sha256:" + monitoringpins.ReloaderImagePin.Digest[len("sha256:"):]
+	a, err := Assemble(ImageOverrides{Operator: operatorMirror, Reloader: reloaderMirror})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	csvObject := inlineCSV(t, a.Stream)
+	annotations := csvObject["metadata"].(map[string]any)["annotations"].(map[string]any)
+	if annotations["containerImage"] != operatorMirror {
+		t.Errorf("the CSV's containerImage annotation = %v, want the operator mirror", annotations["containerImage"])
+	}
+	deployment := csvObject["spec"].(map[string]any)["install"].(map[string]any)["spec"].(map[string]any)["deployments"].([]any)[0].(map[string]any)
+	container := deployment["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)
+	if container["image"] != operatorMirror {
+		t.Errorf("the operator container image = %v, want the operator mirror", container["image"])
+	}
+	args := container["args"].([]any)
+	if args[1] != ReloaderArgPrefix+reloaderMirror {
+		t.Errorf("the reloader argument = %v, want the reloader mirror", args[1])
+	}
+
+	pod := a.CSV.Deployments[0].Spec.Template.Spec
+	if pod.Containers[0].Image != operatorMirror {
+		t.Errorf("the validated deployment image = %q, want the operator mirror", pod.Containers[0].Image)
+	}
+	if got := strings.TrimPrefix(pod.Containers[0].Args[1], ReloaderArgPrefix); got != reloaderMirror {
+		t.Errorf("the validated reloader argument = %q, want the reloader mirror", got)
+	}
+	if !slices.Equal(a.CSV.Images, []string{operatorMirror, reloaderMirror}) {
+		t.Errorf("the validated images = %q, want the two mirrors", a.CSV.Images)
+	}
+
+	plain, err := Assemble(ImageOverrides{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.StreamSHA256 != assembledOnce.StreamSHA256 {
+		t.Errorf("re-assembling without overrides moved the stream identity: %s, want %s", plain.StreamSHA256, assembledOnce.StreamSHA256)
+	}
+}
+
+// inlineCSV decodes the stream's inline bundle objects and returns the
+// one ClusterServiceVersion.
+func inlineCSV(t *testing.T, stream string) map[string]any {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(stream))
+	for dec.More() {
+		var doc map[string]any
+		if err := dec.Decode(&doc); err != nil {
+			t.Fatalf("decoding the stream: %v", err)
+		}
+		if doc["schema"] != "olm.bundle" {
+			continue
+		}
+		properties, _ := doc["properties"].([]any)
+		for _, raw := range properties {
+			property := raw.(map[string]any)
+			if property["type"] != "olm.bundle.object" {
+				continue
+			}
+			encoded := property["value"].(map[string]any)["data"].(string)
+			decoded, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil {
+				t.Fatalf("an inline object is not base64: %v", err)
+			}
+			var obj map[string]any
+			if err := k8syaml.Unmarshal(decoded, &obj); err != nil {
+				t.Fatalf("an inline object does not parse: %v", err)
+			}
+			if kind, _ := obj["kind"].(string); kind == "ClusterServiceVersion" {
+				return obj
+			}
+		}
+	}
+	t.Fatal("the stream carries no inline ClusterServiceVersion")
+	return nil
 }
 
 // The stream is the three file-based-catalog documents, the channel

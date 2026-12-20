@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/stackrox/kind-ocp/internal/kube"
 	"github.com/stackrox/kind-ocp/layers"
 )
 
@@ -34,6 +37,225 @@ func TestPinnedImagesCarryTheDeployedOperatorImage(t *testing.T) {
 	}
 	if !slices.Equal(images, []layers.PinnedImage{{Ref: DefaultOperatorImage}}) {
 		t.Errorf("PinnedImages = %v, want the operator pin alone (the configmap-registry override is never pulled)", images)
+	}
+
+	operatorMirror := "registry.example.com/mirror/olm@sha256:" + refDigest(DefaultOperatorImage)
+	images, err = Layer{}.PinnedImages(context.Background(), envWithSettings(t, "olm:\n  operatorImage: "+operatorMirror+"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(images, []layers.PinnedImage{{Ref: operatorMirror}}) {
+		t.Errorf("PinnedImages = %v, want the operator mirror %q", images, operatorMirror)
+	}
+}
+
+// The operatorImage override answers to the release's own verified
+// bytes wherever they are read: the preflight's override image lookup
+// refuses a digest the verified olm.yaml does not carry, applies a
+// matching one to the probe set, and refuses a release whose images
+// do not share one digest. An unreadable release stays advisory.
+func TestOverrideReleaseImagesApplyTheOperatorMirror(t *testing.T) {
+	sharedDigest := strings.Repeat("a", 64)
+	sharedImage := "quay.io/operator-framework/olm:v0.47.0@sha256:" + sharedDigest
+	singleImageBody := strings.Join([]string{
+		"apiVersion: apps/v1",
+		"kind: Deployment",
+		"metadata:",
+		"  name: olm-operator",
+		"  namespace: olm",
+		"spec:",
+		"  template:",
+		"    spec:",
+		"      containers:",
+		"        - name: olm-operator",
+		"          image: " + sharedImage,
+		"---",
+		"apiVersion: apps/v1",
+		"kind: Deployment",
+		"metadata:",
+		"  name: catalog-operator",
+		"  namespace: olm",
+		"spec:",
+		"  template:",
+		"    spec:",
+		"      containers:",
+		"        - name: catalog-operator",
+		"          image: " + sharedImage,
+		"          args:",
+		"            - --configmapServerImage=quay.io/operator-framework/configmap-operator-registry:v1.73.0",
+		"",
+	}, "\n")
+	mirror := "registry.example.com/mirror/olm@sha256:" + sharedDigest
+
+	t.Run("a matching digest replaces the probe set", func(t *testing.T) {
+		tr := &fileTransport{bodies: map[string]string{olmManifest: singleImageBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(singleImageBody)))
+		s.OperatorImage = mirror
+		refs, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(refs, []string{mirror}) {
+			t.Errorf("the override's probe set = %v, want the mirror alone", refs)
+		}
+	})
+
+	t.Run("a different digest refuses naming both", func(t *testing.T) {
+		other := "registry.example.com/mirror/olm@sha256:" + strings.Repeat("c", 64)
+		tr := &fileTransport{bodies: map[string]string{olmManifest: singleImageBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(singleImageBody)))
+		s.OperatorImage = other
+		_, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err == nil || !strings.Contains(err.Error(), operatorImageKey) ||
+			!strings.Contains(err.Error(), sharedDigest) || !strings.Contains(err.Error(), strings.Repeat("c", 64)) {
+			t.Fatalf("overrideReleaseImages(mirror, wrong digest) = %v, want the mirror refusal naming both digests", err)
+		}
+	})
+
+	t.Run("a release with distinct deployment images refuses", func(t *testing.T) {
+		initImage := "quay.io/operator-framework/olm-init@sha256:" + strings.Repeat("b", 64)
+		twoDigestBody := singleImageBody + strings.Join([]string{
+			"---",
+			"apiVersion: apps/v1",
+			"kind: Deployment",
+			"metadata:",
+			"  name: packageserver",
+			"  namespace: olm",
+			"spec:",
+			"  template:",
+			"    spec:",
+			"      initContainers:",
+			"        - name: kopf",
+			"          image: " + initImage,
+			"",
+		}, "\n")
+		tr := &fileTransport{bodies: map[string]string{olmManifest: twoDigestBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(twoDigestBody)))
+		s.OperatorImage = mirror
+		_, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err == nil || !strings.Contains(err.Error(), "single operator digest") {
+			t.Fatalf("overrideReleaseImages(mirror, two digests) = %v, want the single-digest refusal", err)
+		}
+	})
+
+	t.Run("a release with no pinned deployment image refuses", func(t *testing.T) {
+		floatingBody := strings.Join([]string{
+			"apiVersion: apps/v1",
+			"kind: Deployment",
+			"metadata:",
+			"  name: olm-operator",
+			"  namespace: olm",
+			"spec:",
+			"  template:",
+			"    spec:",
+			"      containers:",
+			"        - name: olm-operator",
+			"          image: quay.io/operator-framework/olm:v0.47.0",
+			"",
+		}, "\n")
+		tr := &fileTransport{bodies: map[string]string{olmManifest: floatingBody}}
+		s := overrideSettings(sha256Hex([]byte("crd bytes unused here")), sha256Hex([]byte(floatingBody)))
+		s.OperatorImage = mirror
+		_, err := overrideReleaseImages(context.Background(), nil, tr, s)
+		if err == nil || !strings.Contains(err.Error(), "nothing to replace") {
+			t.Fatalf("overrideReleaseImages(mirror, no pins) = %v, want the nothing-to-replace refusal", err)
+		}
+	})
+}
+
+// rewriteOperatorImages carries a validated override into the objects
+// Apply applies: every Deployment image with the override's digest —
+// the release's three Deployments share it — becomes the mirror
+// reference, and nothing else moves.
+func TestRewriteOperatorImages(t *testing.T) {
+	sharedDigest := strings.Repeat("a", 64)
+	sharedImage := "quay.io/operator-framework/olm@sha256:" + sharedDigest
+	body := strings.Join([]string{
+		"apiVersion: apps/v1",
+		"kind: Deployment",
+		"metadata:",
+		"  name: olm-operator",
+		"  namespace: olm",
+		"spec:",
+		"  template:",
+		"    spec:",
+		"      containers:",
+		"        - name: olm-operator",
+		"          image: " + sharedImage,
+		"---",
+		"apiVersion: apps/v1",
+		"kind: Deployment",
+		"metadata:",
+		"  name: catalog-operator",
+		"  namespace: olm",
+		"spec:",
+		"  template:",
+		"    spec:",
+		"      containers:",
+		"        - name: catalog-operator",
+		"          image: " + sharedImage,
+		"          args:",
+		"            - --configmapServerImage=quay.io/operator-framework/configmap-operator-registry:v1.73.0",
+		"---",
+		"apiVersion: operators.coreos.com/v1alpha1",
+		"kind: CatalogSource",
+		"metadata:",
+		"  name: operatorhubio-catalog",
+		"spec:",
+		"  image: operatorhubio/catalog:latest",
+		"",
+	}, "\n")
+	objs, err := kube.DecodeManifests(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mirror := "registry.example.com:5000/mirror/olm@sha256:" + sharedDigest
+	objs, err = rewriteOperatorImages(objs, mirror)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewritten := 0
+	for _, obj := range objs {
+		if obj.GetKind() != "Deployment" {
+			continue
+		}
+		rawContainers, _, err := unstructured.NestedSlice(obj.Object, "spec", "template", "spec", "containers")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range rawContainers {
+			container, ok := c.(map[string]any)
+			if !ok {
+				t.Fatal("container is not a map")
+			}
+			image, _, _ := unstructured.NestedString(container, "image")
+			if image != mirror {
+				t.Errorf("the %s Deployment's container image = %q, want the mirror %q", obj.GetName(), image, mirror)
+			}
+		}
+		rewritten++
+	}
+	if rewritten != 2 {
+		t.Errorf("rewrote %d Deployments, want 2", rewritten)
+	}
+	// The CatalogSource keeps its own image: the override reaches the
+	// operator Deployments alone.
+	for _, obj := range objs {
+		if obj.GetKind() == "CatalogSource" {
+			image, _, _ := unstructured.NestedString(obj.Object, "spec", "image")
+			if image != "operatorhubio/catalog:latest" {
+				t.Errorf("the CatalogSource's image = %q, want it untouched", image)
+			}
+		}
+	}
+
+	// An unset override changes nothing.
+	untouched, err := rewriteOperatorImages(objs, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(untouched) != len(objs) {
+		t.Errorf("rewriteOperatorImages(no override) returned %d objects, want %d", len(untouched), len(objs))
 	}
 }
 

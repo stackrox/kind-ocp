@@ -17,13 +17,17 @@
 // targets consumes) is dropped rather than pinned.
 //
 // Settings (`layers.olm`, all optional): version (default v0.46.0),
-// configmapRegistryImage, and — for a non-default version only — the
-// two manifest digests. crdManifestsFile/olmManifestsFile (both or
-// neither, absolute paths) deliver the release's two manifests from
-// local files instead of the release host — the air-gapped path: the
-// bytes answer to the same digest table a fetch does, so a local file
-// delivers reviewed bytes or fails closed. Waits are bounded by fixed
-// budgets, not settings (AC-3.1).
+// configmapRegistryImage, operatorImage (a mirror override: host and
+// repository changeable, the digest must stay the release's own
+// operator image's — the compiled DefaultOperatorImage digest for the
+// default version, the verified manifest's otherwise), and — for a
+// non-default version only — the two manifest digests.
+// crdManifestsFile/olmManifestsFile (both or neither, absolute paths)
+// deliver the release's two manifests from local files instead of the
+// release host — the air-gapped path: the bytes answer to the same
+// digest table a fetch does, so a local file delivers reviewed bytes
+// or fails closed. Waits are bounded by fixed budgets, not settings
+// (AC-3.1).
 package olm
 
 import (
@@ -41,6 +45,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -136,6 +141,7 @@ var versionPattern = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
 type settings struct {
 	Version                string `yaml:"version"`
 	ConfigmapRegistryImage string `yaml:"configmapRegistryImage"`
+	OperatorImage          string `yaml:"operatorImage"`
 	CrdManifestsDigest     string `yaml:"crdManifestsDigest"`
 	OlmManifestsDigest     string `yaml:"olmManifestsDigest"`
 	CrdManifestsFile       string `yaml:"crdManifestsFile"`
@@ -160,6 +166,9 @@ func decodeSettings(env layers.Env) (settings, error) {
 	if s.ConfigmapRegistryImage == "" {
 		return settings{}, errors.New("configmapRegistryImage must be a non-empty image reference")
 	}
+	if err := s.validateOperatorImage(); err != nil {
+		return settings{}, err
+	}
 	if err := s.validateDigests(); err != nil {
 		return settings{}, err
 	}
@@ -167,6 +176,24 @@ func decodeSettings(env layers.Env) (settings, error) {
 		return settings{}, err
 	}
 	return s, nil
+}
+
+const operatorImageKey = "layers.olm.operatorImage"
+
+// validateOperatorImage checks the operatorImage override's shape at
+// plan time, and — against the compiled mirror — its digest when the
+// version is the default. A non-default release's operator digest is
+// known only from its own verified manifest, so the digest comparison
+// waits for the reads that verify those bytes: the preflight's
+// override image lookup and Apply.
+func (s settings) validateOperatorImage() error {
+	if s.OperatorImage == "" {
+		return nil
+	}
+	if s.Version == DefaultVersion {
+		return layers.ValidateMirrorImage(operatorImageKey, s.OperatorImage, DefaultOperatorImage)
+	}
+	return layers.ValidateDigestPinnedRef(operatorImageKey, s.OperatorImage)
 }
 
 // digestPattern matches a bare SHA-256 digest: 64 lowercase hex
@@ -321,15 +348,17 @@ const preflightFetchWindow = 30 * time.Second
 
 // PinnedImages returns the layer's resolved registry images for
 // create's digest preflight: the operator image the release's
-// Deployments run. A non-default release's images ride its own verified
-// olm.yaml, fetched through the caller's context and verified against
-// the settings' reviewed digest before the Deployment images are read
-// out. The configmap-registry image stays out: no built-in target
-// creates a ConfigMap-based CatalogSource, so a create never pulls it.
-// Locally delivered manifests are verified here too: a configured file
-// that is missing or fails its digest is a certain failure, and the
-// preflight's job is refusing those before anything is provisioned —
-// local reads, no egress.
+// Deployments run — the operatorImage override where configured, the
+// compiled mirror for the default release. A non-default release's
+// images ride its own verified olm.yaml, fetched through the caller's
+// context and verified against the settings' reviewed digest before
+// the Deployment images are read out. The configmap-registry image
+// stays out: no built-in target creates a ConfigMap-based
+// CatalogSource, so a create never pulls it. Locally delivered
+// manifests are verified here too: a configured file that is missing
+// or fails its digest is a certain failure, and the preflight's job is
+// refusing those before anything is provisioned — local reads, no
+// egress.
 func (Layer) PinnedImages(ctx context.Context, env layers.Env) ([]layers.PinnedImage, error) {
 	s, err := decodeSettings(env)
 	if err != nil {
@@ -350,7 +379,11 @@ func (Layer) PinnedImages(ctx context.Context, env layers.Env) ([]layers.PinnedI
 		}
 	}
 	if s.Version == DefaultVersion {
-		return []layers.PinnedImage{{Ref: DefaultOperatorImage}}, nil
+		ref := DefaultOperatorImage
+		if s.OperatorImage != "" {
+			ref = s.OperatorImage
+		}
+		return []layers.PinnedImage{{Ref: ref}}, nil
 	}
 	refs, err := overrideReleaseImages(ctx, env.Log, http.DefaultTransport, s)
 	if err != nil {
@@ -365,11 +398,14 @@ func (Layer) PinnedImages(ctx context.Context, env layers.Env) ([]layers.PinnedI
 
 // overrideReleaseImages reads the selected non-default release's
 // Deployment images out of its own verified olm.yaml — the compiled
-// mirror belongs to the default release alone. A fetch failure is
-// advisory (no probe targets; Apply refetches with its own bounds); a
-// digest mismatch or a decode failure of verified bytes is a
-// deterministic settings mistake and refuses the create. transport is
-// the injection point the unit tests replay fixtures through.
+// mirror belongs to the default release alone — and applies the
+// operatorImage override to them. A fetch failure is advisory (no
+// probe targets; Apply refetches with its own bounds); a digest
+// mismatch of the fetched bytes, a decode failure of verified bytes,
+// or an operatorImage override that does not carry the release's own
+// operator digest is a deterministic settings mistake and refuses the
+// create. transport is the injection point the unit tests replay
+// fixtures through.
 func overrideReleaseImages(ctx context.Context, log *slog.Logger, transport http.RoundTripper, s settings) ([]string, error) {
 	var body []byte
 	var source string
@@ -402,7 +438,82 @@ func overrideReleaseImages(ctx context.Context, log *slog.Logger, transport http
 	if err != nil {
 		return nil, fmt.Errorf("manifest %s: %w", source, err)
 	}
-	return deploymentImages(objs), nil
+	return overrideOperatorImage(s.OperatorImage, deploymentImages(objs))
+}
+
+// overrideOperatorImage validates the operatorImage override against a
+// verified release's Deployment images and returns the effective probe
+// set. The images must share one digest — the release's own operator
+// digest, today's release shape (three Deployments sharing one image);
+// anything else is a layout change to revisit, not to forgive — and
+// the override must carry it.
+func overrideOperatorImage(override string, refs []string) ([]string, error) {
+	if override == "" {
+		return refs, nil
+	}
+	digests := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if !slices.Contains(digests, refDigest(ref)) {
+			digests = append(digests, refDigest(ref))
+		}
+	}
+	switch {
+	case len(digests) == 0:
+		return nil, fmt.Errorf("%s: the verified olm.yaml carries no digest-pinned Deployment image — the override has nothing to replace; the release layout changed, revisit the olm layer's release pins", operatorImageKey)
+	case len(digests) > 1:
+		return nil, fmt.Errorf("%s: the verified olm.yaml carries %d distinct Deployment-image digests (%s), want the release's single operator digest — an upstream change to revisit, not to forgive", operatorImageKey, len(digests), strings.Join(digests, ", "))
+	}
+	if err := layers.ValidateMirrorImage(operatorImageKey, override, refs[0]); err != nil {
+		return nil, err
+	}
+	return []string{override}, nil
+}
+
+// rewriteOperatorImages applies the operatorImage override to the
+// verified release objects: every Deployment image carrying the
+// override's digest is the operator image, wherever the release spells
+// it, and becomes the override's reference. overrideOperatorImage has
+// already validated the digest against these same objects, so the walk
+// always finds its targets.
+func rewriteOperatorImages(objs []*unstructured.Unstructured, override string) ([]*unstructured.Unstructured, error) {
+	if override == "" {
+		return objs, nil
+	}
+	digest := refDigest(override)
+	for _, obj := range objs {
+		if obj.GetKind() != "Deployment" {
+			continue
+		}
+		for _, field := range []string{"containers", "initContainers"} {
+			raw, _, err := unstructured.NestedFieldNoCopy(obj.Object, "spec", "template", "spec", field)
+			if err != nil {
+				return nil, fmt.Errorf("reading the %s Deployment's %s: %w", obj.GetName(), field, err)
+			}
+			containers, ok := raw.([]any)
+			if !ok {
+				continue
+			}
+			for _, c := range containers {
+				container, ok := c.(map[string]any)
+				if !ok {
+					continue
+				}
+				image, _, _ := unstructured.NestedString(container, "image")
+				if refDigest(image) != digest {
+					continue
+				}
+				if err := unstructured.SetNestedField(container, override, "image"); err != nil {
+					return nil, fmt.Errorf("rewriting the %s Deployment's image: %w", obj.GetName(), err)
+				}
+			}
+		}
+	}
+	return objs, nil
+}
+
+func refDigest(ref string) string {
+	_, digest, _ := strings.Cut(ref, "@sha256:")
+	return digest
 }
 
 // preflightFetchReason renders one release-manifest fetch failure as a
@@ -491,6 +602,16 @@ func (l Layer) Apply(ctx context.Context, env layers.Env) error {
 	objs, err = pinReleaseImages(objs, s.ConfigmapRegistryImage)
 	if err != nil {
 		return fmt.Errorf("closing the OLM release's floating image references: %w", err)
+	}
+	// The mirror override answers to the same verified objects the
+	// preflight read: a release whose images disagree with it — or with
+	// the compiled mirror the settings already matched — refuses here,
+	// before anything is applied.
+	if _, err := overrideOperatorImage(s.OperatorImage, deploymentImages(objs)); err != nil {
+		return err
+	}
+	if objs, err = rewriteOperatorImages(objs, s.OperatorImage); err != nil {
+		return err
 	}
 	crds, rest := partitionCRDs(objs)
 	manager := kube.LayerFieldManager(Name)
