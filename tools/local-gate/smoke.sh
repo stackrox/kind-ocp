@@ -35,10 +35,10 @@
 #             statuses preserved; delete enforces its required
 #             prefix
 #
-# The static wiring and outputs checks this scenario used to open
-# with moved to test/integration/gate_statics_test.go (untagged,
-# make test); run_step still re-asserts the recorded wiring per
-# invocation before every step script below runs.
+# The static wiring and outputs checks live in
+# test/integration/gate_statics_test.go (untagged, make test);
+# run_step re-asserts the recorded wiring per invocation before
+# every step script below runs.
 #
 # Sourced under the dispatcher's bash — a shebang would invite
 # direct runs.
@@ -667,10 +667,9 @@ KIND_OCP_INSTALL_BASE="${STEP_TEST_FIXTURE_BASE:?STEP_TEST_FIXTURE_BASE is not s
   exec /bin/sh "$@"
 FAKE_SH
   chmod +x "$fakes/go" "$fakes/sh"
-  # The fixture base is a file:// URL over the gate's own scratch
-  # path, so it is percent-encoded: a TMPDIR carrying '#' (or a
-  # space) must not truncate the URL curl reads. Resolved before
-  # the export so a gate_url_path failure is not masked.
+  # Resolved into a variable before the export: export's own status
+  # is 0, so an inline substitution would mask a gate_url_path
+  # failure.
   fixture_base="file://$(gate_url_path "$fiw/releases")"
   export STEP_TEST_FIXTURE_BASE="$fixture_base"
   for action in create delete; do

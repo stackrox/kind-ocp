@@ -6,6 +6,48 @@ under odd TMPDIRs. The gate gates the consumer actions
 (docs/design/consumer-github-actions.md); this topic is about the
 gate itself, which CI never runs.
 
+## 2026-12-20 — the concise pass: standing facts where the comments retold the migration (run_00mxvi3hmm_d649f0c7d550, branch local-gate-testinfra)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit (commentary only; no behavior change)
+
+### What
+The concise gate found the bash→Go migration retold as history in
+comments where standing facts plus a pointer are the requirement.
+Every fix is comment-only:
+
+- The yaml.sh and smoke.sh scenario headers and
+  gate_statics_test.go's file header say where the statics live,
+  not how they moved; the Go header bullet's tail is the standing
+  reason every declared step needs a static check (run_step
+  asserts wiring per invocation, so a step no scenario reaches is
+  never statically checked).
+- The parity sentence keeps one home: the mutation table's
+  comment, with its worklog pointer. The file header's copy is
+  cut.
+- gateEnvTokenRe's doc drops "matching the bash original" — the
+  ACTION_VERSION_FILE exclusion has no standing reason (the bash
+  set grew one token per round that introduced one;
+  ACTION_VERSION_FILE was simply never added), so the sentence is
+  cut, not re-justified. The verbatim env-equality compare pins
+  ACTION_VERSION_FILE's mapping on every step whose script
+  references it.
+- lb.sh drops "still"; equalStrings and gateFileKey lose their
+  bash-original tails; the file-level divider drops the yaml
+  scenario attribution.
+- maintenance.md's lint-shell paragraph keeps the PATH, override,
+  and version-install facts; the advisory/not-CI rationale stays
+  at its Makefile home.
+- smoke.sh's fixture_base call site keeps the
+  resolve-before-export rationale; the percent-encoding why stays
+  in gate_url_path's own doc comment.
+
+### Verification
+`make test`, `make lint` (0 issues), `make lint-shell` (0.12.0)
+green; `tools/local-gate.sh all` ALL PASS (64 PASS lines, exit 0)
+and `tokenprobe` standalone ALL PASS on the final tree; the
+daemon left clean.
+
 ## 2026-12-20 — raw-path asserts proven under odd TMPDIRs (increment 3)
 
 **Status:** Landed on branch `local-gate-testinfra` (draft PR #48; run

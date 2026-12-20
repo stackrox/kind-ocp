@@ -1,11 +1,10 @@
 package integration
 
 // No build tag: this file runs in `make test` (no Docker) and in the
-// tagged suites alike. It holds the offline static checks the local
-// gate ran inside its scenarios — the yaml scenario's file-level
-// invariants plus the per-step wiring preflights the smoke and lb
-// scenarios ran before anything live — so they hold as a floor under
-// `make test`, independent of which scenario a machine runs:
+// tagged suites alike. It holds the local gate's offline statics —
+// the action-YAML file-level invariants and the per-step wiring
+// preflights — as a floor under `make test`, independent of which
+// scenario a machine runs:
 //
 //   - every action.yml and the self-test parse;
 //   - no ${{ }} inside any run: script (values cross through env:
@@ -26,9 +25,8 @@ package integration
 //     script references mapped; every recorded ${{ inputs.* }} /
 //     ${{ steps.<id>.outputs.* }} naming a declared input / step id
 //     and every github.action_path reference pointing at a real
-//     file — the fidelity gap the live scenarios could not close:
-//     run_step asserted wiring per invocation, so a step no
-//     scenario reached was never statically checked;
+//     file — run_step asserts wiring per invocation, so a step no
+//     scenario reaches is never statically checked;
 //   - the create/delete defaults: use_release_binary false,
 //     setup-go gated on its absence, the install step's branch
 //     contract, kind_ocp_version present with no YAML default (the
@@ -41,9 +39,7 @@ package integration
 // action.yml on every invocation, while this file only ever sees its
 // own copy — the residual, recorded in docs/agent-worklog/
 // local-gate-testinfra.md. What the Go side rejects, the permanent
-// mutation test below proves per check against the real files; the
-// bash originals rejected the same mutations live before they were
-// deleted (the parity evidence is in the worklog entry).
+// mutation test below proves per check against the real files.
 //
 // What stays in bash: gate_pins_resolve (network resolution of every
 // remote pin), the live scenarios in their entirety, and run_step's
@@ -61,9 +57,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// gateFileKey names one body the statics check reads. The five YAML
-// files the yaml scenario checked by name (a directory scan could
-// lose files), plus the operative lib.sh.
+// gateFileKey names one body the statics check reads. Each of the
+// five YAML files is named individually (a directory scan could
+// lose files); the sixth body is the operative lib.sh.
 type gateFileKey string
 
 const (
@@ -258,8 +254,7 @@ type gateActionShape struct {
 // run script references — the transcription of check_step's grep,
 // which is the contract: composite run steps get no automatic INPUT_*
 // variables, so an unmapped reference is an unset variable on a real
-// runner. ACTION_VERSION_FILE is not in the set, matching the bash
-// original.
+// runner.
 var gateEnvTokenRe = regexp.MustCompile(`(INPUT_[A-Z0-9_]+|ACTION_LIB|ACTION_INSTALLER)`)
 
 var (
@@ -305,7 +300,7 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 	}
 	path := func(key gateFileKey) string { return strings.TrimPrefix(string(key), "../../") }
 
-	// -- file-level invariants, the yaml scenario's own checks -----
+	// -- file-level invariants -------------------------------------
 	var shapes []gateActionShape
 	for _, af := range gateActionFiles {
 		var shape gateActionShape
@@ -574,8 +569,7 @@ func gateCheckStep(action string, step gateStepShape, yml string, declaredInputs
 	}
 }
 
-// equalStrings reports set-equality preserving order — the port of
-// the bash sorted-line compares.
+// equalStrings reports set-equality preserving order.
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

@@ -167,7 +167,7 @@ gate_lb() {
   #    reach the runner log, since stop never redirects pgrep's
   #    stderr. No re-implementation: the ownership code under test
   #    is the code a runner executes. The old ps args= prefix
-  #    compare is still asserted to match the collider too — the
+  #    compare is asserted to match the collider too — the
   #    probe proves the fixture is the review's defect, not a
   #    lookalike — and the unlinked-binary shape proves the strip
   #    the real script relies on.

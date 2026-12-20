@@ -314,6 +314,4 @@ local toolchain
 
 `make lint-shell` needs ShellCheck on PATH (`SHELLCHECK=<path>`
 overrides; verified with 0.12.0 —
-`brew install shellcheck` or the upstream release binary). It is
-advisory hardening over the local gate's ten bash files, not CI:
-CI lints Go only, and the gate's scenarios stay the real check.
+`brew install shellcheck` or the upstream release binary).

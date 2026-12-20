@@ -5,12 +5,11 @@
 #   yaml    A: every remote pin resolves on GitHub — a token from
 #             the environment rides the Authorization header; one
 #             SHA per repo across the actions and the self-test.
-#             The offline invariants this scenario used to assert
-#             (parse, no-${{ }}-in-run, pin shape, step sequences,
-#             the recorded per-step wiring, the create/delete
-#             defaults) moved to test/integration/gate_statics_test.go,
-#             untagged under make test — a floor no live scenario
-#             run is needed for.
+#             The offline statics (parse, no-${{ }}-in-run, pin
+#             shape, step sequences, per-step wiring, the
+#             create/delete defaults) live under make test (test/
+#             integration/gate_statics_test.go) — a floor no live
+#             scenario run is needed for.
 #
 # Sourced under the dispatcher's bash — a shebang would invite
 # direct runs. The disable: the check patterns quote ${{ }} (and
