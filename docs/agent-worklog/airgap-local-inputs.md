@@ -3,6 +3,64 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 5: the air-gapped quickstart (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- docs/airgap.md, linked from the README's Documentation list,
+  docs/README.md, and reference.md's mirror-keys paragraph: the
+  mirror inventory (11 rows — node image, the one builder digest
+  behind three config keys, olm operator, configmapRegistryImage,
+  machine-config operator and kube-rbac-proxy, service-ca operator,
+  opm, prometheus, prometheus-operator, config-reloader — each with
+  its config key, its puller, and its full pinned reference), the
+  crane-copy mirroring recipe, the once-per-machine manifest staging
+  (OLM release curl + sha256sum with both reviewed digests; the CRD
+  cache-copy — the cache's names and bytes are the manifestsDir
+  contract's), a complete config file spelling all thirteen image
+  keys under a mirror host with the digest kept, and the
+  create/verify/delete commands with the preflight's reviewed-hosts
+  scope and the same-config verify rule.
+- maintenance.md's defaults section: a pin bump updates the
+  quickstart's inventory too.
+- reference.md's config block cross-checked against the complete
+  settings set: olm's configmapRegistryImage, scc-admission's
+  builderImage, and route-shim's watchedNamespaces were missing from
+  the block and are added; every code key now has its row.
+- PLAN increment 3's done-note corrected: the shared validator covers
+  seven mirror keys, not six (landed with the increment-4 rework
+  commit).
+
+### Why
+The round objective's scope item 3: a consumer with no public egress
+needs every override spelled in one place, with the digest discipline
+visible — a mirror serves the compiled digest or the create fails
+naming the reference.
+
+### Testing / verification
+- The quickstart's factual claims verified live: `crane copy` with a
+  digest-pinned destination retains the digest (one real copy into a
+  throwaway registry:2 container, digest re-read matching, container
+  removed); both OLM manifest digests re-fetched from the release
+  URLs and matching the compiled table; the CRD cache-copy recipe
+  follows the cache's documented naming (the manifestsDir reader's
+  own contract, unit-pinned by the increment-2 suite).
+- `make test` green, `make lint` 0 issues; `go test ./tools/release/`
+  green after the README edit (the install block stays pinned
+  fail-closed); no runtime or test change, so no SHARD_N_TESTS
+  obligation.
+
+### Follow-ups
+- Round-level push + DRAFT PR + chait posting stay queued behind
+  ghtoken per the merge order.
+- /tmp/opencode scratch cleanup done: the enumerated throwaways (the
+  parked scratch tests, the staged manifests, the verify gate's qa-*
+  files, and the increment-4 run logs) are removed by exact path;
+  qa-inc4-trio-rerun.log stays as this entry's cited evidence, and
+  shard1.log (unenumerated) is left for its owner.
+
 ## 2026-12-20 — Increment 4 review rework: skip contract, recovery cleanup, a distinguishable mirror (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues

@@ -126,11 +126,13 @@ layers:                     # per-layer settings
     crdManifestsFile: ""    # air-gap: absolute path to the release's crds.yaml (both keys together)
     olmManifestsFile: ""    # air-gap: absolute path to the release's olm.yaml
     operatorImage: ""       # air-gap mirror: host/repository for the release's operator image (digest kept)
+    configmapRegistryImage: ""   # closes the release's floating --configmapServerImage; only ConfigMap-based CatalogSources pull it
   openshift-api-crds:
     manifestsDir: ""        # air-gap: absolute path to the 33 staged `<crd name>.crd.yaml` files
   scc-admission:
     watchedNamespaces: [scc-probe]
     runAsUser: 1001
+    builderImage: quay.io/your-registry/golang@sha256:<64-hex>   # the webhook image's build stage
   machine-config:
     images:                  # digest-only overrides; defaults are the compiled pins
       operator: quay.io/your-registry/mco@sha256:<64-hex>
@@ -146,6 +148,7 @@ layers:                     # per-layer settings
       reloader: quay.io/your-registry/prometheus-config-reloader@sha256:<64-hex>
     builderImage: quay.io/your-registry/golang@sha256:<64-hex>
   route-shim:
+    watchedNamespaces: [default]
     builderImage: quay.io/your-registry/golang@sha256:<64-hex>
 ```
 
@@ -212,7 +215,9 @@ changes where the verified bytes come from, never which bytes are
 accepted. Unset keys keep the compiled pins. An explicitly empty
 value is refused across this set — the compiled pin it would displace
 is load-bearing — except `olm`'s `operatorImage`, whose empty
-spelling is its no-override: the release's own image stays.
+spelling is its no-override: the release's own image stays. The
+complete recipe — the digest inventory, staging, and a full config
+file — is the [air-gapped quickstart](airgap.md).
 
 The effective image — the override where configured, the compiled
 pin otherwise — is what the layer applies everywhere the image runs:

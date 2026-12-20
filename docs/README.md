@@ -9,6 +9,7 @@
 - `agent-worklog/<topic>.md` — traceability: one dated entry per
   landed change.
 - `reference.md` — user-facing configuration reference.
+- `airgap.md` — the air-gapped quickstart.
 - `maintenance.md` — maintainer procedures (releases, pin bumps).
 - `troubleshooting.md`, `comparisons.md`, `github-actions.md` — as named.
 
