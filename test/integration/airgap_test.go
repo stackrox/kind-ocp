@@ -113,17 +113,15 @@ func corruptManifest(t *testing.T, path string) {
 // and whose image-ref configuration set is spelled in full. The image
 // overrides are connected aliases — the compiled pins' own bytes
 // spelled through the override keys, on hosts the preflight probes —
-// so the create proves the end-to-end plumbing (every key decoded and
-// validated, the package-server rollout waited on and carrying the
-// configured reference) without standing up a second registry. The
-// operatorImage alias carries the release's tag ahead of the pinned
-// digest: the digest is the pull spec, and the tag is what a
-// silently-ignored rewrite would drop, so the live assertions read
-// back a spelling only the rewrite produces. That is not a
-// no-public-egress proof: the preflight probes the reviewed hosts in
-// parallel with its local reads, and the aliases resolve there. The
-// corrupt-manifest companions below prove the local reads are
-// load-bearing and that no fetch fallback exists.
+// so the create proves the end-to-end plumbing without standing up a
+// second registry. The operatorImage alias carries the release's tag
+// ahead of the pinned digest: the digest is the pull spec, and the tag
+// is what a silently-ignored rewrite would drop, so the live
+// assertions read back a spelling only the rewrite produces. That is
+// not a no-public-egress proof: the preflight probes the reviewed
+// hosts in parallel with its local reads, and the aliases resolve
+// there. The corrupt-manifest companions below prove the local reads
+// are load-bearing and that no fetch fallback exists.
 func TestAirGapLocalInputsFullProfileCreate(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)

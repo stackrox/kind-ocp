@@ -3,6 +3,57 @@
 Standing behavior lives in PLAN §3.2 (the override delivery rule) and
 docs/reference.md (Configuration); this file records the change events.
 
+## 2026-12-20 — Increment 5 review rework: a bounded quickstart (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- docs/airgap.md: the config example uses the dedicated example prefix
+  `kind-ocp-airgap` with an instruction to pick an unused prefix, and
+  `delete` moved from the create/verify command block to its own
+  optional "Clean up" section that names its scope — every
+  `<prefix>-<n>` cluster (leftovers from a larger `count` included)
+  plus the prefix's state directory (review P1: the default prefix
+  plus an unconditional delete could remove kind-ocp-1/2 from other
+  runs; `count: 1` does not bound Delete).
+- docs/airgap.md: the mirror-trust prerequisite is stated — the mirror
+  must be reachable and trusted by both the host Docker daemon and the
+  kind nodes, because the node-side pulls (crictl pre-pulls, the
+  kubelet's rollout pulls) run through each node's containerd with no
+  credentials; no applied manifest carries imagePullSecrets (review
+  P2).
+- docs/airgap.md: the catalog-install advice is qualified — the
+  applied olm.yaml references the release's bundle-unpack images
+  publicly and no config key repoints them, so serving those locally
+  takes registry routing this tool does not configure; the previous
+  "mirror those separately" advice was wrong (review P2).
+- Concise folds: the intro's where-not-what clause shrinks to the
+  reference.md link, the pin-bump obligation clause is cut
+  (maintenance.md's defaults section is its home), the same-config
+  verify rule shrinks to a pointer, PLAN's increment-5 note states the
+  config-block fact in the present, and the green test's comment
+  drops its parenthetical assertion restatement.
+
+### Why
+Review gate on increment 5 at 6c83c26: one P1 (an unbounded delete in
+a default-prefix quickstart) and two P2s (mirror trust, bundle-unpack
+advice). The concise gate's five P3s folded in the same pass.
+
+### Testing / verification
+- Docs plus one test comment; no production code, so the prior gates'
+  live evidence stands. gofmt clean, `make lint` 0 issues.
+- Skip-contract re-run with an unreachable DOCKER_HOST socket and a
+  dead HTTPS proxy: all three airgap tests SKIP at ~0.08 s each, no
+  staging fetch (the dead proxy would fail any fetch loudly); the
+  integration package compiles under its tag.
+- No code reads docs/airgap.md (grep over the repo's Go, tools, and
+  scripts): the prefix and section changes break nothing automated.
+
+### Follow-ups
+- Round-level push + DRAFT PR + chait posting stay queued behind
+  ghtoken per the merge order.
+
 ## 2026-12-20 — Increment 5: the air-gapped quickstart (round run_00mxv0z2ve_0e25e84bd7c5, branch air-gap-local-inputs)
 
 **Status:** implemented; gate cycle continues

@@ -4,12 +4,17 @@ Create a full-profile cluster from a machine with no public egress:
 mirror every image a create pulls, stage the two manifest inputs once
 on a connected machine, and spell every override in one config file.
 The pinned public sources stay the defaults — an unset key keeps the
-connected behavior — and an override changes where verified bytes come
-from, never which bytes are accepted
-([reference](reference.md#configuration)): a mirror serves the
-compiled digest or the create fails naming the reference.
+connected behavior — and a mirror serves the compiled digest or the
+create fails naming the reference
+([the override rule](reference.md#configuration)).
 
 ## What a create pulls
+
+The mirror must be reachable and trusted by both the host Docker
+daemon and the kind nodes. The node-side pulls go through each node's
+own containerd with no credentials — `crictl` pre-pulls and the
+kubelet's rollout pulls alike — so a host-level `docker login` alone
+is not enough.
 
 Everything a full-profile create pulls, with the config key that
 points it at your mirror. Copy each row by digest into your registry
@@ -37,15 +42,16 @@ crane copy quay.io/operator-framework/olm@sha256:4404599eb7b7736bdbd0f36260a6059
 | config-reloader — injected into every Prometheus pod | `monitoring.images.reloader` | the cluster nodes | `quay.io/prometheus-operator/prometheus-config-reloader@sha256:e20576b76ffd85d2a28d62809092f47b339737320e80646ec6d0e7ac0f4c8e43` |
 
 The values are the pins compiled into this checkout; a released binary
-carries its tag's pins, and a pin bump updates this table. Mirror the
-table's exact digests: the mirror-rule keys (`olm.operatorImage`,
-`monitoring.images.*`, `monitoring.builderImage`,
-`route-shim.builderImage`) refuse a changed digest at plan time, and
-machine-config additionally refuses a different operator build at
-rollout. A create pulls exactly this table — installing operators
-from a catalog afterward pulls that catalog's image and the release's
-bundle-unpack images (digest-pinned inside the applied olm.yaml);
-mirror those separately if you need them.
+carries its tag's pins. Mirror the table's exact digests: the
+mirror-rule keys (`olm.operatorImage`, `monitoring.images.*`,
+`monitoring.builderImage`, `route-shim.builderImage`) refuse a changed
+digest at plan time, and machine-config additionally refuses a
+different operator build at rollout. A create pulls exactly this
+table. Installing operators from a catalog afterward pulls that
+catalog's image plus the release's bundle-unpack images, which the
+applied olm.yaml references publicly and no key in this file repoints
+— serving those locally takes registry routing this tool does not
+configure.
 
 ## Stage the manifest inputs (once, on a connected machine)
 
@@ -83,12 +89,15 @@ exactly like a download — never re-fetched.
 
 ## The config file
 
-Every value below is its table row's reference with your registry's
-host and repository — keep the digest. Paths must be absolute on the
-air-gapped host:
+Pick a prefix no other kind-ocp work on this machine uses: `delete`
+removes every `<prefix>-<n>` cluster and the prefix's whole state
+directory, so the default `kind-ocp` would sweep clusters from other
+runs. Every image value below is its table row's reference with your
+registry's host and repository — keep the digest. Paths must be
+absolute on the air-gapped host:
 
 ```yaml
-prefix: kind-ocp
+prefix: kind-ocp-airgap
 count: 1
 profile: full
 kindNodeImage: registry.example.com/kind-ocp/kindest-node:v1.36.4@sha256:<digest from the table>
@@ -125,13 +134,21 @@ layers:
 ```sh
 kind-ocp create --config ~/airgap/config.yaml
 kind-ocp verify --config ~/airgap/config.yaml
+```
+
+`verify` must run with the same configuration
+([why](reference.md#configuration)). create's digest preflight probes
+only the reviewed public registries (quay.io, ghcr.io, Docker Hub), so
+it never reads your mirror — with every reference overridden, the
+preflight makes no public request, and a mirror that cannot serve a
+digest fails the rollout naming the reference.
+
+## Clean up (optional)
+
+```sh
 kind-ocp delete --config ~/airgap/config.yaml
 ```
 
-`verify` must run with the same configuration: the image-bearing
-layers compare what runs against the configured references. create's
-digest preflight probes only the reviewed public registries (quay.io,
-ghcr.io, Docker Hub), so it never reads your mirror — with every
-reference overridden, the preflight makes no public request, and a
-mirror that cannot serve a digest fails the rollout naming the
-reference.
+`delete` removes every cluster named `<prefix>-<n>` — including
+leftovers from a run with a larger `count` — and clears the prefix's
+state directory. Clusters under other prefixes are never touched.
