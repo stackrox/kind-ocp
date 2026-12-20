@@ -142,9 +142,9 @@ type clusterGate struct {
 // silently truncates into an int: anything resolving as a YAML float —
 // decimal point, exponent, leading dot, explicit !!float tag. Every
 // other node they accept untouched, because the strict pass has
-// already type-checked it and the gate keeps nothing it decodes. One
-// type per field: a single gate decode cannot tell an unmarshaler its
-// path, so each type bakes its field name into the refusal message.
+// already type-checked it. One type per field: a single gate decode
+// cannot tell an unmarshaler its path, so each type bakes its field
+// name into the refusal message.
 type strictCount struct{}
 
 func (*strictCount) UnmarshalYAML(node *yaml.Node) error {

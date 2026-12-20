@@ -82,12 +82,12 @@ func TestLoadFileAcceptsIntegerLiterals(t *testing.T) {
 	})
 }
 
-// The compatibility boundary the review round found: an alias-heavy
-// but valid config must decode with every integer intact. yaml.v3
-// guards against alias bombs as a ratio over the nodes a decode
-// visits, so a gate schema that skipped the profiles and layers
-// subtrees rejected this file with "excessive aliasing" while the
-// strict decode accepted it.
+// An alias-heavy but valid config must decode with every integer
+// intact. The fixture's size is the point: the cluster merge chains
+// supply the alias visits, and the plain visits of the layers subtree
+// hold the ratio under yaml.v3's alias-bomb limit — a gate that skips
+// it rejects this file. See refuseFloatLiterals for why fileGate
+// mirrors File in full.
 func TestLoadFileAcceptsAliasHeavyConfig(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("prefix: p\ncount: 64\nprofiles:\n")
@@ -197,11 +197,10 @@ layers:
 	}
 }
 
-// fileGate must decode the same node tree File does: yaml.v3's alias
-// guard counts the nodes a decode visits, so a field the mirror skips
-// would change which files LoadFile accepts (the review round's
-// regression). This walk fails as soon as File grows a field the
-// mirror forgets.
+// fileGate must decode the same node tree File does: a field the
+// mirror skips changes which files LoadFile accepts — see
+// refuseFloatLiterals for why. This walk fails as soon as File grows
+// a field the mirror forgets.
 func TestFileGateMirrorsFileSchema(t *testing.T) {
 	assertMirror(t, reflect.TypeOf(File{}), reflect.TypeOf(fileGate{}), "File")
 }
