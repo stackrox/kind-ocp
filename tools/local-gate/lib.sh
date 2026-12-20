@@ -161,9 +161,11 @@ wait_plant() {
 }
 
 # The gate's step sequences: every run step of each action, by
-# name, in order. One quoted name per line is the shape the Go
-# statics parse (test/integration/gate_statics_test.go, under
-# make test).
+# name, in order. One quoted name per line, with the readonly
+# marker right after each block, is the shape the Go statics parse
+# (test/integration/gate_statics_test.go, under make test); the
+# marker makes a later write fail the gate instead of silently
+# changing the sequence the drivers iterate.
 CREATE_RUN_STEPS=(
   "Validate the inputs"
   "Resolve the scope"
@@ -172,20 +174,24 @@ CREATE_RUN_STEPS=(
   "Emit the clusters output"
   "Verify the clusters"
 )
+readonly CREATE_RUN_STEPS
 DELETE_RUN_STEPS=(
   "Validate the inputs"
   "Install kind-ocp"
   "Delete the clusters"
 )
+readonly DELETE_RUN_STEPS
 START_RUN_STEPS=(
   "Validate the inputs and unexclude the cluster nodes"
   "Install the cloud provider"
   "Start the cloud provider"
 )
+readonly START_RUN_STEPS
 STOP_RUN_STEPS=(
   "Stop the cloud provider"
   "Clean up the load balancer containers"
 )
+readonly STOP_RUN_STEPS
 
 # ------------------------------------------------- recorded expectations
 

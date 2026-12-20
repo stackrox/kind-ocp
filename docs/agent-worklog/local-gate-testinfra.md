@@ -6,6 +6,95 @@ under odd TMPDIRs. The gate gates the consumer actions
 (docs/design/consumer-github-actions.md); this topic is about the
 gate itself, which CI never runs.
 
+## 2026-12-20 — the step arrays are readonly; the statics refuse writes and prove the runtime (review P1/P2 remediation, run_00mxvi3hmm_d649f0c7d550, branch local-gate-testinfra)
+
+**Status:** gate-feedback remediation inside the round's increments
+**Commits:** this commit
+
+### What
+- lib.sh: each of the four step arrays is followed by
+  `readonly NAME`. A write past the declarations — the review's
+  demonstrated `unset 'CREATE_RUN_STEPS[5]'` — fails the gate
+  instead of removing a step from the drivers' call sequence.
+- gate_statics_test.go: the array parse requires the readonly
+  marker as part of the literal format and requires each array be
+  read back as `"${NAME[@]}"`; a write scan over all ten gate bash
+  bodies refuses any line that references an array outside a
+  comment, the declaration, the marker, or a pure read.
+- TestGateStepArraysRefusePostDeclarationWrites executes the
+  verbatim declaration text (never the live harness) in PATH's
+  bash and proves the unset fails with every array intact; with
+  the markers sabotaged out the probe fails instead, so it is not
+  vacuous. Four new mutation rows pin the statics side (unset
+  after the declarations, marker removed, driver stops iterating,
+  dispatcher write) — 41 rows total.
+- lb.sh: the stop probe extracts its run script with
+  `.[0].run // empty`, so a null or missing run dies at the
+  extraction guard with the recorded diagnostic instead of
+  crossing into the container as the word "null".
+- Makefile SHARD_1_TESTS gains the new test; PLAN.md's
+  Increment-2 box states the readonly fact and the new counts.
+
+### Why
+Review P1 on the fe7d37e tree: the statics parsed the array
+declarations, but nothing tied the parsed text to the arrays the
+drivers iterate — an `unset` appended after the declarations kept
+`make test` green while bash dropped "Verify the clusters" from
+the call sequence. The readonly marker is the tie: the runtime
+arrays cannot change after declaration, so the parsed declarations
+are the sequence the drivers use; the statics require the marker,
+refuse writes textually from any gate file, and the runtime probe
+proves the readonly semantics with the real text.
+
+### How
+- The marker is part of the parsed literal shape: gateLibRunSteps
+  errors when the line after `)` is not exactly `readonly NAME`,
+  so deleting the marker is a static error, never a silent
+  reopening of the hole.
+- The scan covers the dispatcher plus the nine files it sources
+  (gateBashFiles, the dispatcher's own source order): the arrays
+  are global to the gate's shell, so a write from any of them
+  changes the drivers' sequence. In the harness lib the scan
+  allows the opener and marker shapes the parser validates;
+  elsewhere only comments and pure reads pass, so a same-format
+  re-declaration in a scenario file is refused too.
+- The scan is allowlist-based — strip `"${NAME[@]}"` reads and
+  flag any residue naming an array — not a write-shape blacklist:
+  exotic writes (eval, printf -v, read -a) defeat pattern lists
+  and readonly blocks them at runtime regardless; the scan's job
+  is failing fast under make test, not completeness. Line shapes
+  only; this is not a shell parser.
+- The probe builds its script from gateLibRunSteps's verbatim decl
+  return — the same lines the statics parse — and asserts
+  `unset 'NAME[last]'` exits non-zero with the element count
+  unchanged, for all four arrays. Verified against bash 3.2.57 and
+  5.3.20 (PATH's bash, the gate's shebang resolution).
+
+### Decisions & trade-offs
+- readonly declarations over a shared literal file both Go and
+  bash consume: the declarations already are that shared literal;
+  a separate file would add a loader whose own correctness would
+  need the same runtime proof one level down.
+- Kept the write scan inside checkGateStatics (not a separate
+  top-level test) so the mutation matrix exercises it through the
+  same bodies map.
+
+### Testing / verification
+- `go clean -testcache && make test` all packages ok;
+  TestLocalGateStaticsHolds PASS; 41/41 mutation rows PASS
+  (0 SKIP, 0 FAIL) including the four new;
+  TestGateStepArraysRefusePostDeclarationWrites PASS — probe
+  output: all four arrays intact, unset rc=1, under both
+  /bin/bash 3.2.57 and bash 5.3.20.
+- `make lint` 0 issues; `make lint-shell` exit 0 (shellcheck
+  0.12.0, ten files).
+- Live, final tree, fresh odd TMPDIR (`…/tv3-café#dir/`, trailing
+  slash, `#`, `é`): `tools/local-gate.sh all` exit 0, ALL PASS,
+  64 PASS / 0 FAIL, all seven scenarios ran, `step: Verify the
+  clusters` executed 5 times through the readonly arrays;
+  `tokenprobe` standalone exit 0, ALL PASS. Docker left with
+  0 containers.
+
 ## 2026-12-20 — the second conciseness pass: one home per fact; standing hazards replace provenance (run_00mxvi3hmm_d649f0c7d550, branch local-gate-testinfra)
 
 **Status:** gate-feedback remediation inside the round's increments

@@ -185,7 +185,9 @@ gate_lb() {
     || die "cannot read the steps of $STOP_YML"
   [ "$(jq 'length' <<<"$stop_script")" -eq 1 ] \
     || die "$STOP_YML: expected exactly one step named 'Stop the cloud provider' (found $(jq 'length' <<<"$stop_script"))"
-  stop_script="$(jq -r '.[0].run' <<<"$stop_script")"
+  # // empty: a null or missing run must die at the guard below,
+  # not cross into the container as the word "null".
+  stop_script="$(jq -r '.[0].run // empty' <<<"$stop_script")"
   [ -n "$stop_script" ] \
     || die "the stop action's 'Stop the cloud provider' step declares no run script — the probe has no real code to run"
   if ! docker run --rm -e PROVIDER_PATTERN="$PROVIDER_PATTERN" \

@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"regexp"
 	"sort"
 	"strings"
@@ -34,7 +35,10 @@ import (
 // five YAML files is named individually (a directory scan could
 // lose files); the sixth body is the operative lib.sh the actions
 // source, the seventh the harness lib whose step arrays the
-// drivers iterate.
+// drivers iterate, and the remaining nine the dispatcher and the
+// scenario files it sources — every bash body that runs inside
+// the gate's shell, so the step-array write scan below covers
+// them all.
 type gateFileKey string
 
 const (
@@ -45,9 +49,51 @@ const (
 	gateSelfTest     gateFileKey = "../../.github/workflows/action-self-test.yaml"
 	gateActionLib    gateFileKey = "../../.github/actions/lib.sh"
 	gateHarnessLib   gateFileKey = "../../tools/local-gate/lib.sh"
+	gateDispatcher   gateFileKey = "../../tools/local-gate.sh"
+	gateYaml         gateFileKey = "../../tools/local-gate/yaml.sh"
+	gateTokenprobe   gateFileKey = "../../tools/local-gate/tokenprobe.sh"
+	gateSmoke        gateFileKey = "../../tools/local-gate/smoke.sh"
+	gateE2E          gateFileKey = "../../tools/local-gate/e2e.sh"
+	gateFailure      gateFileKey = "../../tools/local-gate/failure.sh"
+	gateVerifykill   gateFileKey = "../../tools/local-gate/verifykill.sh"
+	gateSpaced       gateFileKey = "../../tools/local-gate/spaced.sh"
+	gateLB           gateFileKey = "../../tools/local-gate/lb.sh"
 	gateVersionRef               = "../../VERSION"
 	gateInstallerRef             = "../../install.sh"
 )
+
+// gateBashFiles lists every gate bash body in the dispatcher's own
+// source order. The step arrays are global to the gate's shell, so
+// a write from any of these files would change the sequence the
+// drivers iterate; the write scan reads them all.
+var gateBashFiles = []gateFileKey{
+	gateDispatcher,
+	gateHarnessLib,
+	gateYaml,
+	gateTokenprobe,
+	gateSmoke,
+	gateE2E,
+	gateFailure,
+	gateVerifykill,
+	gateSpaced,
+	gateLB,
+}
+
+// gateStepArrayNames are the four harness step arrays, in
+// declaration order; gateOfArray maps each to its gate.
+var gateStepArrayNames = []string{
+	"CREATE_RUN_STEPS",
+	"DELETE_RUN_STEPS",
+	"START_RUN_STEPS",
+	"STOP_RUN_STEPS",
+}
+
+var gateOfArray = map[string]string{
+	"CREATE_RUN_STEPS": "create",
+	"DELETE_RUN_STEPS": "delete",
+	"START_RUN_STEPS":  "start-load-balancer",
+	"STOP_RUN_STEPS":   "stop-load-balancer",
+}
 
 // The only expression forms the recorded expectations carry (checked
 // against the declared inputs and step ids, never resolved).
@@ -61,8 +107,8 @@ const (
 // The step arrays are parsed, not transcribed: these regexes read
 // the blocks out of tools/local-gate/lib.sh — one opening line
 // naming the array, then one quoted step name per line, then the
-// closing paren. That shape is the contract; anything else is an
-// error, never a vacuous pass.
+// closing paren, then the readonly marker. That shape is the
+// contract; anything else is an error, never a vacuous pass.
 var (
 	gateArrayOpenRe = regexp.MustCompile(`^([A-Z_]+_RUN_STEPS)=\($`)
 	gateArrayItemRe = regexp.MustCompile(`^  "(.*)"$`)
@@ -70,16 +116,18 @@ var (
 
 // gateLibRunSteps parses the four step arrays out of the harness
 // lib body — the arrays the drivers iterate, so the check compares
-// each action.yml against what actually drives the scenarios.
-func gateLibRunSteps(body string) (map[string][]string, error) {
-	gateOfArray := map[string]string{
-		"CREATE_RUN_STEPS": "create",
-		"DELETE_RUN_STEPS": "delete",
-		"START_RUN_STEPS":  "start-load-balancer",
-		"STOP_RUN_STEPS":   "stop-load-balancer",
-	}
+// each action.yml against what actually drives the scenarios. The
+// readonly marker after each block is part of the format: it is
+// what makes the runtime arrays equal to the parsed declarations
+// (a later write fails the gate instead of changing the sequence),
+// and each array must be read back as "${NAME[@]}" somewhere in
+// the body, or the drivers do not follow it. decl returns the
+// verbatim declaration lines — opener, items, closing paren,
+// marker — for the runtime immutability probe.
+func gateLibRunSteps(body string) (map[string][]string, string, error) {
 	lines := strings.Split(body, "\n")
 	arrays := map[string][]string{}
+	var decl []string
 	for i := 0; i < len(lines); i++ {
 		m := gateArrayOpenRe.FindStringSubmatch(lines[i])
 		if m == nil {
@@ -87,11 +135,12 @@ func gateLibRunSteps(body string) (map[string][]string, error) {
 		}
 		gate, known := gateOfArray[m[1]]
 		if !known {
-			return nil, fmt.Errorf("unknown step array %s", m[1])
+			return nil, "", fmt.Errorf("unknown step array %s", m[1])
 		}
 		if _, dup := arrays[gate]; dup {
-			return nil, fmt.Errorf("%s is declared more than once", m[1])
+			return nil, "", fmt.Errorf("%s is declared more than once", m[1])
 		}
+		open := i
 		var steps []string
 		closed := false
 		for i++; i < len(lines); i++ {
@@ -101,21 +150,79 @@ func gateLibRunSteps(body string) (map[string][]string, error) {
 			}
 			im := gateArrayItemRe.FindStringSubmatch(lines[i])
 			if im == nil {
-				return nil, fmt.Errorf("%s carries a line that is not one quoted step name: %q", m[1], lines[i])
+				return nil, "", fmt.Errorf("%s carries a line that is not one quoted step name: %q", m[1], lines[i])
 			}
 			steps = append(steps, im[1])
 		}
 		if !closed || len(steps) == 0 {
-			return nil, fmt.Errorf("%s is empty or unterminated", m[1])
+			return nil, "", fmt.Errorf("%s is empty or unterminated", m[1])
 		}
+		if i+1 >= len(lines) || lines[i+1] != "readonly "+m[1] {
+			return nil, "", fmt.Errorf("%s is not followed by the line 'readonly %s' — without the marker a write past the declaration could change the sequence the drivers iterate while this check still reads the declaration", m[1], m[1])
+		}
+		decl = append(decl, lines[open:i+2]...)
 		arrays[gate] = steps
 	}
-	for array, gate := range gateOfArray {
-		if _, ok := arrays[gate]; !ok {
-			return nil, fmt.Errorf("%s is missing", array)
+	for _, name := range gateStepArrayNames {
+		if _, ok := arrays[gateOfArray[name]]; !ok {
+			return nil, "", fmt.Errorf("%s is missing", name)
+		}
+		if !strings.Contains(body, `"${`+name+`[@]}"`) {
+			return nil, "", fmt.Errorf("%s is never read as \"${%s[@]}\" — no driver iterates it, so the statics would pin a sequence nothing runs", name, name)
 		}
 	}
-	return arrays, nil
+	return arrays, strings.Join(decl, "\n"), nil
+}
+
+// gateStepArrayWrites returns each line of a gate bash body that
+// references a step array outside the shapes the format contract
+// allows: a comment line; a "${NAME[@]}" read; and, in the harness
+// lib alone, the declaration opener and the readonly marker (the
+// parser owns those there). Everything else — an assignment, an
+// unset, a declare, a re-declaration block in another file — is
+// reported: the arrays are global to the gate's shell, readonly
+// makes the live gate refuse the write, and this scan refuses the
+// same text under make test, where nothing runs. A new legitimate
+// shape must extend the allowlist deliberately; an unrecognized
+// line is never passed over silently.
+func gateStepArrayWrites(harnessLib bool, body string) []string {
+	var bad []string
+	for i, line := range strings.Split(body, "\n") {
+		refs := false
+		residue := line
+		for _, name := range gateStepArrayNames {
+			if strings.Contains(line, name) {
+				refs = true
+			}
+			residue = strings.ReplaceAll(residue, `"${`+name+`[@]}"`, "")
+		}
+		if !refs {
+			continue
+		}
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if harnessLib {
+			marker := false
+			for _, name := range gateStepArrayNames {
+				if trimmed == "readonly "+name {
+					marker = true
+					break
+				}
+			}
+			if gateArrayOpenRe.MatchString(line) || marker {
+				continue
+			}
+		}
+		for _, name := range gateStepArrayNames {
+			if strings.Contains(residue, name) {
+				bad = append(bad, fmt.Sprintf("line %d references the step array %s outside a \"${%s[@]}\" read — the arrays are readonly and global to the gate's shell, so this line would fail the live gate; refuse it here too", i+1, name, name))
+				break
+			}
+		}
+	}
+	return bad
 }
 
 // gateStepIDs transcribes expected_step_id: the id the named run step
@@ -305,12 +412,16 @@ var gateActionFiles = []struct {
 	{"stop-load-balancer", gateStopYML},
 }
 
-// readGateStatics loads the seven bodies, fail-closed: a missing file
-// is an error naming it, never a vacuous pass.
+// readGateStatics loads the sixteen bodies — the five action and
+// workflow YAML files, the operative lib, and the ten gate bash
+// files — fail-closed: a missing file is an error naming it, never
+// a vacuous pass.
 func readGateStatics(t *testing.T) map[gateFileKey]string {
 	t.Helper()
 	bodies := map[gateFileKey]string{}
-	for _, key := range []gateFileKey{gateCreateYML, gateDeleteYML, gateStartYML, gateStopYML, gateSelfTest, gateActionLib, gateHarnessLib} {
+	keys := []gateFileKey{gateCreateYML, gateDeleteYML, gateStartYML, gateStopYML, gateSelfTest, gateActionLib}
+	keys = append(keys, gateBashFiles...)
+	for _, key := range keys {
 		body, err := os.ReadFile(string(key))
 		if err != nil {
 			t.Fatalf("reading %s: %v — the statics check must never pass vacuously", key, err)
@@ -445,9 +556,14 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 	}
 
 	// -- per-action: step arrays, per-step wiring, outputs ----------
-	libArrays, arrErr := gateLibRunSteps(bodies[gateHarnessLib])
+	libArrays, _, arrErr := gateLibRunSteps(bodies[gateHarnessLib])
 	if arrErr != nil {
 		addf("tools/local-gate/lib.sh: %v — the step arrays are the drivers' call sequence and this check reads them from that file; it must never pass vacuously", arrErr)
+	}
+	for _, key := range gateBashFiles {
+		for _, v := range gateStepArrayWrites(key == gateHarnessLib, bodies[key]) {
+			addf("%s: %s", path(key), v)
+		}
 	}
 	for i, af := range gateActionFiles {
 		shape := shapes[i]
@@ -674,6 +790,46 @@ func TestLocalGateStaticsHolds(t *testing.T) {
 	}
 }
 
+// TestGateStepArraysRefusePostDeclarationWrites executes the real
+// declaration text from lib.sh in bash — the verbatim blocks the
+// statics parse, never the live harness — and proves a write
+// appended after the declarations cannot remove a step from the
+// sequence the drivers iterate: readonly makes the write fail with
+// the array intact, so a green statics run can never be followed
+// by a driver silently skipping a step. The mutation matrix
+// refuses the same write statically; this is the runtime leg. It
+// runs PATH's bash, the interpreter the gate's shebang resolves,
+// and refuses to pass on any bash that lets the write through.
+func TestGateStepArraysRefusePostDeclarationWrites(t *testing.T) {
+	bodies := readGateStatics(t)
+	arrays, decl, err := gateLibRunSteps(bodies[gateHarnessLib])
+	if err != nil {
+		t.Fatalf("parsing the harness step arrays: %v", err)
+	}
+	var script strings.Builder
+	script.WriteString(decl)
+	script.WriteString("\n")
+	for _, name := range gateStepArrayNames {
+		steps := arrays[gateOfArray[name]]
+		fmt.Fprintf(&script, `
+rc=0
+unset '%s[%d]' 2>/dev/null || rc=$?
+if [ "$rc" -eq 0 ] || [ "${#%s[@]}" -ne %d ]; then
+  echo "MUTATED %s: unset rc=$rc, ${#%s[@]} elements (wanted %d)"
+  exit 1
+fi
+`, name, len(steps)-1, name, len(steps), name, name, len(steps))
+	}
+	script.WriteString("echo INTACT\n")
+	out, err := exec.Command("bash", "-c", script.String()).CombinedOutput()
+	if err != nil {
+		t.Fatalf("the readonly probe over the real declaration text failed: %v\nprobe output:\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "INTACT") {
+		t.Fatalf("the probe did not report the arrays intact:\n%s", out)
+	}
+}
+
 // gateStaticsMutations proves every ported check actually bites: each
 // case is a deliberate break of the real files, and the check must
 // refuse it naming the broken invariant — parity with the bash
@@ -708,6 +864,10 @@ var gateStaticsMutations = []struct {
 	{name: "a create run step is added with an empty run", file: gateCreateYML, from: "    - name: Verify the clusters\n", to: "    - name: Do nothing\n      run: ''\n    - name: Verify the clusters\n", want: "recorded step array for create differ"},
 	{name: "the harness's create array omits a declared run step", file: gateHarnessLib, from: "  \"Install kind-ocp\"\n  \"Create the clusters\"\n", to: "  \"Create the clusters\"\n", want: "recorded step array for create differ"},
 	{name: "the harness's create array reorders two steps", file: gateHarnessLib, from: "  \"Install kind-ocp\"\n  \"Create the clusters\"\n", to: "  \"Create the clusters\"\n  \"Install kind-ocp\"\n", want: "recorded step array for create differ"},
+	{name: "a step array element is unset after the declarations", file: gateHarnessLib, from: ")\nreadonly STOP_RUN_STEPS\n", to: ")\nreadonly STOP_RUN_STEPS\nunset 'CREATE_RUN_STEPS[5]'\n", want: "outside a \"${CREATE_RUN_STEPS[@]}\" read"},
+	{name: "the create array loses its readonly marker", file: gateHarnessLib, from: ")\nreadonly CREATE_RUN_STEPS\n", to: ")\n", want: "is not followed by the line 'readonly CREATE_RUN_STEPS'"},
+	{name: "the drivers stop iterating the create array", file: gateHarnessLib, from: "  for step in \"${CREATE_RUN_STEPS[@]}\"; do\n", to: "", want: "is never read as"},
+	{name: "the dispatcher unsets a step array after sourcing the harness", file: gateDispatcher, from: "source \"$GATE_DIR/lib.sh\"\n", to: "source \"$GATE_DIR/lib.sh\"\nunset 'CREATE_RUN_STEPS[5]'\n", want: "outside a \"${CREATE_RUN_STEPS[@]}\" read"},
 	{name: "a create run step stops declaring shell: bash", file: gateCreateYML, from: "      shell: bash\n      run: |\n        set -euo pipefail\n        source \"${ACTION_LIB:?ACTION_LIB is not set}\"\n        # The single validation point (review round 6): the guards\n", to: "      shell: sh\n      run: |\n        set -euo pipefail\n        source \"${ACTION_LIB:?ACTION_LIB is not set}\"\n        # The single validation point (review round 6): the guards\n", want: "must declare shell: bash"},
 	{name: "a stop run step stops declaring shell: bash", file: gateStopYML, from: "    - name: Stop the cloud provider\n      env:\n        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n      shell: bash\n", to: "    - name: Stop the cloud provider\n      env:\n        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n      shell: zsh\n", want: "must declare shell: bash"},
 	{name: "a create run step gains an if: condition", file: gateCreateYML, from: "    - name: Emit the clusters output\n      id: clusters\n", to: "    - name: Emit the clusters output\n      id: clusters\n      if: always()\n", want: "carries an if: condition"},
