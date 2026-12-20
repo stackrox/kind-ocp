@@ -6,6 +6,72 @@ under odd TMPDIRs. The gate gates the consumer actions
 (docs/design/consumer-github-actions.md); this topic is about the
 gate itself, which CI never runs.
 
+## 2026-12-20 — review round 2: the setup-go count and the default's string type enforced; the decoder drops its key scan (run_00mxvi3hmm_d649f0c7d550, branch local-gate-testinfra)
+
+**Status:** review-remediation landing on branch
+`local-gate-testinfra` (draft PR #48)
+**Commits:** this commit
+
+### What
+The second review round's findings, fixed:
+
+- The create/delete defaults cluster enforces the two checks the
+  removed bash aggregated over. Every step named "Set up Go"
+  contributes its if to the compare, so a SECOND such step —
+  whatever its gate — fails like a missing one. The
+  use_release_binary default must be the YAML string 'false' (node
+  tag): the boolean spelling, which a plain string field decodes to
+  the same text, is refused. Two matrix rows pin both; the table
+  carries 37.
+- gateStepShape/gateInputShape drop the custom UnmarshalYAML and its
+  five presence booleans for direct yaml.v3 fields: Run is *string
+  (nil = a missing or null run), if/continue-on-error/
+  working-directory are yaml.Node (IsZero = absent; `if: null` and
+  `if: false` read as present), the default is a yaml.Node (the tag
+  survives), and the dead Uses field goes. The Install kind-ocp
+  lookup skips run-less steps of that name; the VERSION/install.sh
+  references must be regular files (the old lib.sh `-f`).
+- Review P2s: lb.sh's pattern census declares `action`/`yml` local
+  again (lost with the static loop's removal); e2e/spaced declare
+  their `gate_path_value` scratch local (the resolve-before-export
+  shape unchanged).
+- The mutations test's name-restating comment goes; the body's own
+  precondition message (the unmutated tree must satisfy the
+  statics) already carries it.
+
+### Why
+The Go port accepted two mutants the removed bash rejected, and the
+key-presence machinery cost a hand-rolled decoder the typed fields
+express directly.
+
+### How
+Paired evidence for both new rows, both ways, on this machine's yq
+(mikefarah v4.54.3, the flavor the pre-port yaml.sh ran):
+
+- a second Set up Go step gated always(): yq emits both if values —
+  `always()` then `inputs.use_release_binary != 'true'` — and the
+  bash equality fails; the Go aggregation refuses with
+  "got 'always()\ninputs.use_release_binary != 'true''".
+- the unquoted default: yq's `// ""` collapses the YAML boolean to
+  empty, so the bash compare failed with got ''; the Go tag check
+  refuses with "must default to the string 'false', got false" —
+  the bare spelling against the quoted contract.
+
+### Decisions & trade-offs
+- kind_ocp_version now refuses ANY declared default key, including
+  `default: null` and `default: ''`, which the string-field era and
+  the bash jq-`//` artifact both tolerated: the message's contract
+  is "declares no default", and the fail-closed direction cannot
+  mint a false green.
+
+### Testing / verification
+`go clean -testcache && make test` ok (37/37 mutation rows + the
+holds test); `make lint` 0 issues; `make lint-shell` exit 0 (0.12.0,
+ten files); the full `tools/local-gate.sh all` battery under TMPDIR
+`…/café#dir/` (UTF-8 + `#` + trailing slash): 64 PASS lines, 0 FAIL,
+ALL PASS, the daemon left clean (0 containers); `tokenprobe`
+standalone ALL PASS exit 0 under the same TMPDIR.
+
 ## 2026-12-20 — the conciseness gate's findings, fixed: each comment fact stated once (run_00mxvi3hmm_d649f0c7d550, branch local-gate-testinfra)
 
 **Status:** gate-feedback remediation inside the round's increments

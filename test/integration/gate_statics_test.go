@@ -27,10 +27,11 @@ package integration
 //     and every github.action_path reference pointing at a real
 //     file — run_step asserts wiring per invocation, so a step no
 //     scenario reaches is never statically checked;
-//   - the create/delete defaults: use_release_binary false,
-//     setup-go gated on its absence, the install step's branch
-//     contract, kind_ocp_version present with no YAML default (the
-//     repository-root VERSION file is the single source).
+//   - the create/delete defaults: use_release_binary the string
+//     'false', exactly one Set up Go step gated on its absence, the
+//     install step's branch contract, kind_ocp_version present with
+//     no YAML default (the repository-root VERSION file is the
+//     single source).
 //
 // Each check's why sits with the check itself, in checkGateStatics.
 //
@@ -255,52 +256,28 @@ var gateActionOutputs = map[string][]string{
 }
 
 // gateInputShape/gateStepShape/gateActionShape are the subsets of an
-// action document the check asserts. The forbidden overrides are
-// refused on key PRESENCE, not value: `if: null` decodes into the
-// same nil any as absence, and the gate runs every step
-// unconditionally in its own scratch directory and takes every
-// failure, so a decoded `false` must not read as absence either.
-// hasRun/runNull carry the sequence criterion select(.run != null):
-// a step with an empty-string run is a declared run step; a null or
-// absent run key is not.
+// action document the check asserts. The forbidden overrides and the
+// input default decode into yaml.Node so key PRESENCE is the
+// refusal: a zero node means the key is absent, while `if: null` and
+// `if: false` decode into nodes like any declared override — the gate
+// runs every step unconditionally in its own scratch directory and
+// takes every failure, so a decoded false must not read as absence
+// either. Run is *string: nil covers a missing or null run key (not
+// a run step); a declared empty run is still a run step. The
+// default's node tag keeps the scalar's YAML type.
 type gateInputShape struct {
-	Default string `yaml:"default"`
+	Default yaml.Node `yaml:"default"`
 }
 
 type gateStepShape struct {
 	Name             string            `yaml:"name"`
 	ID               string            `yaml:"id"`
-	Uses             string            `yaml:"uses"`
-	If               any               `yaml:"if"`
+	If               yaml.Node         `yaml:"if"`
 	Shell            string            `yaml:"shell"`
-	Run              string            `yaml:"run"`
-	WorkingDirectory any               `yaml:"working-directory"`
-	ContinueOnError  any               `yaml:"continue-on-error"`
+	Run              *string           `yaml:"run"`
+	WorkingDirectory yaml.Node         `yaml:"working-directory"`
+	ContinueOnError  yaml.Node         `yaml:"continue-on-error"`
 	Env              map[string]string `yaml:"env"`
-
-	hasIf, hasContinueOnError, hasWorkingDirectory bool
-	hasRun, runNull                                bool
-}
-
-// UnmarshalYAML records the key presence the typed fields cannot
-// express, then decodes the values.
-func (s *gateStepShape) UnmarshalYAML(node *yaml.Node) error {
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		key, val := node.Content[i], node.Content[i+1]
-		switch key.Value {
-		case "if":
-			s.hasIf = true
-		case "continue-on-error":
-			s.hasContinueOnError = true
-		case "working-directory":
-			s.hasWorkingDirectory = true
-		case "run":
-			s.hasRun = true
-			s.runNull = val.Tag == "!!null"
-		}
-	}
-	type plain gateStepShape
-	return node.Decode((*plain)(s))
 }
 
 type gateActionShape struct {
@@ -398,6 +375,22 @@ func gateUnmarshalStream(body string, dst any) error {
 	}
 }
 
+// gateYAMLScalar spells a scalar node the way its YAML source does —
+// quoted only when it is a string — keeping the boolean false
+// distinct from the string 'false' in violation text.
+func gateYAMLScalar(n yaml.Node) string {
+	switch {
+	case n.IsZero():
+		return "nothing"
+	case n.Tag == "!!null":
+		return "null"
+	case n.Tag == "!!str":
+		return "'" + n.Value + "'"
+	default:
+		return n.Value
+	}
+}
+
 // checkGateStatics asserts every ported invariant and returns each
 // violation it finds. It takes the bodies so the mutation test can
 // feed deliberate breaks; the real-files test passes the tree's own.
@@ -433,7 +426,7 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 	// scenario run.
 	for i, af := range gateActionFiles {
 		for _, step := range shapes[i].Runs.Steps {
-			if step.hasRun && !step.runNull && strings.Contains(step.Run, "${{") {
+			if step.Run != nil && strings.Contains(*step.Run, "${{") {
 				addf("%s: step '%s' carries a ${{ }} expression inside a run: script — values cross through env: mappings, never script language", path(af.key), step.Name)
 			}
 		}
@@ -496,7 +489,7 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 		// silently never run.
 		var declared []string
 		for _, step := range shape.Runs.Steps {
-			if step.hasRun && !step.runNull {
+			if step.Run != nil {
 				declared = append(declared, step.Name)
 			}
 		}
@@ -517,7 +510,7 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 		}
 
 		for _, step := range shape.Runs.Steps {
-			if !step.hasRun || step.runNull {
+			if step.Run == nil {
 				continue
 			}
 			gateCheckStep(af.name, step, yml, declaredInputs, declaredIDs, addf)
@@ -545,27 +538,31 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 		}
 		shape := shapes[i]
 		yml := path(af.key)
-		if got := shape.Inputs["use_release_binary"].Default; got != "false" {
-			addf("%s: use_release_binary must default to false, got '%s'", yml, got)
+		// The default must be the YAML string 'false': the node tag
+		// refuses the boolean spelling, which a plain string field
+		// would decode to the same text.
+		if n := shape.Inputs["use_release_binary"].Default; n.Tag != "!!str" || n.Value != "false" {
+			addf("%s: use_release_binary must default to the string 'false', got %s", yml, gateYAMLScalar(n))
 		}
-		setupIf := ""
+		// Exactly one Set up Go step, carrying this gate: every step
+		// of that name contributes its if to the compare, so a second
+		// such step fails it whatever its gate reads.
+		var setupIfs []string
 		for _, step := range shape.Runs.Steps {
 			if step.Name == "Set up Go" {
-				if s, ok := step.If.(string); ok {
-					setupIf = s
-				}
+				setupIfs = append(setupIfs, step.If.Value)
 			}
 		}
-		if setupIf != "inputs.use_release_binary != 'true'" {
-			addf("%s: setup-go must run only when release-binary installation is not selected, got '%s'", yml, setupIf)
+		if got := strings.Join(setupIfs, "\n"); got != "inputs.use_release_binary != 'true'" {
+			addf("%s: setup-go must run only when release-binary installation is not selected, got '%s'", yml, got)
 		}
 		// Shape only: the executable branch contract (which installer
 		// runs, and what a checksum failure does) is the smoke
 		// scenario's install probe, which stays live.
-		installRun := ""
+		var installRun string
 		for _, step := range shape.Runs.Steps {
-			if step.Name == "Install kind-ocp" {
-				installRun = step.Run
+			if step.Name == "Install kind-ocp" && step.Run != nil {
+				installRun = *step.Run
 			}
 		}
 		for _, want := range []string{
@@ -581,8 +578,8 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 		}
 		// The single-source invariant: kind_ocp_version declares no
 		// YAML default; the input stays (the explicit override).
-		if got := shape.Inputs["kind_ocp_version"].Default; got != "" {
-			addf("%s: the kind_ocp_version input must declare no default (got '%s') — the repository-root VERSION file is the single source, and a YAML default would shadow it", yml, got)
+		if n := shape.Inputs["kind_ocp_version"].Default; !n.IsZero() {
+			addf("%s: the kind_ocp_version input must declare no default (got %s) — the repository-root VERSION file is the single source, and a YAML default would shadow it", yml, gateYAMLScalar(n))
 		}
 		if _, ok := shape.Inputs["kind_ocp_version"]; !ok {
 			addf("%s: the kind_ocp_version input is missing — the explicit override is the action's contract", yml)
@@ -600,13 +597,13 @@ func gateCheckStep(action string, step gateStepShape, yml string, declaredInputs
 	if step.Shell != "bash" {
 		addf("%s: step '%s' must declare shell: bash (got '%s') — the gate runs scripts through bash", yml, step.Name, step.Shell)
 	}
-	if step.hasIf {
+	if !step.If.IsZero() {
 		addf("%s: step '%s' carries an if: condition — the gate runs every step unconditionally and would ignore it", yml, step.Name)
 	}
-	if step.hasContinueOnError {
+	if !step.ContinueOnError.IsZero() {
 		addf("%s: step '%s' carries continue-on-error: — the gate takes every failure and would ignore the override", yml, step.Name)
 	}
-	if step.hasWorkingDirectory {
+	if !step.WorkingDirectory.IsZero() {
 		addf("%s: step '%s' carries working-directory: — the gate runs every step in its own scratch directory and would ignore it", yml, step.Name)
 	}
 	recordedEnv, ok := gateStepEnv[key]
@@ -638,7 +635,7 @@ func gateCheckStep(action string, step gateStepShape, yml string, declaredInputs
 		recordedKeys[strings.SplitN(kv, "=", 2)[0]] = true
 	}
 	seen := map[string]bool{}
-	for _, ref := range gateEnvTokenRe.FindAllString(step.Run, -1) {
+	for _, ref := range gateEnvTokenRe.FindAllString(*step.Run, -1) {
 		if seen[ref] {
 			continue
 		}
@@ -698,8 +695,12 @@ func equalStrings(a, b []string) bool {
 // static check.
 func TestLocalGateStaticsHolds(t *testing.T) {
 	for _, ref := range []string{gateVersionRef, gateInstallerRef} {
-		if _, err := os.Stat(ref); err != nil {
+		fi, err := os.Stat(ref)
+		if err != nil {
 			t.Fatalf("stat %s: %v — the recorded ACTION_VERSION_FILE/ACTION_INSTALLER wiring points there", ref, err)
+		}
+		if !fi.Mode().IsRegular() {
+			t.Fatalf("%s is not a regular file — the recorded ACTION_VERSION_FILE/ACTION_INSTALLER wiring points there", ref)
 		}
 	}
 	if violations := checkGateStatics(readGateStatics(t)); len(violations) > 0 {
@@ -757,15 +758,15 @@ var gateStaticsMutations = []struct {
         echo "${INPUT_BOGUS:-}"`, want: "references $INPUT_BOGUS"},
 	{name: "the create outputs section loses an output", file: gateCreateYML, from: "  clusters_file:\n    description: >-\n      Path to the same single-line clusters JSON under RUNNER_TEMP.\n      Use this output with companion actions so raw JSON does not appear\n      in runner-visible with: or env: values.\n    value: ${{ steps.clusters.outputs.clusters_file }}\n", to: "", want: "the outputs section differs from the gate's recorded expectation"},
 	{name: "the delete action declares an output", file: gateDeleteYML, from: "runs:\n  using: composite\n", to: "outputs:\n  stray:\n    description: stray\n    value: x\nruns:\n  using: composite\n", want: "the outputs section differs from the gate's recorded expectation"},
-	{name: "use_release_binary defaults to true", file: gateCreateYML, from: "  use_release_binary:\n    description: >-\n      Install the checksum-verified binary attached to kind_ocp_version\n      instead of building that release from source with go install.\n      Defaults to false.\n    default: 'false'\n", to: "  use_release_binary:\n    description: >-\n      Install the checksum-verified binary attached to kind_ocp_version\n      instead of building that release from source with go install.\n      Defaults to false.\n    default: 'true'\n", want: "use_release_binary must default to false"},
+	{name: "use_release_binary defaults to true", file: gateCreateYML, from: "  use_release_binary:\n    description: >-\n      Install the checksum-verified binary attached to kind_ocp_version\n      instead of building that release from source with go install.\n      Defaults to false.\n    default: 'false'\n", to: "  use_release_binary:\n    description: >-\n      Install the checksum-verified binary attached to kind_ocp_version\n      instead of building that release from source with go install.\n      Defaults to false.\n    default: 'true'\n", want: "use_release_binary must default to the string 'false'"},
+	{name: "use_release_binary's default loses its quotes", file: gateCreateYML, from: "    default: 'false'\n", to: "    default: false\n", want: "use_release_binary must default to the string 'false'"},
 	{name: "setup-go loses its release-binary gate", file: gateCreateYML, from: "    - name: Set up Go\n      if: inputs.use_release_binary != 'true'\n", to: "    - name: Set up Go\n", want: "setup-go must run only when release-binary installation is not selected"},
+	{name: "a second Set up Go step runs under always()", file: gateCreateYML, from: "    - name: Set up Go\n      if: inputs.use_release_binary != 'true'\n", to: "    - name: Set up Go\n      if: always()\n    - name: Set up Go\n      if: inputs.use_release_binary != 'true'\n", want: "setup-go must run only when release-binary installation is not selected"},
 	{name: "the install step loses its opt-in branch", file: gateCreateYML, from: `if [ "${INPUT_USE_RELEASE_BINARY:-false}" = true ]; then`, to: `if [ "${INPUT_USE_RELEASE_BINARY:-false}" = maybe ]; then`, want: "the install step must carry the recorded branch-contract line"},
 	{name: "kind_ocp_version gains a YAML default", file: gateCreateYML, from: "      the `uses:` ref's own tree decides which kind-ocp runs; unset\n      and empty are indistinguishable on a runner, so both resolve\n      the file (a missing, blank, or multiline file is a refusal,\n      never a fallback to the newest release). An explicit value\n      overrides the file and must be a single token of letters,\n      digits, and . _ ~ ^ + < > / = - that is also one URL path:\n      no '.', '..', or empty path segments (CR/LF and every\n      workflow-command byte refused).\n  go_version:\n", to: "      the `uses:` ref's own tree decides which kind-ocp runs; unset\n      and empty are indistinguishable on a runner, so both resolve\n      the file (a missing, blank, or multiline file is a refusal,\n      never a fallback to the newest release). An explicit value\n      overrides the file and must be a single token of letters,\n      digits, and . _ ~ ^ + < > / = - that is also one URL path:\n      no '.', '..', or empty path segments (CR/LF and every\n      workflow-command byte refused).\n    default: 'v0.5.2'\n  go_version:\n", want: "the kind_ocp_version input must declare no default"},
 	{name: "the kind_ocp_version input removed", file: gateCreateYML, from: "  kind_ocp_version:\n    description: >-\n      Released kind-ocp version installed from source by default, or\n      from its verified release asset when use_release_binary is true.\n      Empty resolves the VERSION file bundled with this action's\n      repository root — the single source the release tags ship, so\n      the `uses:` ref's own tree decides which kind-ocp runs; unset\n      and empty are indistinguishable on a runner, so both resolve\n      the file (a missing, blank, or multiline file is a refusal,\n      never a fallback to the newest release). An explicit value\n      overrides the file and must be a single token of letters,\n      digits, and . _ ~ ^ + < > / = - that is also one URL path:\n      no '.', '..', or empty path segments (CR/LF and every\n      workflow-command byte refused).\n  go_version:\n", to: "  go_version:\n", want: "the kind_ocp_version input is missing"},
 }
 
-// TestLocalGateStaticsMutations runs every case in the
-// gateStaticsMutations table.
 func TestLocalGateStaticsMutations(t *testing.T) {
 	base := readGateStatics(t)
 	if violations := checkGateStatics(base); len(violations) > 0 {

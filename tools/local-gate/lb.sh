@@ -173,7 +173,7 @@ gate_lb() {
   #    lookalike — and the recorded binary is unlinked before the
   #    real code runs, so the " (deleted)" strip it relies on is
   #    exercised by that code, not by a fixture-side idiom.
-  local total recorded llog="$GATE_ROOT/lb-linux-comm.log" stop_script
+  local total recorded action yml llog="$GATE_ROOT/lb-linux-comm.log" stop_script
   for action in start-load-balancer stop-load-balancer; do
     yml="$OPERATIVE_ACTIONS/$action/action.yml"
     total="$(grep -c "pgrep -x '" "$yml" || true)"
