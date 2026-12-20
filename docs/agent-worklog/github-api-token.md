@@ -5,6 +5,39 @@ optional credential, and nothing else changes. Standing design:
 docs/design/pins-staleness-job.md (the job's workflow contract);
 PLAN.md §7 holds the round's roadmap item.
 
+## 2026-12-20 — round close: the branch pushed, draft PR #45 at the gate-approved head (run_00mxv05jzy_9e35fc593d75, branch github-api-token)
+
+**Status:** Landed on the round branch  **Commits:** this change's
+docs-only commit, on the pushed `fed19a5` and `451e819`
+
+### What
+The round's landing state, no code change (every gate approved
+exactly `451e819`): the branch pushed, so draft PR #45 carries the
+gate-approved head and stays a draft; the PR number announced in the
+chait kind-ocp room; PLAN.md §7's round item checked off citing the
+PR.
+
+### Why
+The round's landing criterion — origin carries the approved head, the
+draft PR open, the room informed.
+
+### How
+Main moved after gate approval (#43 split local-gate.sh into
+per-scenario files), so PR #45 reads CONFLICTING against main; the
+merge-time integration — the round's gate_pins_resolve and
+gate_tokenprobe into tools/local-gate/yaml.sh — belongs to the
+owner's merge protocol, the same one that merged `0fb021d`.
+
+### Testing / verification
+- Docs-only; no suite re-run. PR #45 verified open, isDraft, head
+  `451e819`.
+
+### Follow-ups
+- The gates' non-blocking findings stay deferred: review's
+  non-ErrNotExist lookup-error coverage and increment-4 wording,
+  concise's three comment tightenings, security's broader token-scope
+  mutation.
+
 ## 2026-12-19 — concise-gate fix: the 0fb021d conflict resolution redone (run_00mxv05jzy_9e35fc593d75, branch github-api-token)
 
 **Status:** gate-feedback remediation inside the round's increments
