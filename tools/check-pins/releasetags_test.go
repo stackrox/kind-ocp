@@ -763,6 +763,64 @@ func TestCheckReleaseTagPinsOLMOperatorImage(t *testing.T) {
 	}
 }
 
+// TestCheckReleaseTagPinsOLMCarriedDigest pins the mapping mechanism
+// the live coverage guard stands on: a digest the map holds — a
+// superseded release's pair carried beside the compiled one, here a
+// fixture pair — maps the tag's frozen digest to its operator pin,
+// while a digest the map does not hold yields no operator pin at all:
+// the coverage loses the image silently, which is why the guard, not
+// a red scan, must catch a missing carry.
+func TestCheckReleaseTagPinsOLMCarriedDigest(t *testing.T) {
+	carriedDigest := strings.Repeat("3", 64)
+	carriedImage := "quay.io/fixture/olm-carried@sha256:" + strings.Repeat("4", 64)
+	olmManifestImagePins[carriedDigest] = carriedImage
+	defer delete(olmManifestImagePins, carriedDigest)
+	operatorURL, _, _, err := digestcheck.PinnedDigestURL(carriedImage)
+	if err != nil {
+		t.Fatalf("the carried fixture image does not parse: %v", err)
+	}
+	// The tags' own spelling: the frozen digest as a bare hex literal
+	// in the olm layer's table.
+	tagFiles := func(digest string) map[string]fakeResponse {
+		return map[string]fakeResponse{
+			releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
+			kindOCPTarballURL + "v9.8.7": {status: 200, body: tagTarball("v9.8.7", map[string]string{
+				"internal/layers/olm/olm.go": "package olm\n\n" +
+					"var reviewedReleaseDigests = map[string]string{\n" +
+					fmt.Sprintf("\tolmManifest: %q,\n", digest) +
+					"}\n",
+			})},
+			operatorURL: {status: 200, body: manifestWithLayers("canned carried-digest fixture body")},
+		}
+	}
+
+	entries := checkReleaseTagPins(context.Background(), &fakeTransport{queues: map[string][]fakeResponse{}, files: tagFiles(carriedDigest)})
+	if len(entries) != 1 {
+		t.Fatalf("the phase returned %d entries, want one", len(entries))
+	}
+	if got, want := entries[0].pins[0], carriedImage+" (internal/layers/olm/olm.go)"; got != want {
+		t.Errorf("the carried digest's pin line is %q, want %q", got, want)
+	}
+	if entries[0].outcome.state != stateCurrent {
+		t.Errorf("the carried digest's tag is %v (%s), want current", entries[0].outcome.state, entries[0].outcome.reason)
+	}
+
+	unmapped := &fakeTransport{queues: map[string][]fakeResponse{}, files: tagFiles(strings.Repeat("5", 64))}
+	entries = checkReleaseTagPins(context.Background(), unmapped)
+	if len(entries) != 1 {
+		t.Fatalf("the phase returned %d entries, want one", len(entries))
+	}
+	if got, want := entries[0].pins[0], "none found — the scan covers full host/repo@sha256:<64hex> string literals, Floating/Digest pin-table pairs, and the reviewed OLM manifest digest in the tag's non-test Go source"; got != want {
+		t.Errorf("the unmapped digest's pin line is %q, want the none-found line", got)
+	}
+	if entries[0].outcome.state != stateCurrent {
+		t.Errorf("the unmapped digest's tag is %v, want current — a dropped mapping is silent, never a failure", entries[0].outcome.state)
+	}
+	if unmapped.requested(operatorURL) {
+		t.Error("the unmapped digest's operator image was resolved, want no pin derived from it")
+	}
+}
+
 // releaseTagCannedFiles serves the release-tag coverage's reads for
 // the run-level report: a listing whose drafts, prereleases, and
 // non-release names stay out — the prerelease v9.9.10 and the draft

@@ -1049,6 +1049,28 @@ func ReviewedReleaseDigests() map[string]string {
 	return maps.Clone(reviewedReleaseDigests)
 }
 
+// olmManifestImagePins maps every reviewed olm.yaml digest a published
+// kind-ocp tag freezes to the operator image those verified bytes
+// deploy: a tag pins its OLM release by manifest digest alone — the
+// image its Deployments run appears as no literal in the tag's source
+// — so the nightly's released-tag scan resolves the image through
+// this table. When DefaultVersion moves, KEEP the superseded pair
+// beside the new one: published tags still freeze the old release,
+// and dropping the pair silently ends their coverage. Override
+// digests never land here — a version or local-file override
+// verifies its bytes against the effective table (manifestDigests),
+// never the compiled review.
+var olmManifestImagePins = map[string]string{
+	reviewedReleaseDigests[olmManifest]: DefaultOperatorImage,
+}
+
+// ManifestImagePins returns a copy of the reviewed olm.yaml digests'
+// operator-image pins, so the released-tag scan and its coverage
+// guard read the table without being able to modify it.
+func ManifestImagePins() map[string]string {
+	return maps.Clone(olmManifestImagePins)
+}
+
 // verifyReviewedDigest refuses manifest bytes that are not the reviewed
 // ones, against the caller's effective table — the compiled digests for
 // the default release, the settings' digests for an override — so every

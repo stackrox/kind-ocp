@@ -1,0 +1,86 @@
+# OLM digest-map coverage guard
+
+The nightly's released-tag scan maps a published tag's frozen reviewed
+`olm.yaml` digest to the operator image those bytes deploy; this file
+records the round that gave that table a canonical home, a carry rule,
+and the coverage guard. Standing behavior lives in PLAN §7's round
+item and the table's own comment (internal/layers/olm).
+
+## 2026-12-21 — Increment 1: the table's canonical home and the carry rule (round run_00mxwpyq7f_8e3bde5c90ea, branch olm-digest-map-guard)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- internal/layers/olm: `olmManifestImagePins` — every reviewed
+  `olm.yaml` digest a published kind-ocp tag freezes, mapped to the
+  operator image those verified bytes deploy — with `ManifestImagePins()`
+  returning a copy. It sits beside `reviewedReleaseDigests`, the table
+  its current pair derives from, and holds one pair today (the
+  compiled default release's): no entries for OLM releases no
+  released tag freezes.
+- The table comment is the carry rule's one home: when `DefaultVersion`
+  moves, the superseded digest→image pair stays beside the new one —
+  published tags still freeze the old release, and dropping the pair
+  silently ends their coverage. The shortcut comment that marked the
+  gap in tools/check-pins is gone; the bump-time obligation now lives
+  where the bumper edits (the release-review tables), not in the
+  scanning tool.
+- The override fact is fixed in the same comment (scope's correction of
+  the objective's wording): version and local-file overrides verify
+  their bytes against the effective table (`manifestDigests`), never
+  the compiled review — the compiled review is what keys this table
+  and what `checkOLM`'s live-asset check reads; wiring settings into
+  it would break both.
+- tools/check-pins: `olmManifestImagePins` is now a package-level copy
+  of `olm.ManifestImagePins()` — the seam the tests inject fixture
+  pairs into; the scan code and the phase's report text are unchanged.
+- releasetags_test.go: `TestCheckReleaseTagPinsOLMCarriedDigest` — a
+  fixture carried pair maps a tag's frozen bare-hex digest to its
+  operator pin (pin line and current outcome asserted); a digest the
+  table does not hold yields the none-found pin line, a current
+  outcome, and no resolution of any operator image — the silent drop,
+  pinned hermetically, that increment 2's live guard reddens at a
+  real bump.
+- docs/PLAN.md: the round item with its three-increment checklist;
+  the stray `=======` line the #47 merge left between roadmap items
+  (zero markers at f043df0, one at 2ee6769) is removed.
+
+### Why
+Wishlist-triage residue 1 (ledger kind-ocp-repo.md:3213, 2026-12-19):
+the table mapped only the CURRENT default release's digest, nothing
+could go red when `DefaultVersion` moved ahead of the next release,
+and the latest tag's frozen digest would silently drop out of nightly
+coverage — bounded by the next release, the blind-window class the
+wishlist-1 round closed for the pin tables.
+
+### Decisions & trade-offs
+- The table lives in the olm package behind an exported accessor
+  because increment 2's live guard must read the compiled table from
+  test/integration and tools/check-pins is package main, not
+  importable: the accessor is the smallest bridge. The alternative —
+  the guard re-deriving the table from `ReviewedReleaseDigests` plus
+  `DefaultOperatorImage` — cannot see carried pairs, which after a
+  bump exist nowhere else, and the guard must catch exactly those.
+  No create/verify/preflight code reads the table: no olm-layer
+  behavior change.
+- check-pins keeps a package-level copy rather than calling the
+  accessor at scan time so the hermetic suite can inject fixture
+  pairs; the nightly binary initializes once at startup.
+
+### Testing / verification
+- `go test ./tools/check-pins/` green, including the existing
+  mapping test (the compiled pair through the copy) and both new legs.
+- `make test` green (49 test-bearing packages), `make lint` 0 issues,
+  gofmt clean.
+- Mutation check for the guard's target: the unmapped leg IS the
+  window — with the carried pair absent from the table, the tag's
+  frozen digest produces no operator pin and no resolution, exactly
+  the silent coverage loss the live guard must fail on.
+
+### Follow-ups
+- Increment 2: the live coverage guard in test/integration
+  (SHARD_1_TESTS, partition contract, fail-hard discovery).
+- Increment 3: the both-paths verification test in the olm suite.
+- Round close: push, DRAFT PR, chait posting — merge order queues
+  with #40 (laptop) and the commentary sweep (last).

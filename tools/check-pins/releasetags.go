@@ -338,19 +338,11 @@ func extractPinnedRefs(ctx context.Context, tarball []byte) ([]pinnedRefLocation
 
 var pairDigestValue = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
-// Maps the reviewed olm.yaml digest a released tag's olm layer freezes
-// to the operator image those verified bytes deploy: the tag's source
-// pins the release by manifest digest alone — the image its
-// Deployments run never appears as a literal — and the OLM source
-// check verifies the manifest still hashes to that digest in the same
-// run, so a tag freezing the same digest deploys the same image.
-//
-// shortcut: only the default release's olm.yaml digest is mapped; when
-// DefaultVersion moves, carry the superseded digest→image pair here so
-// tags pinning the old release keep their coverage.
-var olmManifestImagePins = map[string]string{
-	olm.ReviewedReleaseDigests()[olmOlmFile]: olm.DefaultOperatorImage,
-}
+// olm.ManifestImagePins holds the reviewed olm.yaml digests'
+// operator-image pins and their carry rule beside the release review
+// the table derives from; the package-level copy is the seam the
+// tests inject fixture pairs into.
+var olmManifestImagePins = olm.ManifestImagePins()
 
 // Extracts every digest-pinned image reference from one Go source
 // file: full host/repo@sha256:<64hex> literals, pin-table
