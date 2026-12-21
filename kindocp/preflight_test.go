@@ -31,9 +31,6 @@ import (
 // fail a create whose pins it could not classify, block a reused
 // cluster's reconcile over a registry verdict alone).
 
-// probeLayer is a fake layer carrying digest-pinned registry images
-// for the preflight; images, when set, is what PinnedImages returns
-// unless pinnedFunc replaces the whole call.
 type probeLayer struct {
 	recordingLayer
 	images     []layers.PinnedImage
@@ -48,8 +45,6 @@ func (l *probeLayer) PinnedImages(ctx context.Context, env layers.Env) ([]layers
 	return l.images, l.imagesErr
 }
 
-// digestResolverFake records every resolved reference and answers the
-// resolutions it was seeded with (Resolvable for anything unseeded).
 type digestResolverFake struct {
 	mu          sync.Mutex
 	refs        []string
@@ -81,16 +76,13 @@ func (f *digestResolverFake) resolved() []string {
 // ref the refusal tests resolve as Missing.
 var deadDigest = strings.Repeat("d", 64)
 
-// createdNames returns the clusters the fake provisioner created, so
-// the refusal tests prove nothing was provisioned.
+// createdNames lets the refusal tests prove nothing was provisioned.
 func (f *fakeProvisioner) createdNames() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.created)
 }
 
-// A missing digest refuses the create before anything is provisioned,
-// naming the layer and the digest and the remedy.
 func TestCreateRefusesAMissingDigestBeforeProvisioning(t *testing.T) {
 	cfg := testConfig(t, 1, "full")
 	prov := newFakeProvisioner()
@@ -120,9 +112,8 @@ func TestCreateRefusesAMissingDigestBeforeProvisioning(t *testing.T) {
 	}
 }
 
-// A not-anonymously-pullable digest refuses the create the same way:
-// kind nodes pull anonymously, so a pin the registry will not serve
-// anonymously fails every create at rollout.
+// Kind nodes pull anonymously, so a pin the registry will not
+// serve anonymously fails every create at rollout.
 func TestCreateRefusesAnUnpullableDigest(t *testing.T) {
 	cfg := testConfig(t, 1, "full")
 	prov := newFakeProvisioner()
@@ -150,13 +141,10 @@ func TestCreateRefusesAnUnpullableDigest(t *testing.T) {
 
 // The fresh clusters' kind node image governs whether a refusable
 // verdict is conclusive: the stock image's nodes must pull every
-// deployed pin anonymously at rollout, so a dead pin there is a
-// certain failure and refuses fast (previous tests); a custom image
-// can carry preloaded images and the layers' pods pull IfNotPresent,
-// so the same dead pin may start from the node's own image cache —
-// the probe cannot see a node image's contents, so the same answers
-// stay advisory there. Both policies run over the same missing
-// deployed pin.
+// deployed pin anonymously at rollout, so a dead pin there refuses
+// fast; a custom image can carry preloaded images and the layers'
+// pods pull IfNotPresent, and the probe cannot see a node image's
+// contents, so the same answers stay advisory there.
 func TestCreateGovernsRefusableAnswersByTheFreshNodeImage(t *testing.T) {
 	for name, resolution := range map[string]digestcheck.Resolution{
 		"an anonymous denial": digestcheck.Unpullable,
@@ -212,14 +200,12 @@ func TestCreateGovernsRefusableAnswersByTheFreshNodeImage(t *testing.T) {
 	}
 }
 
-// The build and in-node pull policies differ on both refusable
-// answers. The host's docker build pulls build inputs with its own
-// credential store, and BuildKit can use the exact digest the host
-// already holds when the remote lookup fails — so a registry that
-// gates anonymous reads, or garbage-collected the digest, does not
-// refuse the create over a host-only build input: the build may still
-// succeed. Kind nodes pull deployed pins anonymously (previous
-// tests), so the same answers refuse there.
+// The host's docker build pulls build inputs with its own credential
+// store, and BuildKit can use the exact digest the host already
+// holds when the remote lookup fails — so a gated or
+// garbage-collected digest does not refuse the create over a
+// host-only build input: the build may still succeed. Kind nodes
+// pull deployed pins anonymously, so the same answers refuse there.
 func TestCreateTreatsRefusableAnswersAsAdvisoryOnlyForHostPulledInputs(t *testing.T) {
 	for name, resolution := range map[string]digestcheck.Resolution{
 		"an anonymous denial": digestcheck.Unpullable,
@@ -307,9 +293,6 @@ func TestCreateReturnsTheFirstConclusiveRefusalWithoutWaitingBehindAStalledProbe
 	if created := prov.createdNames(); len(created) != 0 {
 		t.Errorf("the refused create provisioned %v", created)
 	}
-	// Every planned ref is attempted whatever any other registry
-	// does: the stalled probe runs to its hold independently of the
-	// dead one's verdict.
 	select {
 	case <-started:
 	case <-time.After(10 * time.Second):
@@ -349,7 +332,7 @@ func TestCreateProceedsWhenTheProbeCannotClassify(t *testing.T) {
 // replaces the compiled pin in the probe set, and the refusal names
 // the override the run would deploy. The override lives on a
 // reviewed registry, so the preflight reads it — mirror-hosted
-// overrides are never read (next test).
+// overrides are never read.
 func TestCreateProbesTheResolvedSettings(t *testing.T) {
 	cfg := testConfig(t, 1, "full")
 	override := "quay.io/corp/service-ca-operator@sha256:" + deadDigest
@@ -380,11 +363,10 @@ func TestCreateProbesTheResolvedSettings(t *testing.T) {
 }
 
 // A mirror-hosted override is never read: no request leaves the
-// machine (the resolver fake is the proof — it records every ref the
-// preflight would resolve), the pin stays advisory whatever its pull
-// policy, and the create proceeds. A configured reference must not
-// direct CLI egress to an unreviewed host, and a verdict from the
-// CLI's network path is not the nodes'.
+// machine, the pin stays advisory whatever its pull policy, and
+// the create proceeds. A configured reference must not direct CLI
+// egress to an unreviewed host, and a verdict from the CLI's
+// network path is not the nodes'.
 func TestCreateSkipsAMirrorOverride(t *testing.T) {
 	cfg := testConfig(t, 1, "full")
 	override := "mirror.example.com/corp/service-ca-operator@sha256:" + deadDigest
@@ -550,8 +532,6 @@ func TestCreateFullProfileProbesTheBuiltinsPins(t *testing.T) {
 		t.Errorf("the full-profile probe set carries %d unique refs; update this pin list and the design record when the boundary changes", len(got))
 	}
 
-	// The builder's anonymous denial is advisory: the host build may
-	// authenticate, so the probe alone refuses nothing.
 	builderDenied := newTestClient(t, cfg, builtin.NewRegistry(), newFakeProvisioner())
 	builderDenied.resolveDigest = (&digestResolverFake{resolutions: map[string]digestcheck.Resolution{
 		monitoringpins.BuilderImage: digestcheck.Unpullable,
@@ -564,7 +544,6 @@ func TestCreateFullProfileProbesTheBuiltinsPins(t *testing.T) {
 		t.Fatalf("a builder-only anonymous denial refused the create: %v", err)
 	}
 
-	// A deployed pin's denial is conclusive and names the pin.
 	deployedDenied := newTestClient(t, cfg, builtin.NewRegistry(), newFakeProvisioner())
 	deployedDenied.resolveDigest = (&digestResolverFake{resolutions: map[string]digestcheck.Resolution{
 		monitoringpins.PrometheusImage: digestcheck.Unpullable,
@@ -686,8 +665,6 @@ func (h *captureHandler) Handle(_ context.Context, r slog.Record) error {
 func (h *captureHandler) WithAttrs(attrs []slog.Attr) slog.Handler { return h }
 func (h *captureHandler) WithGroup(name string) slog.Handler       { return h }
 
-// waitForEntry scans the captured log entries until one contains
-// want, proving the logging side ran.
 func waitForEntry(t *testing.T, entries chan string, want string) {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
@@ -719,16 +696,13 @@ func TestCreateGovernsASharedReferenceByItsDeployedUse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			shared := "quay.io/example/shared@sha256:" + strings.Repeat("7", 64)
 
-			// run drives one create over two layers that both pin
-			// shared: one host-pulls it (a build's FROM base), one
-			// deploys it. hostFirst releases the host-pulled use
-			// immediately and holds the deployed use until the
-			// advisory warning was logged — so the deployed use is
-			// provably the second one the preflight sees; otherwise
-			// the deployed use arrives first and the host-pulled one
-			// never arrives at all before the refusal. Returns the
-			// create's error and the references the resolver was
-			// asked about.
+			// run drives one create over two layers that both pin shared:
+			// one host-pulls it (a build's FROM base), one deploys it.
+			// hostFirst releases the host-pulled use immediately and holds
+			// the deployed use until the advisory warning was logged — so
+			// the deployed use is provably the second one the preflight
+			// sees; otherwise the deployed use arrives first and the
+			// host-pulled one never arrives at all before the refusal.
 			run := func(t *testing.T, hostFirst bool) ([]string, error) {
 				t.Helper()
 				cfg := testConfig(t, 1, "full")
@@ -780,9 +754,6 @@ func TestCreateGovernsASharedReferenceByItsDeployedUse(t *testing.T) {
 					errCh <- err
 				}()
 				if hostFirst {
-					// The host-pulled use arrives, its advisory is
-					// warned — and only then does the deployed use
-					// arrive, after the warning was already logged.
 					waitForEntry(t, logs.entries, advisoryPrefix(resolution))
 					close(held)
 				}
@@ -894,14 +865,9 @@ func TestCreateWaitsForRemainingCollectorsAfterAnAdvisoryMerge(t *testing.T) {
 				_, err := client.Create(ctx)
 				errCh <- err
 			}()
-			// The host-pulled use arrives first and earns its advisory.
 			waitForEntry(t, logs.entries, advisoryPrefix(resolution))
-			// Then the deployed use arrives; over a custom node image
-			// its re-run verdict stays advisory.
 			close(deployedGate)
 			waitForEntry(t, logs.entries, "custom kind node image may already carry the exact digest")
-			// Only now may the last collector report, and its error
-			// still refuses the create.
 			close(independentGate)
 			select {
 			case err := <-errCh:
@@ -933,8 +899,6 @@ func advisoryPrefix(resolution digestcheck.Resolution) string {
 	return "not anonymously pullable"
 }
 
-// refusalWhy is the refusal fragment a deployed use of one resolution
-// earns.
 func refusalWhy(resolution digestcheck.Resolution) string {
 	if resolution == digestcheck.Missing {
 		return "manifest is unknown"
@@ -942,8 +906,6 @@ func refusalWhy(resolution digestcheck.Resolution) string {
 	return "not anonymously pullable"
 }
 
-// alwaysClosed returns a channel that reads without blocking, for a
-// fake call that must not gate.
 func alwaysClosed() chan struct{} {
 	c := make(chan struct{})
 	close(c)
@@ -1035,7 +997,7 @@ func TestCreateProbesOnlyPlansThatProvisionAFreshCluster(t *testing.T) {
 
 	t.Run("a fresh sibling keeps the refusal for the whole run", func(t *testing.T) {
 		cfg := testConfig(t, 2, "full")
-		prov := newFakeProvisioner("p-1") // p-1 exists; p-2 is fresh
+		prov := newFakeProvisioner("p-1")
 		client := newTestClient(t, cfg, newReg(t), prov)
 		resolver := &digestResolverFake{resolutions: map[string]digestcheck.Resolution{dead: digestcheck.Missing}}
 		client.resolveDigest = resolver.resolve

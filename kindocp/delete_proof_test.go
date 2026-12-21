@@ -1,13 +1,9 @@
 package kindocp
 
-// The delete proof loads the candidate's exported kubeconfig as
-// untrusted data: kind preserves the user fields of the admin.conf
-// inside the candidate's control-plane node, so the export can carry
-// an exec credential plugin, a host file reference, or a proxy or TLS
-// override. Every such field refuses the run before any credential
-// resolution or request — a candidate on the wrong daemon cannot
-// execute, read, or route on this machine before the ownership
-// comparison refuses the delete.
+// The candidate's exported kubeconfig is untrusted data: kind
+// preserves the admin.conf user fields inside the node, so every
+// field kind's own writer does not write must refuse the run
+// before any credential resolution or request.
 
 import (
 	"context"
@@ -33,14 +29,8 @@ import (
 	"github.com/stackrox/kind-ocp/layers"
 )
 
-// liveInstanceID is the kube-system UID the proof apiserver double
-// serves: the recorded identity a proven candidate must match.
 const liveInstanceID = "uid-live-instance"
 
-// proofFixtures starts an https apiserver double answering the
-// kube-system namespace read and returns the good-shape kubeconfig
-// content pointing at it, a counter of requests that reached it, and a
-// path the exec-plugin rows use as their run sentinel.
 func proofFixtures(t *testing.T) (goodContent string, originHits *atomic.Int32, sentinel string) {
 	t.Helper()
 	originHits = &atomic.Int32{}
@@ -92,8 +82,6 @@ users:
 	return goodContent, originHits, filepath.Join(t.TempDir(), "exec-ran")
 }
 
-// addUserField inserts a YAML fragment as another field of the user
-// section; addClusterField the same for the cluster section.
 func addUserField(base, extra string) string {
 	return strings.Replace(base, "    client-key-data: ", "    "+extra+"    client-key-data: ", 1)
 }
@@ -102,10 +90,6 @@ func addClusterField(base, extra string) string {
 	return strings.Replace(base, "    certificate-authority-data: ", "    "+extra+"    certificate-authority-data: ", 1)
 }
 
-// refuseUntrustedExport runs one Delete whose candidate exports the
-// given hostile kubeconfig content and asserts the security bar: the
-// refusal wraps ErrUnproven, names the refused field, deletes nothing,
-// and leaves the record and the tree intact.
 func refuseUntrustedExport(t *testing.T, hostile string, wantField string) {
 	t.Helper()
 	cfg := testConfig(t, 1, "minimal")
@@ -149,11 +133,7 @@ func TestDeleteProofLoadsTheExportAsUntrustedData(t *testing.T) {
       args:
       - ` + sentinel + "\n"
 
-	// The good shape — exactly what kind's export writes — is the
-	// ordinary proof, and it keeps working: the restricted reader
-	// reads the candidate's identity through the live endpoint and
-	// the delete proceeds.
-	t.Run("the kind shape proves and deletes", func(t *testing.T) {
+	t.Run("kind's exact export shape proves and deletes", func(t *testing.T) {
 		cfg := testConfig(t, 1, "minimal")
 		prov := newFakeProvisioner("p-1")
 		prov.exportContent = good
@@ -175,8 +155,6 @@ func TestDeleteProofLoadsTheExportAsUntrustedData(t *testing.T) {
 	t.Run("an exec credential plugin refuses before anything runs", func(t *testing.T) {
 		originHits.Store(0)
 		refuseUntrustedExport(t, addUserField(good, execPlugin), "exec credential plugin")
-		// The refusal preceded any credential resolution: the plugin
-		// never ran on this machine.
 		if _, serr := os.Stat(sentinel); serr == nil {
 			t.Error("the exec credential plugin ran (its sentinel exists); the refusal must precede any credential resolution")
 		}
@@ -219,11 +197,9 @@ func TestDeleteProofLoadsTheExportAsUntrustedData(t *testing.T) {
 	})
 
 	t.Run("a malformed export refuses without quoting its content", func(t *testing.T) {
-		// A duplicate-name export fails at load, and client-go's
-		// conversion error prints every colliding entry — credentials
-		// included. The refusal must still fire (ErrUnproven, nothing
-		// deleted, records intact) while quoting none of it: the CLI
-		// prints this error.
+		// client-go's conversion error prints every colliding entry,
+		// credentials included, and the CLI surfaces this error
+		// verbatim.
 		cfg := testConfig(t, 1, "minimal")
 		prov := newFakeProvisioner("p-1")
 		prov.exportContent = strings.Replace(good, "users:\n- name: kind-p-1\n", "users:\n- name: kind-p-1\n- name: kind-p-1\n  user:\n    token: candidate-secret-token-value\n", 1)
@@ -253,9 +229,6 @@ func TestDeleteProofLoadsTheExportAsUntrustedData(t *testing.T) {
 	})
 
 	t.Run("recover deletes without loading the export", func(t *testing.T) {
-		// --recover waives the proof, so the hostile export is never
-		// even requested: the recovery path keeps its contract and
-		// gains no new way to run foreign data.
 		cfg := testConfig(t, 1, "minimal")
 		prov := newFakeProvisioner("p-1")
 		prov.exportContent = addUserField(good, execPlugin)

@@ -18,9 +18,6 @@ import (
 	"github.com/stackrox/kind-ocp/layers"
 )
 
-// concurrentLayer is a recording layer safe for the concurrent wave:
-// every cluster applies its layers at the same time, so everything it
-// touches is mutex-guarded.
 type concurrentLayer struct {
 	name string
 
@@ -102,8 +99,6 @@ func (l *rendezvousLayer) Apply(_ context.Context, env layers.Env) error {
 
 func (l *rendezvousLayer) Verify(_ context.Context, _ layers.Env) error { return nil }
 
-// newConcurrentClient builds a client whose count clusters all apply
-// one layer under profile full.
 func newConcurrentClient(t *testing.T, count int, layer layers.Layer) *Client {
 	t.Helper()
 	cfg := testConfig(t, count, "full")
@@ -145,10 +140,6 @@ func TestCreateConcurrentClustersCompleteStateIsolated(t *testing.T) {
 		t.Errorf("layer applied to %v, want all three clusters", applied)
 	}
 
-	// Per-cluster state isolation: each cluster's kubeconfig is its own
-	// file under its own directory. (CheckKubeconfig returns the
-	// walk-resolved path — on macOS /var is a symlink the walk
-	// resolves away.)
 	for _, name := range []string{"p-1", "p-2", "p-3"} {
 		kc, err := client.store.CheckKubeconfig(name)
 		if err != nil {
@@ -253,7 +244,6 @@ func TestCreateClusterOneFailureAggregatesWithTheWave(t *testing.T) {
 	if err == nil {
 		t.Fatal("create succeeded over two failing clusters, want an aggregate error")
 	}
-	// Plan order: cluster p-1's failure is named before cluster p-3's.
 	msg := err.Error()
 	i1 := strings.Index(msg, "cluster p-1")
 	i3 := strings.Index(msg, "cluster p-3")
@@ -311,7 +301,6 @@ func TestCreateRaisesHostLimitsOncePerRun(t *testing.T) {
 	}
 }
 
-// hostRaisingProvisioner records the host-limit capability's calls.
 type hostRaisingProvisioner struct {
 	*fakeProvisioner
 	raised int

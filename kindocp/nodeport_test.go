@@ -30,17 +30,12 @@ import (
 	"github.com/stackrox/kind-ocp/provider"
 )
 
-// probeCall records one ProbeTCPFromNode invocation.
 type probeCall struct {
 	cluster string
 	addr    netip.Addr
 	port    int
 }
 
-// tcpProbeProvisioner is a fakeProvisioner that also implements
-// provider.TCPProber and provider.ControlPlaneAPIEndpointResolver: it
-// records connects, can fail one source cluster's, can run a hook per
-// probe, and answers corroboration from tables the tests plant.
 type tcpProbeProvisioner struct {
 	*fakeProvisioner
 	mu           sync.Mutex
@@ -77,9 +72,6 @@ func (p *tcpProbeProvisioner) ProbeTCPFromNode(_ context.Context, cluster string
 	return nil
 }
 
-// ControlPlaneAPIEndpoints implements
-// provider.ControlPlaneAPIEndpointResolver: the endpoints the tests
-// planted for a cluster, or an error where they planted one.
 func (p *tcpProbeProvisioner) ControlPlaneAPIEndpoints(_ context.Context, cluster string) ([]netip.AddrPort, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -106,10 +98,6 @@ func (p *tcpProbeProvisioner) resolutionList() []string {
 	return append([]string(nil), p.resolved...)
 }
 
-// nodePortClientset builds the fake apiserver one cluster needs: a
-// Ready node, kube-system with the instance ID, the kubernetes
-// service's EndpointSlice at nodeIP, and a create-reactor that
-// allocates the node port. extra plants hostile or leftover state.
 func nodePortClientset(nodeIP string, nodePort int32, extra func(*fake.Clientset)) *fake.Clientset {
 	cs := clientsetFor(testInstanceID, corev1.ConditionTrue)
 	_ = cs.Tracker().Add(&discoveryv1.EndpointSlice{
@@ -147,9 +135,6 @@ func nodePortClientset(nodeIP string, nodePort int32, extra func(*fake.Clientset
 
 func ptrTo[T any](v T) *T { return &v }
 
-// nodePortTestClient builds a client over two clusters backed by
-// tcpProbeProvisioner, each with its own fake apiserver. The fakes are
-// returned too, keyed by cluster name, so tests can inspect residue.
 func nodePortTestClient(t *testing.T, tweak func(cs *fake.Clientset, cluster string)) (*Client, *tcpProbeProvisioner, map[string]*fake.Clientset) {
 	t.Helper()
 	cfg := testConfig(t, 2, "minimal")
@@ -182,7 +167,6 @@ func nodePortTestClient(t *testing.T, tweak func(cs *fake.Clientset, cluster str
 	return client, prov, byCluster
 }
 
-// crossClusterLines collects the cross-cluster check's lines.
 func crossClusterLines(results []CheckResult) []CheckResult {
 	var out []CheckResult
 	for _, r := range results {
@@ -193,8 +177,6 @@ func crossClusterLines(results []CheckResult) []CheckResult {
 	return out
 }
 
-// probeNamespaces returns the names of every namespace on cs carrying
-// the probe prefix — the check's residue signature.
 func probeNamespaces(t *testing.T, cs *fake.Clientset) []string {
 	t.Helper()
 	list, err := cs.CoreV1().Namespaces().List(context.Background(), metav1.ListOptions{})
@@ -210,8 +192,6 @@ func probeNamespaces(t *testing.T, cs *fake.Clientset) []string {
 	return out
 }
 
-// assertNoProbeResidue fails when any namespace carrying the probe
-// prefix remains on any of the clusters.
 func assertNoProbeResidue(t *testing.T, byCluster map[string]*fake.Clientset) {
 	t.Helper()
 	for name, cs := range byCluster {
@@ -285,9 +265,6 @@ func TestVerifyCrossClusterNodePortPassesBothPairs(t *testing.T) {
 		t.Errorf("endpoint corroborations = %v, want one per target cluster [p-1 p-2]", resolved)
 	}
 
-	// The Service the check created is selectorless NodePort and its
-	// EndpointSlice points at the apiserver endpoint, under the label
-	// kube-proxy resolves slices by.
 	mu.Lock()
 	nsName := p2Namespace
 	mu.Unlock()
@@ -374,15 +351,13 @@ func TestVerifyCrossClusterNodePortSkipsWithoutAPIEndpointResolver(t *testing.T)
 			t.Errorf("line for %s = %s (%s), want SKIP naming the missing API-endpoint capability", line.Cluster, line.Status, line.Detail)
 		}
 	}
-	// No connect ran either: no target was ever prepared.
 	if probes := prov.inner.probeList(); len(probes) != 0 {
 		t.Errorf("probes = %+v, want none under a skipped check", probes)
 	}
 }
 
-// probeOnlyProvisioner delegates the lifecycle and the TCP-probe
-// capability and deliberately hides the API-endpoint one — a runtime
-// that can connect but not corroborate.
+// probeOnlyProvisioner deliberately hides the API-endpoint
+// capability — a runtime that can connect but not corroborate.
 type probeOnlyProvisioner struct {
 	inner *tcpProbeProvisioner
 }
@@ -468,7 +443,6 @@ func TestVerifyCrossClusterNodePortTargetPrepFailure(t *testing.T) {
 			t.Errorf("line for %s = %s (%s), want FAIL naming the unprepared p-2", line.Cluster, line.Status, line.Detail)
 		}
 	}
-	// The check does not spend its probes on a run already failed.
 	if probes := prov.probeList(); len(probes) != 0 {
 		t.Errorf("probes = %+v, want none when a target failed preparation", probes)
 	}
@@ -555,8 +529,6 @@ func TestVerifyCrossClusterNodePortRefusesUncorroboratedEndpoint(t *testing.T) {
 			if line.Status != StatusFail || !strings.Contains(line.Detail, "p-2") {
 				t.Errorf("line for %s = %s (%s), want FAIL naming the refused target p-2", line.Cluster, line.Status, line.Detail)
 			}
-			// The refusal names both endpoints, so a human can see
-			// what pointed where.
 			for _, substr := range []string{"203.0.113.10:6443", "not one of the control-plane API endpoints", "10.42.0.2:6443"} {
 				if !strings.Contains(line.Detail, substr) {
 					t.Errorf("line for %s (%s) does not mention %q", line.Cluster, line.Detail, substr)
@@ -646,8 +618,6 @@ func TestVerifyCrossClusterNodePortRefusesUnmatchedBackendPort(t *testing.T) {
 			if line.Status != StatusFail || !strings.Contains(line.Detail, "p-2") {
 				t.Errorf("line for %s = %s (%s), want FAIL naming the refused target p-2", line.Cluster, line.Status, line.Detail)
 			}
-			// The refusal names both endpoints, so a human can see
-			// what pointed where.
 			for _, substr := range []string{"10.42.0.2:8443", "not one of the control-plane API endpoints", "10.42.0.2:6443"} {
 				if !strings.Contains(line.Detail, substr) {
 					t.Errorf("line for %s (%s) does not mention %q", line.Cluster, line.Detail, substr)
@@ -798,8 +768,8 @@ func TestVerifyCrossClusterNodePortReportsLeftBehindNamespace(t *testing.T) {
 func TestVerifyCrossClusterNodePortSparesForeignNamespaces(t *testing.T) {
 	client, _, byCluster := nodePortTestClient(t, func(cs *fake.Clientset, cluster string) {
 		if cluster == "p-1" {
-			// The residue a killed run of the old, fixed-name design
-			// would leave, plus a lookalike of the generated shape.
+			// A bare-prefix name and a lookalike of the generated shape —
+			// foreign residue the check must not touch.
 			_ = cs.Tracker().Add(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: checkNamespacePrefix}})
 			_ = cs.Tracker().Add(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: checkNamespacePrefix + "-0123456789ab"}})
 		}
@@ -818,8 +788,6 @@ func TestVerifyCrossClusterNodePortSparesForeignNamespaces(t *testing.T) {
 			t.Errorf("line for %s = %s (%s), want PASS over the foreign lookalikes", line.Cluster, line.Status, line.Detail)
 		}
 	}
-	// The foreign namespaces survive untouched; only the check's own
-	// (differently random) namespace came and went.
 	left := probeNamespaces(t, byCluster["p-1"])
 	want := []string{checkNamespacePrefix, checkNamespacePrefix + "-0123456789ab"}
 	if !reflect.DeepEqual(left, want) {
@@ -840,9 +808,6 @@ func TestCrossClusterUnverifiedClusterSkips(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	// Between create and verify, p-2's cluster is replaced under the
-	// same name: its kube-system namespace answers with a new UID, so
-	// verify's identity check fails for p-2.
 	byCluster["p-2"].PrependReactor("get", "namespaces", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		if action.(k8stesting.GetAction).GetName() != "kube-system" {
 			return false, nil, nil
@@ -973,8 +938,6 @@ func TestVerifyCrossClusterNodePortRefusesSwappedKubeconfig(t *testing.T) {
 		if name == "" {
 			return nil, fmt.Errorf("no fake apiserver for kubeconfig %s", path)
 		}
-		// Guarded: create's wave constructs both clusters' clientsets
-		// at the same time.
 		callsMu.Lock()
 		calls[name]++
 		swapped := name == "p-2" && calls["p-2"] >= 3
@@ -1006,8 +969,6 @@ func TestVerifyCrossClusterNodePortRefusesSwappedKubeconfig(t *testing.T) {
 			t.Errorf("line for %s = %s (%s), want FAIL naming the swapped kubeconfig on p-2", line.Cluster, line.Status, line.Detail)
 		}
 	}
-	// The replacement cluster was read (the identity re-check) but
-	// never mutated: no create or delete reached it.
 	for _, a := range replacement.Actions() {
 		if a.GetVerb() == "create" || a.GetVerb() == "delete" {
 			t.Errorf("the replacement cluster saw %s %s; the refusal must gate every mutation", a.GetVerb(), a.GetResource().Resource)
@@ -1032,9 +993,6 @@ func TestVerifyCrossClusterNodePortSparesReplacedProbeNamespace(t *testing.T) {
 		unrelatedService = "unrelated-service"
 	)
 
-	// replaceWith lands the out-of-band replacement: the namespace is
-	// removed and re-created under the same name with a new UID,
-	// carrying an unrelated object of its own.
 	replaceWith := func(cs *fake.Clientset, ns string) {
 		_ = cs.Tracker().Delete(corev1.SchemeGroupVersion.WithResource("namespaces"), "", ns)
 		_ = cs.Tracker().Add(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns, UID: replacementUID}})
@@ -1043,9 +1001,6 @@ func TestVerifyCrossClusterNodePortSparesReplacedProbeNamespace(t *testing.T) {
 		}})
 	}
 
-	// assertReplacementIntact pins what every subtest must leave
-	// behind: exactly the replacement under the probe name, and the
-	// unrelated object in it. It returns the replacement's name.
 	assertReplacementIntact := func(t *testing.T, cs *fake.Clientset) string {
 		t.Helper()
 		left := probeNamespaces(t, cs)
@@ -1066,9 +1021,6 @@ func TestVerifyCrossClusterNodePortSparesReplacedProbeNamespace(t *testing.T) {
 		return nsName
 	}
 
-	// assertNoProbeChildren pins that nothing of the check's remains
-	// in the replacement: the child Service name answers NotFound and
-	// no EndpointSlice of the check's is left.
 	assertNoProbeChildren := func(t *testing.T, cs *fake.Clientset, nsName string) {
 		t.Helper()
 		ctx := context.Background()
@@ -1115,9 +1067,6 @@ func TestVerifyCrossClusterNodePortSparesReplacedProbeNamespace(t *testing.T) {
 			t.Fatalf("verify: %v", err)
 		}
 		for _, line := range crossClusterLines(results) {
-			// The preparation refused to finish against the
-			// replacement and its residue was cleaned by UID: the line
-			// FAILs on the preparation, never on state left behind.
 			if line.Status != StatusFail || !strings.Contains(line.Detail, "replaced while the check ran") {
 				t.Errorf("line for %s = %s (%s), want FAIL naming the replaced namespace", line.Cluster, line.Status, line.Detail)
 			}
@@ -1221,8 +1170,6 @@ func TestVerifyCrossClusterNodePortSparesReplacedProbeNamespace(t *testing.T) {
 			}
 		}
 		nsName := assertReplacementIntact(t, byCluster["p-1"])
-		// Only a marker-matched child is this check's to remove: the
-		// foreign holder survives the resolution untouched.
 		svc, err := byCluster["p-1"].CoreV1().Services(nsName).Get(ctx, nodePortService, metav1.GetOptions{})
 		if err != nil || string(svc.UID) != "uid-foreign-service" {
 			t.Errorf("the foreign service under the child's name = (UID %q, %v), want it untouched", svc.UID, err)
@@ -1282,9 +1229,6 @@ func TestVerifyCrossClusterNodePortReportsRefusedNamespaceDelete(t *testing.T) {
 			}
 		}
 	}
-	// The namespace is still served and still whole: the 409 must not
-	// send the cleanup down the replacement path, where it would strip
-	// the check's children out of the check's own namespace.
 	left := probeNamespaces(t, byCluster["p-1"])
 	if len(left) != 1 {
 		t.Fatalf("prefix namespaces on p-1 = %v, want the refused-delete residue reported, not silently passed over", left)
@@ -1321,7 +1265,6 @@ func TestVerifyCrossClusterNodePortConfirmsChildRemoval(t *testing.T) {
 		enforceDeleteUID(cs, "namespaces")
 		enforceDeleteUID(cs, "services")
 		enforceDeleteUID(cs, "endpointslices")
-		// Both children carry known UIDs (their creates answer).
 		cs.PrependReactor("create", "services", func(action k8stesting.Action) (bool, runtime.Object, error) {
 			action.(k8stesting.CreateAction).GetObject().(*corev1.Service).UID = probeServiceUID
 			return false, nil, nil
@@ -1437,7 +1380,6 @@ func TestCleanNodePortTargetIssuesEveryChildDeleteUnderTheDeadline(t *testing.T)
 		case "DELETE /api/v1/namespaces/" + nsName:
 			recordDelete(&nsDeletes)
 		case "GET /api/v1/namespaces/" + nsName:
-			// A different instance holds the name: the children path.
 			writeObject(w, &corev1.Namespace{
 				TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Namespace"},
 				ObjectMeta: metav1.ObjectMeta{Name: nsName, UID: replacementNsUID},
@@ -1596,9 +1538,6 @@ func TestCleanNodePortTargetStartsChildrenOnAFreshDeadline(t *testing.T) {
 			recordDelete(&nsDeletes)
 			w.WriteHeader(http.StatusOK)
 		case "GET /api/v1/namespaces/" + nsName:
-			// A different instance holds the name — the children
-			// path — answered only after most of the cleanup
-			// deadline is spent.
 			time.Sleep(nsConfirmDelay)
 			writeObject(w, &corev1.Namespace{
 				TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Namespace"},
@@ -1641,9 +1580,6 @@ func TestCleanNodePortTargetStartsChildrenOnAFreshDeadline(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	// The clientset speaks JSON for this test's apiserver, like the
-	// sibling-starvation regression above (the typed client's default
-	// is protobuf, which the UID-precondition assertions decode).
 	cs, err := kubernetes.NewForConfig(&rest.Config{Host: srv.URL, ContentType: "application/json"})
 	if err != nil {
 		t.Fatalf("building the apiserver client: %v", err)
@@ -1716,8 +1652,6 @@ func TestVerifyCrossClusterNodePortReportsUndeterminedChild(t *testing.T) {
 			}
 			return true, nil, errors.New("net/http: request canceled (Client.Timeout exceeded while reading body)")
 		})
-		// The cleanup's resolving read of that child cannot say what
-		// the name holds.
 		cs.PrependReactor("get", "services", func(action k8stesting.Action) (bool, runtime.Object, error) {
 			get := action.(k8stesting.GetAction)
 			if get.GetName() != nodePortService || !strings.HasPrefix(get.GetNamespace(), checkNamespacePrefix+"-") {
@@ -1805,8 +1739,6 @@ func TestVerifyCrossClusterNodePortNamesFailedChildDelete(t *testing.T) {
 			action.(k8stesting.CreateAction).GetObject().(*corev1.Service).UID = probeServiceUID
 			return false, nil, nil
 		})
-		// The replacement lands at the last child write, so the
-		// cleanup must take the children path.
 		cs.PrependReactor("create", "endpointslices", func(action k8stesting.Action) (bool, runtime.Object, error) {
 			create := action.(k8stesting.CreateAction)
 			create.GetObject().(*discoveryv1.EndpointSlice).UID = probeSliceUID
@@ -1846,8 +1778,6 @@ func TestVerifyCrossClusterNodePortNamesFailedChildDelete(t *testing.T) {
 			}
 		}
 	}
-	// The replacement is the only prefix namespace left on p-1, and
-	// its name is the namespace the failed delete must carry.
 	left := probeNamespaces(t, byCluster["p-1"])
 	if len(left) != 1 {
 		t.Fatalf("prefix namespaces on p-1 = %v, want exactly the replacement", left)
@@ -1861,7 +1791,6 @@ func TestVerifyCrossClusterNodePortNamesFailedChildDelete(t *testing.T) {
 	}
 }
 
-// crossClusterDetail returns one cluster's cross-cluster line detail.
 func crossClusterDetail(results []CheckResult, cluster string) string {
 	for _, line := range crossClusterLines(results) {
 		if line.Cluster == cluster {
@@ -1925,7 +1854,6 @@ func TestVerifyCrossClusterNodePortRefusesWritingIntoReplacedNamespace(t *testin
 	}
 }
 
-// metaOf adapts a runtime object from the tracker to its metadata.
 func metaOf(obj runtime.Object) (metav1.Object, error) {
 	meta, ok := obj.(metav1.Object)
 	if !ok {
