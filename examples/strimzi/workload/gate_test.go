@@ -27,8 +27,7 @@ import (
 // and this fixture drives the real deploy functions for the
 // properties a table cannot see. The fake does not model server-side
 // apply — the preservation of the pool's foreign fields through a
-// real apply is proven on the real cluster (PLAN §10). No Docker, no
-// network.
+// real apply is proven on the real cluster (PLAN §10). No Docker.
 
 // fakeAPIServer is an in-memory apiserver carrying the API surface
 // the workload gate touches.
@@ -93,8 +92,7 @@ func newFakeAPIServer(t *testing.T) *fakeAPIServer {
 	return api
 }
 
-// Object paths — the keys the fixed reads and the recorded calls
-// share.
+// The keys the fixed reads and the recorded calls share.
 func groupPath(groupVersion, resource, name string) string {
 	return "/apis/" + groupVersion + "/namespaces/" + olm.OperatorNamespace + "/" + resource + "/" + name
 }

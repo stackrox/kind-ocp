@@ -47,7 +47,6 @@ func TestLoadFileRefusesFloatLiterals(t *testing.T) {
 	}
 }
 
-// Integer-resolving scalars are unaffected by the gate.
 func TestLoadFileAcceptsIntegerLiterals(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -195,7 +194,7 @@ layers:
 	}
 }
 
-// fileGate must decode the same node tree File does: a field the
+// The mirror must decode the same node tree File does: a field the
 // mirror skips changes which files LoadFile accepts — see
 // refuseFloatLiterals for why. This walk fails as soon as File grows
 // a field the mirror forgets.

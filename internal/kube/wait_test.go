@@ -154,7 +154,8 @@ func TestWaitForCRDsEstablished(t *testing.T) {
 			calls++
 			return nil, apierrors.NewNotFound(crdGVR.GroupResource(), name)
 		}}}
-		// Longer than one poll interval, so the retry is observable.
+		// Longer than one poll interval, so the retry is observable;
+		// the UID-gone retry below uses the same budget.
 		err := WaitForCRDsEstablished(context.Background(), dyn, 1500*time.Millisecond,
 			[]string{"olmconfigs.operators.coreos.com"})
 		if err == nil || !strings.Contains(err.Error(), "not found") {

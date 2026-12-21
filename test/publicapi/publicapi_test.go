@@ -393,7 +393,7 @@ func TestPublicAPILifecycle(t *testing.T) {
 	}
 	for _, r := range results {
 		if r.Check == "cross-cluster-nodeport" {
-			continue // asserted explicitly below: single cluster → SKIP
+			continue
 		}
 		if r.Status != kindocp.StatusPass {
 			t.Errorf("check %s/%s = %s (%s), want PASS", r.Cluster, r.Check, r.Status, r.Detail)

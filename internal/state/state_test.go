@@ -1652,8 +1652,8 @@ func TestRemovalRefusesReplacedRoot(t *testing.T) {
 		}
 	})
 
-	// Renames preserve identity, so a tree moved away and restored
-	// stays pinned: refusals must target replacements, not restores.
+	// Renames preserve identity: refusals must target replacements,
+	// not restores.
 	t.Run("a tree moved away and restored stays pinned", func(t *testing.T) {
 		dir := t.TempDir()
 		root := filepath.Join(dir, "state", "p")

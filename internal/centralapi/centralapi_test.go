@@ -70,9 +70,7 @@ func TestNewRefusesUnusableTrust(t *testing.T) {
 	}
 }
 
-// Do sends the admin credentials only to the verified peer and
-// reports non-200 answers with their status and body: the calls both
-// consumers compose branch on those errors.
+// The calls both consumers compose branch on these errors.
 func TestDoSurfacesNonOKAnswers(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusConflict)

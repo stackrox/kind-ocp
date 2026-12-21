@@ -144,8 +144,8 @@ func TestLoadOrCreateAdminPasswordCreatesThenReuses(t *testing.T) {
 	}
 }
 
-// An existing credential file that is not private is refused before it
-// is read: another local user could have written — or read — it.
+// Refused before it is read: another local user could have written —
+// or read — it.
 func TestLoadOrCreateAdminPasswordRefusesAPermissiveExistingFile(t *testing.T) {
 	work := t.TempDir()
 	path := filepath.Join(work, adminPasswordFile)
@@ -160,9 +160,8 @@ func TestLoadOrCreateAdminPasswordRefusesAPermissiveExistingFile(t *testing.T) {
 	}
 }
 
-// A symlinked credential file is refused, not followed, even when the
-// target is a private file this user owns: whatever left the link
-// could repoint it.
+// Refused, not followed, even when the target is a private file this
+// user owns: whatever left the link could repoint it.
 func TestLoadOrCreateAdminPasswordRefusesASymlinkedFile(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")
@@ -423,10 +422,9 @@ func TestCheckValuesOverrides(t *testing.T) {
 	})
 }
 
-// An override may not point into the example's own work directory: the
-// run rewrites that tree, so an override there would not survive the
-// run that accepted it. Every shape here must be refused at startup,
-// with the refused input left unchanged.
+// The run rewrites the example's own work tree, so an override there
+// would not survive the run that accepted it. Every shape here must
+// be refused at startup, with the refused input left unchanged.
 func TestCheckValuesOverridesRefusesTheWorkDirectory(t *testing.T) {
 	assertRefused := func(t *testing.T, flag string, cfg *config.Config, override string, content []byte) {
 		var central, sensor string
@@ -526,7 +524,6 @@ func TestCheckValuesOverridesRefusesTheWorkDirectory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Spell the workspace's own base directory in the other case.
 		spelled := filepath.Join(
 			filepath.Dir(filepath.Dir(work)),
 			strings.ToUpper(filepath.Base(filepath.Dir(work))),
@@ -579,8 +576,7 @@ func TestCheckValuesOverridesRefusesTheWorkDirectory(t *testing.T) {
 	})
 }
 
-// An override may not point into this prefix's kind-ocp state
-// directory either: the run rewrites that tree and `kind-ocp delete`
+// The run rewrites the prefix's state tree and `kind-ocp delete`
 // removes it outright. Every shape here must be refused at startup
 // with the file left unchanged.
 func TestCheckValuesOverridesRefusesTheStateDirectory(t *testing.T) {
@@ -646,7 +642,6 @@ func TestCheckValuesOverridesRefusesTheStateDirectory(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(cfg.StateRoot, cfg.Prefix), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		// Spell the state tree's own prefix directory in the other case.
 		spelled := filepath.Join(cfg.StateRoot, strings.ToUpper(cfg.Prefix), "my-sensor.yaml")
 		if err := os.WriteFile(spelled, userValues, 0o600); err != nil {
 			t.Fatal(err)
@@ -708,11 +703,10 @@ func TestCheckValuesOverridesRefusesTheStateDirectory(t *testing.T) {
 	})
 }
 
-// A values override must be one independent file: a hard link's other
-// name can be a file the run rewrites in place, and the startup check
-// cannot enumerate a file's other names. Every multiply-linked values
-// file is refused, the refusal naming the remedy, an independent copy
-// (cp, not ln).
+// A hard link's other name can be a file the run rewrites in place,
+// and the startup check cannot enumerate a file's other names. Every
+// multiply-linked values file is refused, the refusal naming the
+// remedy, an independent copy (cp, not ln).
 func TestCheckValuesOverridesRefusesAHardLinkedFile(t *testing.T) {
 	userValues := []byte("image:\n  main:\n    fullRef: my-registry.example.com/stackrox/main:my-branch\n")
 
@@ -841,10 +835,9 @@ func TestUpgradeInstallOrdersValuesFiles(t *testing.T) {
 	}
 }
 
-// A values path containing a comma is refused before helm runs: helm
-// parses each -f argument as a comma-separated list (verified against
-// helm v4.3.1), so a checked pathname like "/tmp/weird,name/x" would
-// make helm load the different, unchecked files "/tmp/weird" and
+// helm parses each -f argument as a comma-separated list (verified
+// against helm v4.3.1), so a checked pathname like "/tmp/weird,name/x"
+// would make helm load the different, unchecked files "/tmp/weird" and
 // "name/x".
 func TestUpgradeInstallRefusesACommaInAValuesPath(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
@@ -871,9 +864,8 @@ func TestUpgradeInstallRefusesACommaInAValuesPath(t *testing.T) {
 	}
 }
 
-// helm's own output is never surfaced: its diagnostics quote
-// values-file content verbatim, and the values files carry the admin
-// password and the registration secret.
+// helm's diagnostics quote values-file content verbatim, and the
+// values files carry the admin password and the registration secret.
 func TestUpgradeInstallDoesNotSurfaceHelmOutput(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no POSIX sh available")

@@ -281,8 +281,7 @@ func TestDecide(t *testing.T) {
 		{
 			// The Route's own refusal outranks the input-dependent one:
 			// a disabled backend is refused on the Route's face, before
-			// the domain read the loop no longer needs — which is what
-			// lets the loop revoke it without that read.
+			// the domain read the loop no longer needs.
 			name: "a zero weight outranks a missing domain source",
 			route: testRoute("offhostless", func(r *route) {
 				r.Spec.To.Weight = int64Ptr(0)
@@ -303,8 +302,7 @@ func TestDecide(t *testing.T) {
 		},
 		{
 			// A verdict the backend's own state settles needs no
-			// domain read, which is what lets the loop revoke it
-			// without that read.
+			// domain read.
 			name:       "a missing backend outranks a missing domain source",
 			route:      testRoute("nobackendhostless", nil),
 			svc:        nil,
@@ -471,10 +469,10 @@ func TestAlternateBackendsRefusalNamesTheCause(t *testing.T) {
 	}
 }
 
-// routeOnlyRefusal is decide's head: the refusals the Route's own
-// fields name, nothing that needs a cluster input. The loop resolves
-// these before any read, so the boundary itself is a pinned contract:
-// an input-dependent refusal must not become a face refusal (the loop
+// decide's head: the refusals the Route's own fields name, nothing
+// that needs a cluster input. The loop resolves these before any
+// read, so the boundary itself is a pinned contract: an
+// input-dependent refusal must not become a face refusal (the loop
 // would refuse without reading the inputs that could yet heal), nor a
 // face refusal input-dependent (a failed read could leave its
 // exposure standing).
@@ -570,12 +568,12 @@ func TestRouteOnlyRefusal(t *testing.T) {
 	}
 }
 
-// backendRefusal is decide's middle: the refusals the Route's backend
-// names, nothing that needs the domain read. The loop resolves these
-// before that read, so the boundary itself is a pinned contract: the
-// no-domain refusal must not become a backend refusal (the loop would
-// refuse a Route whose backend is fine without reading the domain that
-// could yet admit it), nor a backend refusal depend on the domain (a
+// decide's middle: the refusals the Route's backend names, nothing
+// that needs the domain read. The loop resolves these before that
+// read, so the boundary itself is a pinned contract: the no-domain
+// refusal must not become a backend refusal (the loop would refuse a
+// Route whose backend is fine without reading the domain that could
+// yet admit it), nor a backend refusal depend on the domain (a
 // failing domain read could leave its exposure standing).
 func TestBackendRefusal(t *testing.T) {
 	cases := []struct {
@@ -771,9 +769,6 @@ func TestServiceMatches(t *testing.T) {
 		{raw: map[string]any{"spec": map[string]any{"type": "NodePort", "selector": map[string]any{"app": "other"}, "ports": []any{map[string]any{"port": 80, "targetPort": "webhttp", "protocol": "TCP"}}}}},
 		{raw: map[string]any{"spec": map[string]any{"type": "NodePort", "selector": map[string]any{"app": "web"}, "ports": []any{map[string]any{"port": 8080, "targetPort": "webhttp", "protocol": "TCP"}}}}},
 		{raw: map[string]any{"spec": map[string]any{"type": "NodePort", "selector": map[string]any{"app": "web"}, "ports": []any{map[string]any{"port": 80, "targetPort": "other", "protocol": "TCP"}}}}},
-		// The transport is part of the match: a stored non-TCP port
-		// under the shim's own Service is drift the update repairs,
-		// not a settled exposure.
 		{raw: map[string]any{"spec": map[string]any{"type": "NodePort", "selector": map[string]any{"app": "web"}, "ports": []any{map[string]any{"port": 80, "targetPort": "webhttp", "protocol": "UDP"}}}}},
 		{raw: map[string]any{"spec": map[string]any{"type": "NodePort", "selector": map[string]any{"app": "web"}, "ports": []any{
 			map[string]any{"port": 80, "targetPort": "webhttp", "protocol": "TCP"}, map[string]any{"port": 443, "targetPort": 8443}}}}},

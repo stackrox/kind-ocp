@@ -99,8 +99,8 @@ func newFakeAPIServer(t *testing.T) *fakeAPIServer {
 	return api
 }
 
-// Object paths — the keys the store, the fixed responses, and the
-// recorded calls share.
+// The keys the store, the fixed responses, and the recorded
+// calls share.
 func namespacePath(name string) string { return "/api/v1/namespaces/" + name }
 
 // corePath is the path of one of the catalog server's core objects:

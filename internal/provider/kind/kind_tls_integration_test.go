@@ -275,9 +275,7 @@ func (f *tlsDockerAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// hasClusterLabelFilter reports whether a containers/json request
-// carried the kind cluster label filter, the one line of daemon-side
-// filtering the handoff relies on.
+// The one line of daemon-side filtering the handoff relies on.
 func hasClusterLabelFilter(rawQuery, cluster string) bool {
 	vals, err := url.ParseQuery(rawQuery)
 	if err != nil {

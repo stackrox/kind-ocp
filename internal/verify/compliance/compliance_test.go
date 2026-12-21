@@ -149,10 +149,6 @@ func newFakeServiceCA(t *testing.T) *fakeServiceCA {
 	}
 }
 
-// publishServiceCA turns the fake into a service-ca cluster: the
-// signing bundle ConfigMap the layer's operand publishes is served,
-// and the signer mints the proof's serving-cert secret once the
-// operator's Deployment exists.
 func (a *fakeAPIServer) publishServiceCA(ca *fakeServiceCA) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

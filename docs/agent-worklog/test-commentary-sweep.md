@@ -571,6 +571,90 @@ shrank to the truth, per the review's instruction.
   lead-ins in driver, helm, and waits tests, stay parked for
   increment 9's dedup pass as the gates routed them.
 
+## 2026-12-21 — Increment 9: cross-file dedup and the round close (round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** Implemented; gate cycle pending  **Commits:** this commit
+
+### What
+- The dedup pass over the swept set, 13 files: 1,024 comment lines →
+  994 (plus the increment-8 rework's main_test.go 48 → 49). Every
+  changed line a comment or a cut comment's blank. No Test renames,
+  no case-label folds, no Makefile change. Counting method,
+  canonical here: go/scanner COMMENT-token lines; the raw `//` grep
+  over the same files reads 1,031 → 1,001, the seven-line gap being
+  `//` inside string literals (three in helm, two each in centralapi
+  and kind_tls), unchanged by the pass.
+- Cross-file families deduped to one canonical copy:
+  - the domain-read revocation clause ("which is what lets the loop
+    revoke it without that read") keeps its canonical home on
+    TestLoopDisabledHostlessRouteIsRevokedWhenTheDomainReadFails and
+    is cut from TestDecide's two table-case comments;
+  - the transport-match why stays on TestLoopProtocolRefusalAndDrift
+    and is cut from TestServiceMatches's drifted-fixture case;
+  - the changed-backend stale-admission state is stated once (the
+    parenthetical NodePort/status form), the abstract restatement
+    cut;
+  - the cross-cluster `continue` pointer stays at
+    TestPublicAPILifecycleOnlyProvisioner, cut at
+    TestPublicAPILifecycle.
+- Every gate-routed finding folded in: loop_test's ghost subject at
+  line 26 (the field is checkDeletePreconditions), the
+  name-restating lead-ins on the two domain-read family Tests and on
+  strictint's integer-literals doc (cut, or started at the why),
+  helm's seven prose lead-ins restating their Test names (started at
+  the why) and its "Spell the … in the other case" twins (the case
+  names and ToUpper carry them), gate_test's "No Docker, no network"
+  corrected to "No Docker." (the fake apiserver serves over loopback
+  TCP, so "no network" was false), the two "Object paths" section
+  headers reduced to their coupling fact (gate_test, driver_test),
+  centralapi's TestDoSurfacesNonOKAnswers kept only the
+  consumer-branching why, kind_tls's hasClusterLabelFilter kept only
+  the daemon-side-filtering why, state's rename case dropped the
+  label restatement, wait's parallel-CRD retry note extended to name
+  the UID-gone retry's 1,500 ms budget (timeouts unchanged),
+  compliance's publishServiceCA doc deleted (the serviceCA field doc
+  is canonical), and review's loop P3: the next-pass narration
+  before the stale-admission recovery pass deleted.
+- Venue call, the round-wide parked family: a Test doc may open with
+  its own Test name — the "TestX pins Y:" anchor prefix, ~368 sites,
+  the standing style triaged before increment 1 and approved in
+  every increment — or start at the why, but must not open with a
+  different identifier, which reads as a doc for that identifier. On
+  that rule the four subject-named docs (routeOnlyRefusal,
+  backendRefusal, fileGate, ResolveDir) folded to the why-first
+  form, and driver's and waits' anchor-form docs and helm's
+  re-anchored -f-ordering doc stay. The conditional round-wide
+  anchor fold (the increment-3 note) never triggered; folding 368
+  approved sites at the closing increment would re-open every gated
+  file with no restoration budget left.
+- gate_test's bounded-context pair (runGate, runDeploySource)
+  reviewed and kept: distinct whys (the gate only reads vs the
+  deploy that could hold a 15-minute wait) sharing one consequence
+  clause.
+
+### Why
+Increment 9 is the round's planned dedup pass: one canonical copy
+per repeated family plus every finding the gates parked at recorded
+lines — the file-by-file increments left the cross-file repeats for
+this pass.
+
+### Testing / verification
+- `go build ./...`, `go vet ./...`, `go vet -tags integration
+  ./test/...` clean; `go test -count=1 ./...` green (49 packages);
+  `gofmt -l` empty over every touched tree; TestCIContractHolds
+  green (nothing renamed, so the shard partition needs no Makefile
+  change).
+- Token-level audit (go/scanner, comments dropped) over all 13
+  changed files vs 0618f0f: identical token streams — no directive,
+  assertion, literal, or coverage change.
+- Round close: scratch/ and /tmp/opencode/verify-tok removed; branch
+  pushed; draft PR opened (never marked ready); the PR number
+  announced in the chait kind-ocp room.
+
+### Follow-ups
+- None: the round's nine increments are complete. Merge order stays
+  last of the wave, by design.
+
 ## 2026-12-21 — Increment 8 rework: the exporter's mux doc claims only its true coverage (review, round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
 
 **Status:** implemented; gate cycle continues  **Commits:** this commit

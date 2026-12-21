@@ -12,9 +12,8 @@ import (
 // The creating and no-alias walks' policies are pinned where their
 // callers live (internal/state, examples/stackrox).
 
-// ResolveDir never writes and never adopts: it answers where an existing
-// directory sits, without depending on entries another local user can
-// substitute.
+// Answers where an existing directory sits, without depending on
+// entries another local user can substitute.
 func TestResolveDirResolvesWithoutCreating(t *testing.T) {
 	base := t.TempDir()
 	target := filepath.Join(base, "real-home", "state")

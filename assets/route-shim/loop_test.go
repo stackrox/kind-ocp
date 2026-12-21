@@ -23,7 +23,7 @@ type fakeAPI struct {
 	objects  map[string]map[string]any // object path → object
 	calls    []string                  // "METHOD path" of every request, in order
 	nextPort int64
-	// serviceDeletePrecondition, when set, is checked on every Service
+	// checkDeletePreconditions, when set, is checked on every Service
 	// delete: a body whose preconditions.uid disagrees with the stored
 	// uid is refused, the way the real apiserver refuses.
 	checkDeletePreconditions bool
@@ -692,9 +692,8 @@ func TestLoopAlternateBackendsRefusalRemovesTheOwnedNodePort(t *testing.T) {
 	}
 }
 
-// A disabled hostless Route is revoked without consulting the domain
-// read: the verdict names spec.to.weight alone, so a failing read
-// cannot leave the exposure standing until it heals.
+// The verdict names spec.to.weight alone, so a failing read cannot
+// leave the exposure standing until it heals.
 func TestLoopDisabledHostlessRouteIsRevokedWhenTheDomainReadFails(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -871,9 +870,8 @@ func TestLoopSelectorlessBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 	}
 }
 
-// A failed read over an unchanged backend is not a revocation: the
-// standing NodePort still serves what the Route selects, so the pass
-// reports the read's own failure for the next pass to retry and
+// The standing NodePort still serves what the Route selects, so the
+// pass reports the read's own failure for the next pass to retry and
 // writes nothing. Revocation is drift-gated, not read-failure-gated.
 func TestLoopUnchangedBackendKeepsItsNodePortWhenTheDomainReadFails(t *testing.T) {
 	api, client := newFakeAPI(t)
@@ -928,10 +926,9 @@ func TestLoopUnchangedBackendKeepsItsNodePortWhenTheDomainReadFails(t *testing.T
 // revocation's status write can lose a conflict, and the stale
 // admission it leaves behind (the NodePort gone, the status still
 // claiming it) must not outlive it: a later pass re-derives the
-// refusal from current state — no owned exposure plus a stored
-// admission — instead of deferring to the removal that already
-// happened. The refusal is the read's own failure, distinct from
-// NoDomainSource: the source was never read.
+// refusal from current state instead of deferring to the removal
+// that already happened. The refusal is the read's own failure,
+// distinct from NoDomainSource: the source was never read.
 func TestLoopChangedBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -976,8 +973,6 @@ func TestLoopChangedBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 		t.Fatalf("premise broken: condition = %+v, want the stale admission still standing after the conflicted status write", cond)
 	}
 
-	// A later pass, the domain read still failing and no conflict
-	// injected.
 	if err := runPass(ctx, s); err != nil {
 		t.Fatalf("reconciling the stale-admitted Route over the failed domain read: %v", err)
 	}
