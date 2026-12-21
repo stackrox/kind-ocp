@@ -6,10 +6,86 @@ records the round that gave that table a canonical home, a carry rule,
 and the coverage guard. Standing behavior lives in PLAN §7's round
 item and the table's own comment (internal/layers/olm).
 
+## 2026-12-21 — Increment 2: the live coverage guard (round run_00mxwpyq7f_8e3bde5c90ea, branch olm-digest-map-guard)
+
+**Status:** implemented; gate cycle continues
+**Commits:** see the branch
+
+### What
+- test/integration/olmdigestmapguard_test.go:
+  `TestOLMDigestMapCoversLatestReleasedTag` — the guard's live leg. It
+  discovers the latest published tag from the GitHub API with the
+  released-tag scan's own selection rule (highest plain vX.Y.Z among
+  non-draft, non-prerelease releases; the walk assumes nothing about
+  the listing's order, per_page 100, page bound 5), reads the tag's
+  codeload tarball, extracts the frozen `olm.yaml` digest and the
+  tag's own `DefaultOperatorImage` from its olm.go, and fails unless
+  the compiled table maps that digest to exactly that image, the
+  mapping parsing digest-pinned (`digestcheck.CanonicalRef`, never a
+  registry resolution — the nightly scan resolves what the table
+  maps). No Docker: the repository is under proof, not the cluster.
+- Makefile: the test lands in SHARD_1_TESTS (least-loaded); the
+  partition contract covers it.
+
+### Why
+The unit complements pin the mapping mechanism hermetically, but the
+window itself is live: when `DefaultVersion` moves, the latest
+published tag still freezes the old digest, and a dropped carry pair
+ends its nightly coverage silently until the next release ships. The
+guard reddens in the bump PR instead — but only if it reads the real
+published tag, so discovery and the tarball read fail hard (the
+TestAirGap convention), never skip.
+
+### How
+- Review+security fold-in: the assertion is the exact pair — the
+  table's mapped image must equal the tag's own `DefaultOperatorImage`
+  literal. A shape-only check would pass a carry row keyed right but
+  pointing at the wrong image (v0.5.2's olm.go carries both literals,
+  so both are extracted independently from the tag).
+- Exactly-one-match extraction: a reshaped olm.go fails loudly with
+  the count, instead of guarding the wrong literal.
+- The token rule: `ghtoken.Authorization()` rides the listing request
+  alone, injected below net/http's redirect handling over
+  `ghtoken.Transport`; `kube.FetchManifest` refuses any hop off
+  api.github.com, and the codeload fetch rides a bare transport — the
+  token has no path off api.github.com.
+
+### Decisions & trade-offs
+- The guard duplicates the scan's discovery rule (~40 lines) instead
+  of sharing it: tools/check-pins is package main, not importable, and
+  moving the discovery out would reshuffle the tool for a test-only
+  need. The rule's constants (endpoints, page size, page bound) mirror
+  the scan's, and drift between them reddens the guard itself.
+- Fetches ride `kube.FetchManifest` (https-only, redirect refusal,
+  64 MiB body cap) plus a 256 MiB gzip bound mirroring the scan's
+  decompression limit.
+- Green today because v0.5.2 freezes the compiled digest and image;
+  the first bump after the merge carries the superseded pair or fails
+  here.
+
+### Testing / verification
+- Live: `go test -tags integration -count=1 -run
+  '^TestOLMDigestMapCoversLatestReleasedTag$' ./test/integration/`
+  green against v0.5.2 (listing + tarball fetched live, frozen pair
+  extracted, all three assertions held).
+- Mutation M1 (carry pair dropped from the compiled table): the guard
+  fails on the coverage assertion naming the tag, digest, and the
+  carry rule's home.
+- Mutation M2 (table row pointed at a wrong-but-valid image): the
+  guard fails on the exact-image assertion.
+- `make test` green (partition contract included), `make lint` 0
+  issues, gofmt clean; tools/check-pins and internal/layers/olm
+  suites unchanged.
+
+### Follow-ups
+- Increment 3: the both-paths verification test in the olm suite.
+- Round close: push, DRAFT PR, chait posting — merge order queues
+  with #40 (laptop) and the commentary sweep (last).
+
 ## 2026-12-21 — Increment 1 rework: the lookup-only table file (review P1, round run_00mxwpyq7f_8e3bde5c90ea, branch olm-digest-map-guard)
 
 **Status:** implemented; gate cycle continues
-**Commits:** this commit
+**Commits:** 01a225a
 
 ### What
 - internal/layers/olm: the digest→image table moves from olm.go into

@@ -342,17 +342,16 @@ func extractPinnedRefs(ctx context.Context, tarball []byte) ([]pinnedRefLocation
 var pairDigestValue = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // olmManifestImagePinsFile is the one source file the tag scan does
-// not read: the olm layer's digest→image table carries superseded
-// pairs for tags that freeze older releases, and scanned as pins they
-// would make a newer tag probe — and nightly-fail on — an operator
-// image it does not deploy.
+// not read: its superseded rows are lookup data, and scanned as pins
+// they would make a newer tag probe — and nightly-fail on — an
+// operator image it does not deploy. A rename must leave the old path
+// excluded too while any tag that carries it can still be selected.
 const olmManifestImagePinsFile = "internal/layers/olm/manifestimagepins.go"
 
 // olm.ManifestImagePins holds the reviewed olm.yaml digests'
-// operator-image pins — the table, its carry rule, and this scan's
-// exclusion of the table's file live in internal/layers/olm/
-// manifestimagepins.go; the package-level copy is the seam the tests
-// inject fixture pairs into.
+// operator-image pins — the table and its carry rule live in
+// internal/layers/olm/manifestimagepins.go; the package-level copy is
+// the seam the tests inject fixture pairs into.
 var olmManifestImagePins = olm.ManifestImagePins()
 
 // Extracts every digest-pinned image reference from one Go source

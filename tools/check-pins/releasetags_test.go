@@ -728,8 +728,6 @@ func TestCheckReleaseTagPinsOLMOperatorImage(t *testing.T) {
 	files := map[string]fakeResponse{
 		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
 		kindOCPTarballURL + "v9.8.7": {status: 200, body: tagTarball("v9.8.7", map[string]string{
-			// The tags' own spelling: the reviewed olm.yaml digest
-			// as a bare hex literal in the olm layer's table.
 			"internal/layers/olm/olm.go": "package olm\n\n" +
 				"var reviewedReleaseDigests = map[string]string{\n" +
 				fmt.Sprintf("\tolmManifest: %q,\n", olm.ReviewedReleaseDigests()[olmOlmFile]) +
