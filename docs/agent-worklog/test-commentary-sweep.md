@@ -571,6 +571,64 @@ shrank to the truth, per the review's instruction.
   lead-ins in driver, helm, and waits tests, stay parked for
   increment 9's dedup pass as the gates routed them.
 
+## 2026-12-21 — Increment 9 rework, round 3: the PLAN increment entries state present fact (concise gate, round run_00mxxhaol7_8281f597b0c5, branch test-commentary-sweep)
+
+**Status:** implemented; gate cycle continues  **Commits:** this commit
+
+### What
+- Concise P1: docs/PLAN.md's nine increment entries for this round
+  carried dated process ledgers ("Done 2026-12-21:", "Re-worked …
+  (review P1):" strata) restating this worklog nearly verbatim,
+  with superseded counts left inline (72 → 35 beside 72 → 34;
+  → 789 beside 789 → 787). Rewritten as present fact: scope plus
+  one final count per increment, increment 9's entry carrying the
+  two surviving standing decisions (the content rule governs the
+  anchor family; the Docker-size provenance is row-scoped). No
+  dates, strata, or gate-run narration. Prose only — no .go file
+  changed, so the comments-dropped token streams are identical by
+  construction.
+- The per-increment counts are re-measured uniformly at the final
+  head with increment 8's recorded method (go/scanner COMMENT-token
+  lines): kindocp 899, internal/layers 1,831, internal rest 1,384,
+  tools 1,669, test/integration 1,935, test/publicapi 30, examples
+  722, assets/config/layers 260 — 8,730 across all 159 test files,
+  from 12,454 at the branch base. The old entries' strata numbers
+  (919, 1,947, 1,459, 1,951, 2,053, 34, 787, 279) are era
+  artifacts: each increment counted with its own scratch counter,
+  and the anchor-family sweep later touched every set. The uniform
+  method reproduces the two recorded base anchors exactly
+  (test/publicapi 72, assets/config/layers 460).
+- PR #51's body refreshed to match the final head: the stale
+  per-directory stats dropped for the uniform total, the "reworked
+  in increments 6, 7, and 8" process sentence cut, the withdrawn
+  venue-call sentence replaced with the content-rule standing
+  decision, the "no case-label folds" claim corrected (increment
+  1's one recorded fold), and the merge-order line updated to the
+  operative order (this PR first, the reshard PR second; the
+  orchestrator holds both merge turns).
+
+### Why
+docs/PLAN.md holds present fact; this worklog is the one dated
+record. The strata stated both and contradicted themselves.
+
+### Decisions & trade-offs
+- The re-measure over the strata numbers: a count that is false at
+  the final head is not present fact; the per-increment entries
+  below keep the era numbers as history.
+
+### Testing / verification
+- `git diff --name-only` at the commit: docs/PLAN.md and this
+  worklog only.
+- AC3 bar green at the new head: `go build ./...`; `go vet ./...`;
+  `go vet -tags integration ./test/...`; `gofmt -l` empty;
+  `go test -count=1 ./...` green (49 packages); TestCIContractHolds
+  green.
+- PR #51 stays draft at the new head; no rebase onto main.
+
+### Follow-ups
+- Review, then security, on this head; the chait kind-ocp
+  close-out after both are green.
+
 ## 2026-12-21 — Increment 9 rework, round 2: the Docker-size provenance back on its rows (review, round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
 
 **Status:** implemented; gate cycle continues  **Commits:** this commit
