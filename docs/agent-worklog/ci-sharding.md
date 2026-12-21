@@ -9,8 +9,9 @@ Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 the staged `ci.yaml.staged` byte-identical into `.github/workflows/`
 mid-verify; the placement commit carries the placed workflow with
 the commentary-gate folds, and `make test` is green on the placed
-tree. Draft PR after the gates; lands after the commentary-sweep PR
-(run_00mxx0wej2), with a main fold and a contract re-verify expected.
+tree. Main is folded at the branch head: 492e587 merges fba95d4
+(PR #51, the commentary sweep). The contract is green on the folded
+tree. Draft PR after the gates.
 
 ### What
 - Makefile: `SHARD_1..7_TESTS` (LPT over nightly 50727352225's 60
@@ -99,9 +100,6 @@ Caps: max 496.21 s run-A (≤ 510), max 508.52 s run-B view (≤ 525).
   (/tmp/opencode/lpt.py cross-check): same partition, same sums.
 
 ### Follow-ups
-- Fold main after the commentary-sweep PR lands, then re-verify the
-  contract (the sweep touches this file's comment blocks; the
-  overlapping regions already carry the sweep's wording).
 - Push, DRAFT PR (never ready), PR number to the chait kind-ocp
   room; hosted green proof with per-shard walls ~10 m and all seven
   legs started within ~1 m of each other, recorded here.
