@@ -89,7 +89,6 @@ func TestVerifyKubeconfig(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "mode") {
 			t.Fatalf("verifyKubeconfig(0644 in a 0700 dir) = %v, want a mode rejection", err)
 		}
-		// Repair would be a write to an unverified destination.
 		info, statErr := os.Stat(path)
 		if statErr != nil {
 			t.Fatal(statErr)
@@ -100,8 +99,6 @@ func TestVerifyKubeconfig(t *testing.T) {
 	})
 
 	t.Run("rejects a permissive containing directory", func(t *testing.T) {
-		// A non-private directory around a credential is refused,
-		// whatever wrote the file.
 		dir := t.TempDir()
 		shared := filepath.Join(dir, "shared")
 		if err := os.Mkdir(shared, 0o755); err != nil {
@@ -131,8 +128,6 @@ func TestVerifyKubeconfig(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "symlink") {
 			t.Fatalf("verifyKubeconfig(symlink) = %v, want a symlink rejection", err)
 		}
-		// The refusal must not touch the target (an earlier revision
-		// chmod'ed the destination before rejecting it).
 		info, statErr := os.Stat(target)
 		if statErr != nil {
 			t.Fatal(statErr)
@@ -169,9 +164,8 @@ func TestVerifyKubeconfig(t *testing.T) {
 	})
 }
 
-// dockerRecorder stands in for the Docker CLI: it records every
-// invocation and answers from an injected responder, so the
-// regressions assert the exact argv without a daemon.
+// dockerRecorder stands in for the Docker CLI, so regressions assert
+// the exact argv without a daemon.
 type dockerRecorder struct {
 	mu      sync.Mutex
 	calls   [][]string
@@ -195,9 +189,6 @@ func (r *dockerRecorder) recorded() [][]string {
 	return append([][]string(nil), r.calls...)
 }
 
-// testContextName is the context name the verified-delete subtests'
-// recorders resolve for the pin, standing in for the CLI's own
-// resolution of the active context.
 const testContextName = "kindocp-test-ctx"
 
 // pinnedSubcommand returns the docker subcommand of an invocation
@@ -213,11 +204,10 @@ func pinnedSubcommand(args []string) string {
 }
 
 // resolvingRecorder answers the pin resolution (docker context
-// inspect) with the test context and hands every other call to
+// inspect) with the test context — standing in for the CLI's own
+// resolution of the active context — and hands every other call to
 // respond, so a subtest scripts only the pinned selection, removal,
-// and confirmation. A resolution that never runs, or a call the pin
-// did not reach, lands in respond's unexpected-call error, argv and
-// all — the pin is asserted on every call by construction.
+// and confirmation.
 func resolvingRecorder(respond func(ctx context.Context, args []string) ([]byte, error)) *dockerRecorder {
 	return &dockerRecorder{respond: func(ctx context.Context, args []string) ([]byte, error) {
 		if reflect.DeepEqual(args, []string{"context", "inspect", "--format", "{{.Name}}"}) {
@@ -251,7 +241,6 @@ func TestProbeTCPFromNodePassesEndpointAsArgv(t *testing.T) {
 		t.Fatalf("docker calls = %v, want exactly the lookup and the exec", calls)
 	}
 
-	// The lookup: one docker ps, by kind's cluster and role labels.
 	wantPS := []string{
 		"ps",
 		"--no-trunc",
@@ -263,7 +252,6 @@ func TestProbeTCPFromNodePassesEndpointAsArgv(t *testing.T) {
 		t.Errorf("lookup argv = %v, want %v", calls[0], wantPS)
 	}
 
-	// Non-privileged, against the looked-up container.
 	exec := calls[1]
 	if exec[0] != "exec" || exec[1] != verifiedControlPlaneID {
 		t.Errorf("exec argv = %v, want it against the looked-up container ID", exec)
@@ -288,8 +276,6 @@ func TestProbeTCPFromNodePassesEndpointAsArgv(t *testing.T) {
 		t.Errorf("argv after the script = %v, want the endpoint as separate elements %v", tail, wantTail)
 	}
 
-	// The script reaches the endpoint only through quoted positional
-	// parameters.
 	if strings.Contains(connectScript, "10.42.0.7") || strings.Contains(connectScript, "31005") {
 		t.Errorf("the script text interpolates the endpoint: %q", connectScript)
 	}
@@ -347,8 +333,8 @@ func TestProbeTCPFromNodeCancelledLookupStartsNoExec(t *testing.T) {
 				t.Errorf("docker %v ran after the lookup was cancelled; the exec must not start", args)
 				return nil, nil
 			}
-			cancel()   // the cancellation lands mid-lookup
-			<-c.Done() // the stalled CLI is ended by the context
+			cancel()
+			<-c.Done()
 			return nil, c.Err()
 		}}
 		p := &Provisioner{log: slog.Default(), docker: rec.run}
@@ -382,8 +368,6 @@ func fullContainerID(block string) string {
 	return strings.Repeat(block, 4)
 }
 
-// The full IDs the argv tests use: one control plane, one worker, and
-// a prefix-shaped truncated form of the control plane's.
 var (
 	verifiedControlPlaneID = fullContainerID("0123456789abcdef")
 	verifiedWorkerID       = fullContainerID("fedcba9876543210")
@@ -483,9 +467,6 @@ func TestList(t *testing.T) {
 		}
 	})
 	t.Run("a shorter caller deadline cuts the listing", func(t *testing.T) {
-		// This exercises the caller's bound flowing through; the
-		// listing's own bound is asserted next under a background
-		// parent.
 		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 		defer cancel()
 		rec := &dockerRecorder{respond: func(ctx context.Context, _ []string) ([]byte, error) {
@@ -503,9 +484,6 @@ func TestList(t *testing.T) {
 		}
 	})
 	t.Run("the runner receives the listing's own deadline under a background parent", func(t *testing.T) {
-		// A background caller bounds nothing: the listing must hand
-		// the runner its own short deadline, or a stalled daemon
-		// would hang every caller that has no deadline of its own.
 		var deadline time.Time
 		var bounded bool
 		rec := &dockerRecorder{respond: func(ctx context.Context, _ []string) ([]byte, error) {
@@ -571,8 +549,7 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 	t.Run("removes the selected IDs, confirms them gone, never names", func(t *testing.T) {
 		// The rm acknowledges both IDs on its stdout like the real
 		// CLI does — it prints each argument only after the daemon
-		// removes it — and the confirmation read runs once after it;
-		// the daemon that completed the removal reports nothing back.
+		// removes it.
 		psCalls := 0
 		rec := resolvingRecorder(func(_ context.Context, args []string) ([]byte, error) {
 			switch pinnedSubcommand(args) {
@@ -608,8 +585,6 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 				calls, wantResolve, wantPS, wantRM, wantPS, testContextName)
 		}
 		for _, arg := range calls[2] {
-			// The node container names kind's own delete removes: the
-			// verified path must never carry them.
 			if arg == "c1-control-plane" || arg == "c1-worker" {
 				t.Errorf("removal argv %v carries a container name; only the selected IDs are removed", calls[2])
 			}
@@ -648,9 +623,7 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 
 	t.Run("a truncated ID in the selection refuses and removes nothing", func(t *testing.T) {
 		// The selection runs with --no-trunc, so a truncated line means
-		// the runtime is not reporting full identities; removing would
-		// hand the CLI a prefix, which resolves to whichever container
-		// matches. Fail closed instead.
+		// the runtime is not reporting full identities: fail closed.
 		rec := resolvingRecorder(func(_ context.Context, args []string) ([]byte, error) {
 			switch pinnedSubcommand(args) {
 			case "ps":
@@ -676,10 +649,6 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 	})
 
 	t.Run("a replacement after the verification refuses and removes nothing", func(t *testing.T) {
-		// The selection reports the replacement's containers: the
-		// verified control-plane container is not among them, so the
-		// removal refuses inside the destructive call — no rm runs,
-		// and the replacement survives to be re-proven or recovered.
 		rec := resolvingRecorder(func(_ context.Context, args []string) ([]byte, error) {
 			if pinnedSubcommand(args) != "ps" {
 				return nil, fmt.Errorf("unexpected docker call %v", args)
@@ -705,8 +674,7 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 		// removed mid-run or the handoff bound to a different
 		// connection than the verification did — reporting success
 		// would let the caller treat a verified cluster as gone
-		// while it still answers elsewhere, so the removal refuses
-		// and the caller's state survives for a re-run.
+		// while it still answers elsewhere.
 		rec := resolvingRecorder(func(_ context.Context, _ []string) ([]byte, error) {
 			return []byte("\n"), nil
 		})
@@ -736,10 +704,9 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 		// confirmation selection still reports them (a removal in
 		// progress, or one that stalled). Trusting the zero exit
 		// would let the caller count the cluster deleted and erase
-		// its records while the containers live on the daemon, so
-		// the refusal keeps the records for a re-run. It is a plain
-		// error, never ErrTargetReplaced: the target was proven and
-		// the removal accepted, not replaced.
+		// its records while the containers live on the daemon. It is a
+		// plain error, never ErrTargetReplaced: the target was proven
+		// and the removal accepted, not replaced.
 		rec := resolvingRecorder(func(_ context.Context, args []string) ([]byte, error) {
 			switch pinnedSubcommand(args) {
 			case "ps":
@@ -849,11 +816,6 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 	})
 
 	t.Run("a partial acknowledgment refuses naming the unacknowledged ID", func(t *testing.T) {
-		// The acknowledgment is per ID: docker rm prints only the
-		// containers it removed, so a stdout that names the worker
-		// but not the control plane removed only the worker — one
-		// acknowledgment is not every acknowledgment, and the
-		// refusal must name the ID the daemon never claimed.
 		psCalls := 0
 		rec := resolvingRecorder(func(_ context.Context, args []string) ([]byte, error) {
 			switch pinnedSubcommand(args) {
@@ -885,13 +847,8 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 	})
 
 	t.Run("a truncated line in the confirmation selection refuses", func(t *testing.T) {
-		// The confirmation runs with --no-trunc like the pre-rm
-		// selection, so a truncated line means the runtime is not
-		// reporting full identities — and a prefix can be one of the
-		// removed containers, so absence cannot be proven. The
-		// removal was acknowledged and accepted; reporting the
-		// cluster deleted on that answer would be the zero-exit
-		// trust again.
+		// A truncated line's prefix can be one of the removed
+		// containers, so absence cannot be proven.
 		psCalls := 0
 		rec := resolvingRecorder(func(_ context.Context, args []string) ([]byte, error) {
 			switch pinnedSubcommand(args) {
@@ -928,10 +885,6 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 	})
 
 	t.Run("a failing confirmation read refuses, never reports success", func(t *testing.T) {
-		// Fail-closed: the confirmation selection erroring after an
-		// accepted rm surfaces that error, never nil — the removal is
-		// unconfirmed, and the caller's records must survive it for a
-		// re-run.
 		readErr := fmt.Errorf("daemon read failed")
 		psCalls := 0
 		rec := resolvingRecorder(func(_ context.Context, args []string) ([]byte, error) {
@@ -958,21 +911,20 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 	})
 
 	t.Run("the removal resolves one connection and pins the selection, the rm, and the confirmation to it", func(t *testing.T) {
-		// The review gate's finding: the CLI echoes the rm's
-		// argument after a successful remove response, and Moby
-		// resolves an argument that matches no container ID by
-		// name — so an rm that lands on another daemon after a
-		// mid-run context change can remove a different object
-		// there, echo the requested IDs, and let that daemon's
-		// empty confirmation list stand in for the removal while
-		// the verified cluster lives on the original one. The
-		// verified path therefore resolves the active context's
-		// name once and pins every call to it with --context,
-		// which overrides the CLI's own resolution (verified
-		// live: --context beats a set DOCKER_HOST, DOCKER_CONTEXT,
-		// and the store's current context): a context change
-		// mid-run can no longer move any of the three calls to
-		// another daemon.
+		// The CLI echoes the rm's argument after a successful remove
+		// response, and Moby resolves an argument that matches no
+		// container ID by name — so an rm that lands on another
+		// daemon after a mid-run context change can remove a
+		// different object there, echo the requested IDs, and let
+		// that daemon's empty confirmation list stand in for the
+		// removal while the verified cluster lives on the original
+		// one. The verified path therefore resolves the active
+		// context's name once and pins every call to it with
+		// --context, which overrides the CLI's own resolution
+		// (verified live: --context beats a set DOCKER_HOST,
+		// DOCKER_CONTEXT, and the store's current context): a
+		// context change mid-run can no longer move any of the
+		// three calls to another daemon.
 		psCalls := 0
 		rec := resolvingRecorder(func(_ context.Context, args []string) ([]byte, error) {
 			switch pinnedSubcommand(args) {
@@ -1010,9 +962,8 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 	})
 
 	t.Run("a failing connection resolution refuses and removes nothing", func(t *testing.T) {
-		// Fail-closed before any selection: a removal that cannot
-		// bind itself to a daemon refuses as a plain error — the
-		// target was never disproven — and no ps or rm runs.
+		// A removal that cannot bind itself to a daemon refuses as
+		// a plain error: the target was never disproven.
 		resolveErr := fmt.Errorf("context store unreadable")
 		rec := &dockerRecorder{respond: func(_ context.Context, args []string) ([]byte, error) {
 			if args[0] == "context" {
@@ -1107,7 +1058,6 @@ func TestControlPlaneAPIEndpointsReadsTheNodesEndpoints(t *testing.T) {
 	if len(calls) != 2 {
 		t.Fatalf("docker calls = %v, want exactly the lookup and the inspect", calls)
 	}
-	// Same labels as the probe, so one node serves both.
 	wantPS := []string{
 		"ps",
 		"--no-trunc",
@@ -1134,9 +1084,8 @@ func TestControlPlaneAPIEndpointsReadsTheNodesEndpoints(t *testing.T) {
 // fixtures carry the fields real docker inspect emits; the ones the
 // corroboration does not read are ignored rather than rejected.
 func TestControlPlaneAPIEndpointsReadsOnlyTheSharedNetwork(t *testing.T) {
-	// withAPIPort builds the expected endpoint set; the AddrPort is
-	// built from the parsed address (a joined string would break on an
-	// IPv6 literal's colons).
+	// withAPIPort builds the AddrPort from the parsed address: a
+	// joined string would break on an IPv6 literal's colons.
 	withAPIPort := func(addrs ...string) []netip.AddrPort {
 		eps := make([]netip.AddrPort, 0, len(addrs))
 		for _, a := range addrs {
@@ -1238,8 +1187,6 @@ func TestControlPlaneAPIEndpointsReadsOnlyTheSharedNetwork(t *testing.T) {
 		})
 	}
 
-	// The extra attachment cannot corroborate an endpoint: neither of
-	// its addresses is in the returned set.
 	t.Run("the extra attachment's addresses are not in the set", func(t *testing.T) {
 		rec := &dockerRecorder{respond: func(_ context.Context, args []string) ([]byte, error) {
 			switch args[0] {
@@ -1316,8 +1263,6 @@ func TestControlPlaneAPIEndpointsUsesTheRecordedNetworkNotTheEnvironment(t *test
 	})
 
 	t.Run("reads the recorded network's entry from a shell without the variable", func(t *testing.T) {
-		// A fresh verify shell: the variable kind read at create time
-		// is absent here.
 		unsetenv(t, "KIND_EXPERIMENTAL_DOCKER_NETWORK")
 		rec := &dockerRecorder{respond: func(_ context.Context, args []string) ([]byte, error) {
 			switch args[0] {
@@ -1357,8 +1302,6 @@ func TestControlPlaneAPIEndpointsUsesTheRecordedNetworkNotTheEnvironment(t *test
 	})
 }
 
-// TestControlPlaneAPIEndpointsCancelledContextRunsNothing: a run that
-// has given up resolves nothing, so no Docker invocation starts.
 func TestControlPlaneAPIEndpointsCancelledContextRunsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -1443,8 +1386,6 @@ func TestBuildImageRunsOneDockerBuild(t *testing.T) {
 	}
 }
 
-// TestBuildImageRefusesMissingInputs: an empty reference or context
-// directory is refused before Docker is invoked at all.
 func TestBuildImageRefusesMissingInputs(t *testing.T) {
 	rec := &dockerRecorder{}
 	p := &Provisioner{log: slog.Default(), docker: rec.run}
@@ -1463,8 +1404,6 @@ func TestBuildImageRefusesMissingInputs(t *testing.T) {
 	}
 }
 
-// TestBuildImageHonorsContextCancellation: a cancelled run must not
-// invoke Docker at all, and the cancellation surfaces as the error.
 func TestBuildImageHonorsContextCancellation(t *testing.T) {
 	rec := &dockerRecorder{}
 	p := &Provisioner{log: slog.Default(), docker: rec.run}

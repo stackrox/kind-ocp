@@ -198,7 +198,6 @@ func TestExpectedClustersClassifiesCorruptCounts(t *testing.T) {
 			if err == nil || !errors.Is(err, ErrCorruptCount) {
 				t.Fatalf("ExpectedClusters = %v, want an error wrapping ErrCorruptCount", err)
 			}
-			// The tree is still kind-ocp's: creating walks and removal accept it.
 			if _, err := store.KubeconfigPath("c-1"); err != nil {
 				t.Errorf("a corrupt count must not fail the tree's walks: %v", err)
 			}
@@ -217,7 +216,6 @@ func TestExpectedClustersClassifiesCorruptCounts(t *testing.T) {
 		if _, err := store.EnsureRoot(); err != nil {
 			t.Fatal(err)
 		}
-		// Ownership must not depend on a foreign count field's shape.
 		marker := `{"tool":"kind-ocp","expectedClusters":"two"}`
 		if err := os.WriteFile(filepath.Join(root, markerName), []byte(marker), 0o600); err != nil {
 			t.Fatal(err)
@@ -264,7 +262,6 @@ func TestSetExpectedClustersFailedWritePreservesState(t *testing.T) {
 	if b, err := os.ReadFile(markerPath); err != nil || string(b) != string(markerBefore) {
 		t.Errorf("the marker changed across the failed write: (%q, %v)", b, err)
 	}
-	// Restore writability; the tree must still verify as removable.
 	if err := os.Chmod(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +338,6 @@ func TestSetExpectedClustersConcurrentUpdates(t *testing.T) {
 		written[i] = true
 	}
 
-	// Every value the concurrent reader observes is a complete write.
 	readStop := make(chan struct{})
 	readErrs := make(chan error, 1)
 	go func() {
@@ -411,8 +407,6 @@ func TestSetExpectedClustersConcurrentUpdates(t *testing.T) {
 	}
 }
 
-// singleCountPattern matches the complete shape one writer publishes:
-// one decimal integer and one trailing newline.
 var singleCountPattern = regexp.MustCompile(`^\d+\n$`)
 
 func TestRecordsSortedAndEmpty(t *testing.T) {
@@ -519,7 +513,6 @@ func TestEnsureRejectsPermissiveExistingRoot(t *testing.T) {
 	}
 }
 
-// An existing unmarked root is adopted only when empty.
 func TestEnsureRejectsForeignNonEmptyRoot(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "state")
 	if err := os.Mkdir(root, 0o700); err != nil {
@@ -811,14 +804,12 @@ func TestRemovalKubeconfigNames(t *testing.T) {
 	t.Run("sorted, caches only", func(t *testing.T) {
 		root := filepath.Join(t.TempDir(), "state")
 		store := Open(root)
-		// p-1 and p-10 carry a record and a kubeconfig; p-2 carries
-		// only the kubeconfig — the interrupted first create's
-		// leftover (the publish landed, the record write did not) or
-		// the kubeconfig command's export; the probe must see it, or
-		// the cleanup would erase an answering cache nothing names.
-		// p-3 carries only a record: its kubeconfig is absent, so it
-		// is dead by absence and the probe skips it. A plain file
-		// beside the cluster directories is not a cluster either.
+		// p-2 carries only a kubeconfig — the interrupted first
+		// create's leftover (the publish landed, the record write
+		// did not) or the kubeconfig command's export; the probe
+		// must see it, or the cleanup would erase an answering cache
+		// nothing names. p-3 carries only a record: dead by absence,
+		// the probe skips it.
 		for _, name := range []string{"p-1", "p-10"} {
 			if err := store.WriteRecord(Record{Name: name}); err != nil {
 				t.Fatal(err)
@@ -943,8 +934,6 @@ func TestRemovalKubeconfigNames(t *testing.T) {
 func TestWalkChecksEntireSymlinkTargetChain(t *testing.T) {
 	dir := t.TempDir()
 
-	// mid is world-writable without the sticky bit; target inside it is
-	// safe on its own.
 	mid := filepath.Join(dir, "mid")
 	if err := os.Mkdir(mid, 0o777); err != nil {
 		t.Fatal(err)
@@ -963,7 +952,6 @@ func TestWalkChecksEntireSymlinkTargetChain(t *testing.T) {
 			t.Fatalf("ensureClusterDir() = %v, want a rejection of the world-writable mid directory", err)
 		}
 	})
-	// The aliased path must be refused the same way.
 	t.Run("aliased path through a symlink is rejected too", func(t *testing.T) {
 		link := filepath.Join(dir, "alias")
 		if err := os.Symlink(target, link); err != nil {
@@ -1011,7 +999,6 @@ func TestOperationsUseTheResolvedVerifiedPath(t *testing.T) {
 		t.Fatalf("record must exist at the resolved location: %v", err)
 	}
 
-	// Cleanup removes the verified tree; the ancestor's symlink survives.
 	removal, err := store.RemovableRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -1101,7 +1088,6 @@ func TestWalkChecksEveryAliasHop(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// The alias must not launder the permissive directory.
 		_, err := Open(filepath.Join(inner, "p")).ensureClusterDir("p-1")
 		if err == nil || !strings.Contains(err.Error(), "writable") {
 			t.Fatalf("direct path through the permissive directory = %v, want a writability rejection", err)
@@ -1212,7 +1198,6 @@ func TestWalkChecksEveryAliasHop(t *testing.T) {
 			t.Errorf("state must not be created behind the refused alias: %v", serr)
 		}
 
-		// A chain within the budget still resolves.
 		within := links(t, "within", 5)
 		fine := filepath.Join(dir, "within-alias")
 		if err := os.Symlink(strings.Join(within, string(filepath.Separator)), fine); err != nil {
@@ -1228,8 +1213,6 @@ func TestWalkChecksEveryAliasHop(t *testing.T) {
 // if the state root resolves elsewhere by removal time, removal is
 // refused.
 func TestRemoveRefusesWhenResolutionChanges(t *testing.T) {
-	// setup builds a store behind an alias, with a decoy tree the alias
-	// could be re-pointed at.
 	setup := func(t *testing.T) (removal *Removal, real, alias, decoyRoot string) {
 		t.Helper()
 		dir := t.TempDir()
@@ -1278,7 +1261,6 @@ func TestRemoveRefusesWhenResolutionChanges(t *testing.T) {
 			t.Errorf("the decoy tree must survive the refusal: %v", serr)
 		}
 
-		// Pointing the alias back lets cleanup finish.
 		if err := os.Remove(alias); err != nil {
 			t.Fatal(err)
 		}
@@ -1298,7 +1280,6 @@ func TestRemoveRefusesWhenResolutionChanges(t *testing.T) {
 
 	t.Run("removed alias is a refusal, not success", func(t *testing.T) {
 		removal, real, _, _ := setup(t)
-		// The verified tree survives, so removal must not report success.
 		if err := os.Remove(filepath.Join(filepath.Dir(real), "alias")); err != nil {
 			t.Fatal(err)
 		}
@@ -1329,9 +1310,6 @@ func TestRemoveRefusesWhenResolutionChanges(t *testing.T) {
 // its approved bytes into another tree's cache, and never redirects its
 // record writes.
 func TestTreeRefusesStateRootMovedMidOperation(t *testing.T) {
-	// setup builds a store behind an alias with one recorded cluster and
-	// a cached kubeconfig, plus a decoy tree the alias can be re-pointed
-	// at mid-operation.
 	setup := func(t *testing.T) (tree *Tree, real, alias, decoyRoot, originalCache string) {
 		t.Helper()
 		dir := t.TempDir()
@@ -1367,7 +1345,6 @@ func TestTreeRefusesStateRootMovedMidOperation(t *testing.T) {
 		}
 		return tr, real, alias, decoyRoot, originalCache
 	}
-	// repoint moves the alias onto the decoy tree, mid-operation.
 	repoint := func(t *testing.T, alias, decoyRoot string) {
 		t.Helper()
 		if err := os.Remove(alias); err != nil {
@@ -1377,7 +1354,6 @@ func TestTreeRefusesStateRootMovedMidOperation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// mustHold fails unless path holds want.
 	mustHold := func(t *testing.T, path, want string) {
 		t.Helper()
 		b, err := os.ReadFile(path)
@@ -1477,7 +1453,6 @@ func TestRemovalRemovesNothingWithoutARoot(t *testing.T) {
 	}
 	defer func() { _ = removal.Close() }()
 
-	// A marked, legitimate tree appears after the removal started.
 	late := Open(root)
 	if err := late.WriteRecord(Record{Name: "p-1", Status: StatusComplete}); err != nil {
 		t.Fatal(err)
@@ -1497,8 +1472,6 @@ func TestRemovalRemovesNothingWithoutARoot(t *testing.T) {
 // without reading or creating anything. A removal without a root pins
 // nothing.
 func TestRemovalCheckPinned(t *testing.T) {
-	// setup builds a store behind an alias, with a decoy tree the
-	// alias could be re-pointed at.
 	setup := func(t *testing.T) (removal *Removal, real, alias, decoyRoot string) {
 		t.Helper()
 		dir := t.TempDir()
@@ -1605,8 +1578,6 @@ func TestRemovalCheckPinned(t *testing.T) {
 // directory is not the pinned one. Tree reads and cleanup must both
 // refuse the replacement.
 func TestRemovalRefusesReplacedRoot(t *testing.T) {
-	// replace renames the pinned root away and puts new marked state at
-	// the same path.
 	replace := func(t *testing.T, root string) string {
 		t.Helper()
 		moved := filepath.Join(filepath.Dir(root), "moved")
@@ -1723,8 +1694,6 @@ func TestRemovalRefusesReplacedRoot(t *testing.T) {
 // built on an open handle cannot. On non-recycling filesystems (APFS)
 // both pins refuse, so the assertions hold everywhere.
 func TestRemovalRefusesRecreatedRoot(t *testing.T) {
-	// recreate removes the pinned tree and writes fresh marked state at
-	// the same path.
 	recreate := func(t *testing.T, root string) {
 		t.Helper()
 		if err := os.RemoveAll(root); err != nil {
@@ -1804,7 +1773,6 @@ func TestRemovalCloseReleasesThePin(t *testing.T) {
 	})
 
 	t.Run("retry after a refusal keeps working until Close", func(t *testing.T) {
-		// A refused Remove does not end the operation; only Close retires it.
 		root := filepath.Join(t.TempDir(), "state", "p")
 		store := Open(root)
 		if err := store.WriteRecord(Record{Name: "p-1", Status: StatusComplete}); err != nil {
@@ -1821,7 +1789,6 @@ func TestRemovalCloseReleasesThePin(t *testing.T) {
 		if _, serr := os.Stat(root); !os.IsNotExist(serr) {
 			t.Fatalf("the pinned tree must be gone: %v", serr)
 		}
-		// A tree read still refuses rather than recreating the tree.
 		_, err = removal.KubeconfigNames()
 		if err == nil {
 			t.Fatal("tree read after a successful Remove succeeded, want a refusal that does not recreate the tree")
@@ -1996,8 +1963,6 @@ func TestWriteRecordFailedWritePreservesRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(root, clustersDir, "p-1")
-	// 0500 carries no group or other bits, so the walk still accepts the
-	// directory; the staging file cannot be created — the first write step.
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
@@ -2012,7 +1977,6 @@ func TestWriteRecordFailedWritePreservesRecord(t *testing.T) {
 	if after, rerr := os.ReadFile(store.recordPath("p-1")); rerr != nil || string(after) != string(before) {
 		t.Errorf("record.json changed across the failed write: (%q, %v)", after, rerr)
 	}
-	// Restore writability; the tree must still verify as removable.
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -2219,7 +2183,6 @@ func TestCacheDirFor(t *testing.T) {
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 			t.Fatalf("keyed cache dir missing: %v", err)
 		}
-		// The empty pin is the layer dir, not a phantom component.
 		dir, err = store.CacheDirFor("acme-cache")("")
 		if err != nil {
 			t.Fatal(err)

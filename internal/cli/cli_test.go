@@ -189,8 +189,6 @@ users:
 `, a.server.URL, b64(a.caPEM), b64(a.certPEM), b64(a.keyPEM))
 }
 
-// fakeClientBuilder builds clients on the in-memory provisioner, for
-// tests that drive the real command tree themselves.
 func fakeClientBuilder(prov *cliFakeProvisioner) clientBuilder {
 	return func(cfg *config.Config, log *slog.Logger) (*kindocp.Client, error) {
 		return kindocp.New(kindocp.Options{
@@ -202,8 +200,6 @@ func fakeClientBuilder(prov *cliFakeProvisioner) clientBuilder {
 	}
 }
 
-// runCommand executes the root command against a fake provisioner and
-// returns the captured stdout, stderr, and execution error.
 func runCommand(t *testing.T, prov *cliFakeProvisioner, args ...string) (string, string, error) {
 	t.Helper()
 	return runCommandEnv(t, prov, nil, args...)
@@ -281,7 +277,6 @@ clusters:
 		}
 	})
 
-	// The same selections must still be rejected where they matter.
 	t.Run("create still rejects count zero", func(t *testing.T) {
 		prov := &cliFakeProvisioner{clusters: map[string]bool{}}
 		_, _, err := runCommand(t, prov, "create", "--prefix", "t", "--count", "0",
@@ -551,7 +546,7 @@ func TestCreateFailureCleanupCommandIgnoresLosingConfigEnv(t *testing.T) {
 	}
 
 	// The recovery command runs verbatim in the same losing
-	// environment and delivers exactly its own words.
+	// environment.
 	recoverDir := t.TempDir()
 	recoverArgsFile := filepath.Join(recoverDir, "argv")
 	recoverStub := filepath.Join(recoverDir, "kind-ocp")
@@ -574,8 +569,6 @@ func TestCreateFailureCleanupCommandIgnoresLosingConfigEnv(t *testing.T) {
 		t.Fatalf("the recovery command delivered %q, want %q", recoverArgs, wantRecover)
 	}
 
-	// The recovery delete still deletes only the printed prefix's
-	// clusters.
 	scopedAfter := &cliFakeProvisioner{clusters: map[string]bool{"t-1": true, "t-2": true, "other-1": true}}
 	out, _, err := runCommandEnv(t, scopedAfter, map[string]string{"KIND_OCP_CONFIG": losingEnv}, recoverArgs...)
 	if err != nil {

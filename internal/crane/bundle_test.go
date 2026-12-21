@@ -14,10 +14,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/crane/cranetest"
 )
 
-// The bundle-read tests are hermetic: the crane runner is an inline
-// closure, and no network is touched. They pin the strict export
-// reading and the pull-then-export sequencing.
-
 // TestReadBundleFiles pins the export reading: only regular files
 // under manifests/ are carried, keyed by their stripped path.
 func TestReadBundleFiles(t *testing.T) {

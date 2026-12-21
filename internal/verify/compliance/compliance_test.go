@@ -152,9 +152,7 @@ func newFakeServiceCA(t *testing.T) *fakeServiceCA {
 // publishServiceCA turns the fake into a service-ca cluster: the
 // signing bundle ConfigMap the layer's operand publishes is served,
 // and the signer mints the proof's serving-cert secret once the
-// operator's Deployment exists — the actor the platform path's wait
-// drives, advanced inside the request handlers like every other
-// actor.
+// operator's Deployment exists.
 func (a *fakeAPIServer) publishServiceCA(ca *fakeServiceCA) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -246,10 +244,6 @@ func newFakeAPIServer(t *testing.T) *fakeAPIServer {
 	return api
 }
 
-// handleObject serves one object request against the store, advancing
-// the simulated world first: the actors move inside the reads the
-// proof's waits issue, so a poll that observes a precondition also
-// causes its consequence — the shape a real reconcile loop has.
 func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 	body := func() *unstructured.Unstructured {
 		var obj unstructured.Unstructured
@@ -306,8 +300,7 @@ func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 	// addMetrics has created the annotated metrics Service by the time
 	// its Deployment exists, and the signer answers by minting the
 	// named secret — in the wire form the apiserver serves (secret
-	// data is base64 in JSON). signerNeverMints models a signer that
-	// never answers.
+	// data is base64 in JSON).
 	if a.serviceCA != nil && !a.signerNeverMints {
 		if _, deployed := a.store[deploymentKey()]; deployed {
 			if _, ok := a.store[secretKey()]; !ok {
@@ -474,8 +467,6 @@ func checkResult(name, status string) *unstructured.Unstructured {
 	}}
 }
 
-// csvKey is the one CSV the fake's OLM installs; the ghost
-// status.currentCSV value never materializes as an object.
 func csvKey() string {
 	return "/apis/operators.coreos.com/v1alpha1/namespaces/" + OperatorNamespace + "/clusterserviceversions/" + csvInstalledName
 }
@@ -508,9 +499,6 @@ func serviceCAOperatorDeploymentKey() string {
 	return "/apis/apps/v1/namespaces/" + serviceca.OperatorNamespace + "/deployments/" + serviceca.OperatorDeployment
 }
 
-// seedServiceCADeployment plants one of the service-ca layer's
-// Deployments in the fake's store: the corroboration shape, a
-// Deployment existing without the signing bundle.
 func (a *fakeAPIServer) seedServiceCADeployment(key, namespace, name string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -635,8 +623,6 @@ func testBudgets() budgets {
 	}
 }
 
-// runProve drives the proof against the fake apiserver with the given
-// knobs and budgets.
 func runProve(t *testing.T, api *fakeAPIServer, b budgets) error {
 	t.Helper()
 	kubeconfig := writeKubeconfig(t, api.server.URL)
@@ -651,15 +637,13 @@ func slogDiscard() *slog.Logger { return slog.New(slog.DiscardHandler) }
 // TestProveInstallsTheOperatorAndScans is the proof's happy path with
 // the CSV fallback exercised: the applied objects carry the gotchas
 // (CatalogSource in olm, no config.env on the Subscription, raw
-// result storage off) in the order they need — secret before
-// Subscription, catalog server before CatalogSource.
+// result storage off).
 func TestProveInstallsTheOperatorAndScans(t *testing.T) {
 	api := newFakeAPIServer(t)
 	if err := runProve(t, api, testBudgets()); err != nil {
 		t.Fatalf("prove: %v", err)
 	}
 
-	// The serving-cert secret: present, and carrying a usable keypair.
 	secret := api.stored(secretKey())
 	if secret == nil {
 		t.Fatalf("no %s/%s secret stored", OperatorNamespace, servingCertSecret)
@@ -725,8 +709,6 @@ func TestProveInstallsTheOperatorAndScans(t *testing.T) {
 		t.Errorf("servingCertWrites = %v, want exactly the local mint's one create POST", writes)
 	}
 
-	// The staged catalog: the ConfigMap carries exactly the assembled
-	// catalog.
 	configMap := api.stored(catalogConfigMapKey())
 	if configMap == nil {
 		t.Fatalf("no catalog ConfigMap stored in %s", catalogNamespace)
@@ -756,15 +738,12 @@ func TestProveInstallsTheOperatorAndScans(t *testing.T) {
 	if token, found, _ := unstructured.NestedBool(pod.Object, "spec", "automountServiceAccountToken"); !found || token {
 		t.Errorf("catalog server automountServiceAccountToken = %v (found %v), want false (the server needs no API access)", token, found)
 	}
-	// The serving pod carries OLM's catalog label: the olm namespace is
-	// default-deny, and OLM's own ingress policy admits catalog-port
-	// traffic only to pods labeled olm.catalogSource.
 	if label := pod.GetLabels()["olm.catalogSource"]; label != catalogSourceName {
 		t.Errorf("catalog server pod label olm.catalogSource = %q, want %q (OLM's ingress policy for the olm namespace admits the catalog port only to labeled pods)", label, catalogSourceName)
 	}
 
 	// The olm namespace enforces restricted PodSecurity (OLM's release
-	// labels it), so the pod must carry the full restricted context.
+	// labels it).
 	if runAsNonRoot, _, _ := unstructured.NestedBool(pod.Object, "spec", "securityContext", "runAsNonRoot"); !runAsNonRoot {
 		t.Error("catalog server pod does not set runAsNonRoot, want true (restricted PodSecurity in olm)")
 	}
@@ -805,8 +784,6 @@ func TestProveInstallsTheOperatorAndScans(t *testing.T) {
 		t.Fatalf("no catalog Service stored in %s", catalogNamespace)
 	}
 
-	// The CatalogSource: in olm, addressing the proof's catalog
-	// service — no image, because the catalog is committed content.
 	catalog := api.stored(catalogSourceKey())
 	if catalog == nil {
 		t.Fatalf("no CatalogSource stored in %s", catalogNamespace)
@@ -821,9 +798,6 @@ func TestProveInstallsTheOperatorAndScans(t *testing.T) {
 		t.Errorf("CatalogSource sourceType = %q, want grpc", st)
 	}
 
-	// The Subscription: in the operator namespace, resolving the
-	// proof's source, and carrying no config.env — the upstream CSV
-	// ignores those overrides (BRIEF §7.2).
 	subscription := api.stored(subscriptionObjKey())
 	if subscription == nil {
 		t.Fatalf("no Subscription stored in %s", OperatorNamespace)
@@ -837,8 +811,6 @@ func TestProveInstallsTheOperatorAndScans(t *testing.T) {
 	if sourceNS, _, _ := unstructured.NestedString(subscription.Object, "spec", "sourceNamespace"); sourceNS != catalogNamespace {
 		t.Errorf("Subscription sourceNamespace = %q, want %q", sourceNS, catalogNamespace)
 	}
-	// The package and channel must be the catalog's own constants, so
-	// the Subscription cannot drift from the catalog.
 	if channel, _, _ := unstructured.NestedString(subscription.Object, "spec", "channel"); channel != catalogChannel {
 		t.Errorf("Subscription channel = %q, want the catalog's own %q", channel, catalogChannel)
 	}
@@ -846,7 +818,6 @@ func TestProveInstallsTheOperatorAndScans(t *testing.T) {
 		t.Errorf("Subscription package = %q, want the catalog's own %q", pkg, catalogPackageName)
 	}
 
-	// The OperatorGroup: scoped to the operator's own namespace.
 	group := api.stored("/apis/operators.coreos.com/v1/namespaces/" + OperatorNamespace + "/operatorgroups/" + operatorGroupName)
 	if group == nil {
 		t.Fatalf("no OperatorGroup stored in %s", OperatorNamespace)
@@ -855,8 +826,6 @@ func TestProveInstallsTheOperatorAndScans(t *testing.T) {
 		t.Errorf("OperatorGroup targetNamespaces = %v, want [%s]", targets, OperatorNamespace)
 	}
 
-	// The scan objects: raw result storage off, the ocp4-cis profile
-	// bound to the proof's own ScanSetting.
 	setting := api.stored("/apis/compliance.openshift.io/v1alpha1/namespaces/" + OperatorNamespace + "/scansettings/" + scanSettingName)
 	if setting == nil {
 		t.Fatalf("no ScanSetting stored")
@@ -941,8 +910,6 @@ func TestProveTimesOutWhenTheSubscriptionNeverResolves(t *testing.T) {
 	if !strings.Contains(err.Error(), "did not resolve an installable CSV") {
 		t.Errorf("error = %v, want the CSV resolution wait's failure", err)
 	}
-	// Nothing past the install objects: no scan was bound on a
-	// cluster whose operator never installed.
 	for _, call := range api.recordedCalls() {
 		if strings.Contains(call, "scansettingbindings") {
 			t.Errorf("a scan binding was applied though the operator never installed: %s", call)
@@ -965,8 +932,6 @@ func TestProveTimesOutWhenTheCatalogServerNeverReadies(t *testing.T) {
 	if !strings.Contains(err.Error(), "catalog server pod") || !strings.Contains(err.Error(), "did not become Ready") {
 		t.Errorf("error = %v, want the catalog server wait's failure", err)
 	}
-	// Nothing past the staging: no CatalogSource or Subscription was
-	// applied against a catalog that never served.
 	for _, call := range api.recordedCalls() {
 		if strings.Contains(call, "catalogsources") || strings.Contains(call, "subscriptions") {
 			t.Errorf("an OLM install object was applied though the catalog never served: %s", call)
@@ -1050,8 +1015,6 @@ func TestServingCertRoundTrip(t *testing.T) {
 		t.Error("an expired keypair validates, want the expiry refusal")
 	}
 
-	// A mismatched pair: the certificate of one keypair, the key of
-	// another.
 	_, otherKey, err := generateServingCert(time.Now())
 	if err != nil {
 		t.Fatalf("generateServingCert (second): %v", err)
@@ -1135,10 +1098,6 @@ func TestProvePlatformPathMintsThroughTheServiceCA(t *testing.T) {
 		t.Errorf("the platform-minted secret does not validate against the published bundle: %v", err)
 	}
 
-	// The proof wrote no secret: no create against the namespace's
-	// secrets collection and no apply against the named secret — the
-	// signer's mint is the only writer, and a local mint on this path
-	// would mask the annotation contract.
 	if writes := servingCertWrites(api.recordedCalls()); len(writes) > 0 {
 		t.Errorf("the proof wrote the serving-cert secret itself on the platform path: %v", writes)
 	}
@@ -1161,9 +1120,6 @@ func TestProvePlatformPathMintsThroughTheServiceCA(t *testing.T) {
 		t.Errorf("the platform path's serving-cert wait did not read the secret between the CSV resolution (call %d) and the CSV Succeeded wait (call %d) — the wait is misplaced: calls = %v", subAt, csvAt, calls)
 	}
 
-	// The one-shot guard holds on the platform path: the second run
-	// is refused by the platform-minted secret, and its refusal
-	// mutates nothing.
 	before := len(api.recordedCalls())
 	err := runProve(t, api, testBudgets())
 	if err == nil {
@@ -1198,7 +1154,6 @@ func TestProvePlatformPathTimesOutWhenTheSignerNeverMints(t *testing.T) {
 			t.Errorf("error = %v, want %q in it", err, want)
 		}
 	}
-	// No local fallback: the proof never wrote the secret.
 	if writes := servingCertWrites(api.recordedCalls()); len(writes) > 0 {
 		t.Errorf("the proof fell back to a local mint when the signer never answered: %v", writes)
 	}
@@ -1210,7 +1165,6 @@ func TestProvePlatformPathTimesOutWhenTheSignerNeverMints(t *testing.T) {
 // validation of the minted pair, not the wait.
 func TestProvePlatformPathFailsAWrongCASecret(t *testing.T) {
 	api := newFakeAPIServer(t)
-	// One CA's published bundle, another CA's minted pair.
 	published, foreign := newFakeServiceCA(t), newFakeServiceCA(t)
 	api.publishServiceCA(&fakeServiceCA{
 		publishedPEM: published.publishedPEM,
@@ -1232,7 +1186,6 @@ func TestProvePlatformPathFailsAWrongCASecret(t *testing.T) {
 func TestProveFailsAHalfAppliedServiceCABundle(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.publishServiceCA(newFakeServiceCA(t))
-	// Empty the bundle's data: the ConfigMap exists, the key does not.
 	api.mu.Lock()
 	cm := api.store[serviceCABundleKey()]
 	cm.Object["data"] = map[string]any{}
@@ -1336,8 +1289,6 @@ func base64Decode(s string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(s)
 }
 
-// pemEncode wraps raw bytes in a PEM block, for the not-an-x509
-// refusal.
 func pemEncode(b []byte) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: b})
 }

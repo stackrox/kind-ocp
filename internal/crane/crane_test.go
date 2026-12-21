@@ -8,10 +8,6 @@ import (
 	"testing"
 )
 
-// The workspace and writer tests are hermetic: no crane is built, no
-// network is touched, and the environment fixtures carry hostile
-// credentials the subprocess boundary must not pass through.
-
 // leakingDockerConfig is a Docker config carrying a usable credential
 // for quay.io and a custom HTTP header, the material the crane
 // subprocess must never see.
@@ -174,12 +170,10 @@ func TestWriteManifestsWritesAndCleans(t *testing.T) {
 		t.Errorf("a.yaml = %q %v, want the written content", got, err)
 	}
 
-	// Unchanged content: a no-op that still counts.
 	if summary, err = WriteManifests(dir, map[string][]byte{"a.yaml": []byte("a: 1\n")}); err != nil || summary.Files != 1 {
 		t.Errorf("rewriting unchanged content = %d files, %v; want the no-op", summary.Files, err)
 	}
 
-	// A stale file is removed; a non-YAML file is not.
 	if err := os.WriteFile(filepath.Join(dir, "b.yaml"), []byte("b: 2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

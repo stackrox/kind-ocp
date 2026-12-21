@@ -9,10 +9,8 @@ import (
 	"testing"
 )
 
-// These tests pin the resolution walk (ResolveDir) and the name guard
-// every walk shares (WalkDirNames). The creating and no-alias walks'
-// policies are pinned where their callers live (internal/state,
-// examples/stackrox).
+// The creating and no-alias walks' policies are pinned where their
+// callers live (internal/state, examples/stackrox).
 
 // ResolveDir never writes and never adopts: it answers where an existing
 // directory sits, without depending on entries another local user can
@@ -49,7 +47,6 @@ func TestResolveDirResolvesWithoutCreating(t *testing.T) {
 		t.Fatalf("ResolveDir through an alias at a missing dir = %v, want an fs.ErrNotExist error", err)
 	}
 
-	// Nothing was created along the way.
 	if _, err := os.Lstat(filepath.Join(base, "absent")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("ResolveDir created %q, want no writes", filepath.Join(base, "absent"))
 	}
@@ -104,7 +101,6 @@ func TestWalkDirNamesRejectsNamesThatEscapeTheWalk(t *testing.T) {
 			t.Errorf("WalkDirNames with component %q succeeded, want a rejection", name)
 		}
 	}
-	// Nothing was created by the refused walks.
 	if entries, err := os.ReadDir(anchor); err != nil || len(entries) != 0 {
 		t.Errorf("the anchor holds %v (%v), want nothing — refused walks do not write", entries, err)
 	}

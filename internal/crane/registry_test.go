@@ -11,14 +11,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/crane/cranetest"
 )
 
-// The registry-read tests are hermetic: the crane runner is a fake or
-// an inline closure, and no network is touched. They pin the
-// verification chain — the tools' own hash binding every trusted
-// manifest to its pin, the never-a-tag rule, the concrete-manifest
-// media-type rule, and the manifest-list structure rule.
-
-// runnerServing returns a runner that answers every `manifest` call
-// with body and fails on anything else.
 func runnerServing(body []byte) Runner {
 	return func(_ context.Context, _ io.Reader, args ...string) ([]byte, error) {
 		if len(args) == 2 && args[0] == "manifest" {
@@ -28,7 +20,6 @@ func runnerServing(body []byte) Runner {
 	}
 }
 
-// refusingRunner fails if it is ever called.
 func refusingRunner(t *testing.T) Runner {
 	return func(context.Context, io.Reader, ...string) ([]byte, error) {
 		t.Error("the crane runner was contacted for a reference that must be refused first")
@@ -57,7 +48,6 @@ func TestParseManifestList(t *testing.T) {
 		t.Errorf("parseManifestList returned %d children, want the 3 the list carries", len(index.Manifests))
 	}
 
-	// A Docker manifest list is as proper as an OCI index.
 	docker := []byte(`{"schemaVersion":2,"mediaType":"application/vnd.docker.distribution.manifest.list.v2+json","manifests":[` +
 		`{"mediaType":"application/vnd.docker.distribution.manifest.v2+json","digest":"sha256:` + strings.Repeat("b", 64) + `","size":741,"platform":{"os":"linux","architecture":"amd64"}},` +
 		`{"mediaType":"application/vnd.docker.distribution.manifest.v2+json","digest":"sha256:` + strings.Repeat("c", 64) + `","size":742,"platform":{"os":"linux","architecture":"arm64"}}]}`)
@@ -245,8 +235,6 @@ func TestVerifyManifestListHashesTheFetchedManifest(t *testing.T) {
 		t.Fatalf("VerifyManifestList: %v", err)
 	}
 
-	// One byte different under the same reference: the hash no longer
-	// binds, and the verification must refuse.
 	tampered := append([]byte{}, list...)
 	tampered[0] = ' '
 	if err := VerifyManifestList(context.Background(), runnerServing(tampered), ref); err == nil || !strings.Contains(err.Error(), "hashes to") {

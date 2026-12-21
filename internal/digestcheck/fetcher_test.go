@@ -11,12 +11,6 @@ import (
 	"testing"
 )
 
-// The bounded fetcher's own discipline: what it sends, what it
-// refuses, and how it fails — asserted against the requests it
-// actually made. One bounded attempt per request: nothing here waits
-// on a retry, and a transient failure is final the first time.
-
-// newTestFetcher builds a fetcher over tr.
 func newTestFetcher(tr http.RoundTripper) *preflightFetcher {
 	return &preflightFetcher{transport: tr}
 }
@@ -137,7 +131,6 @@ func TestFetcherRefusesRedirects(t *testing.T) {
 	}
 }
 
-// srvURL renders an absolute URL against the serving TLS server.
 func srvURL(req *http.Request, path string) string {
 	return "https://" + req.Host + path
 }
@@ -226,7 +219,6 @@ func TestFetcherFailsATransportFailureOnce(t *testing.T) {
 	}
 }
 
-// roundTripFunc adapts a function to http.RoundTripper.
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

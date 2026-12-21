@@ -75,7 +75,7 @@ the bar's judgment calls where a restoration would be cheapest.
   bar: 2,368 comment lines → 1,947 (475 deleted, 48 added; every
   changed line a comment or a cut trailing comment's whitespace).
   No Test renames, no case-label folds, no Makefile change.
-- The seven increment-1 gate findings folded in: five kindocp
+- The seven increment-1 gate findings folded in: six kindocp
   comment rescopes (the seedManagedRecord clause re-anchored, the
   lifecycleOnlyProvisioner name-unpack cut, the damaged-record
   invariant narrowed to "the probe does not decode records", the
@@ -124,3 +124,79 @@ for the increments behind it.
 
 ### Follow-ups
 - Increments 3–9 per PLAN §7's round item.
+
+## 2026-12-21 — Increment 3: internal rest (round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** Implemented; gate cycle pending  **Commits:** this commit
+
+### What
+- All 43 `internal/**/*_test.go` files outside internal/layers swept
+  to the round's bar: 1,776 comment lines → 1,459 (381 deleted, 58
+  added; every changed line a comment, a blank, or a
+  trailing-comment strip's code line). No Test renames, no
+  case-label folds, no Makefile change.
+- The increment-2 record corrected in PLAN §7 and above: six kindocp
+  comment rescopes, not five — seedManagedRecord,
+  lifecycleOnlyProvisioner, damaged-record, wrong-context,
+  delete_proof, preflight — which with the worklog's Why make the
+  seven findings.
+
+### Why
+internal/ outside layers held the round's third-largest commentary
+mass (1,776 lines across 43 files) in the packages every other part
+of the tree composes — the state tree's safety proofs, the kube
+client boundaries, the registry digest probe, the CLI command tree —
+so sweeping it third keeps those canonical contract statements honest
+before tools/ and test/integration lean on them.
+
+### How
+- Cut wholesale: helper/const doc comments that unpacked their names
+  (fake builders, path-key functions, trailing-answer wrappers),
+  file-header indexes whose Test docs each carried their piece
+  (catalog, digestcheck, fetcher, the three crane files), Test docs
+  restating their Test names (cancelled-context, refuses-missing-
+  inputs, keeps-stderr), assert-message rephrases, within-file
+  repeats of a why stated at a more load-bearing site (the 0500
+  staging trick, the /collect disclosure note, the deadline-vs-
+  interval poll note), and history narration ("the review gate's
+  finding", "a prior revision", "the old comma-joined format").
+- Trimmed, not cut, where narration and why shared a block: the
+  verified-delete refusal whys (consequence tails dropped), the
+  platform-signer note (its field-comment repeat dropped), the
+  mid-body TLS fixture note, the empty-kubeconfig loader block, and
+  p-2/p-3's probe-visibility hazard (the literal-carried halves
+  dropped).
+- Kept: every pinned invariant (the before-use refusals, the
+  tree-pinning/moved-root/replace-refusal families, the profiles
+  empty-200 semantics, the ext4/APFS pin-identity note, the
+  racy-controller regression), fake-fidelity notes (client-go reactor
+  UID assignment, the frozen deadline context, the macOS /var and
+  UTF-8 filesystem facts), calibration derivations (the 8-byte
+  RLIMIT_FSIZE, Central's 1.5 MiB answers, poll-interval budgets),
+  frozen provenance (Docker 28.1.1's zero-exit rm, the nightly
+  testlog failure 49682070538, client-go v0.37.4's loader fallback),
+  and table-case whys.
+- The TestMain comments in internal/cli, internal/state,
+  internal/fscheck, internal/provider/kind, and internal/verify/
+  stackrox were cut on increment 1's precedent: internal/testscratch's
+  package doc is the canonical home and lists each package among its
+  callers. internal/fscheck's kept only its import-cycle clause, a
+  fact that doc cannot carry.
+
+### Testing / verification
+- `go build ./...`, `go vet ./...`, `go vet -tags integration
+  ./test/...` clean; `go test -count=1 ./...` green (49 packages);
+  `gofmt -l internal/` empty; `GOOS=darwin go vet
+  ./internal/fscheck/` clean for the darwin-tagged ACL file;
+  TestCIContractHolds green.
+- Token-level audit (go/scanner with comments dropped) over all 29
+  changed files: identical token streams — no directive, assertion,
+  literal, or coverage change.
+
+### Follow-ups
+- Increments 4–9 per PLAN §7's round item; the increment-2 gates'
+  carried findings (kindocp/delete_proof's unselected-entries clause,
+  the machineconfig/serviceca fixture notes, the
+  configopenshift/openshiftapicrds/nodelabels doc-copy family) wait
+  for increment 9's dedup pass or the next increment touching those
+  files.

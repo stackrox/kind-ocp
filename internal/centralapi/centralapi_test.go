@@ -32,10 +32,8 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-// contains is the tests' substring check.
 func contains(s, substr string) bool { return strings.Contains(s, substr) }
 
-// secretWithCA builds the chart's central-tls secret shape.
 func secretWithCA(t *testing.T, caPEM []byte) *corev1.Secret {
 	t.Helper()
 	return &corev1.Secret{
@@ -44,7 +42,6 @@ func secretWithCA(t *testing.T, caPEM []byte) *corev1.Secret {
 	}
 }
 
-// centralPod builds one Central pod in the phase given.
 func centralPod(name string, phase corev1.PodPhase) *corev1.Pod {
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: Namespace, Labels: map[string]string{"app": "central"}},
@@ -104,8 +101,6 @@ func TestDoSurfacesNonOKAnswers(t *testing.T) {
 // not a parse error cut from valid JSON ("unexpected end of JSON
 // input" reads as Central never answering).
 func TestDoCoversCentralSizedAnswers(t *testing.T) {
-	// profileSetAnswer builds a valid profiles answer of at least
-	// size bytes.
 	profileSetAnswer := func(size int) []byte {
 		var b strings.Builder
 		b.WriteString(`{"profiles":[`)
@@ -232,8 +227,6 @@ func mintCA(t *testing.T) (caPEM []byte, ca *x509.Certificate, caKey *ecdsa.Priv
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), parsed, key
 }
 
-// mintLeafUnder mints a serving certificate carrying the chart's SAN
-// under the given CA.
 func mintLeafUnder(t *testing.T, ca *x509.Certificate, caKey *ecdsa.PrivateKey) tls.Certificate {
 	t.Helper()
 	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -386,8 +379,6 @@ func TestPodNameSkipsNonRunningPods(t *testing.T) {
 	}
 }
 
-// awaitForward runs the forward's readiness await in the background,
-// so a test can act on the forward while the startup is awaited.
 func awaitForward(pf *PortForward) <-chan error {
 	ch := make(chan error, 1)
 	go func() {

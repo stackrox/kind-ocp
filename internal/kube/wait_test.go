@@ -61,8 +61,6 @@ func TestPastDeadline(t *testing.T) {
 	}
 }
 
-// crdObject builds a CRD carrying an Established condition of the given
-// status (none when empty).
 func crdObject(name, established string) *unstructured.Unstructured {
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "apiextensions.k8s.io/v1",
@@ -258,7 +256,6 @@ func TestWaitForUIDGone(t *testing.T) {
 			calls++
 			return nil, errors.New("connection reset by peer")
 		}
-		// Longer than one poll interval, so the retry is observable.
 		held, err := WaitForUIDGone(context.Background(), read, deletedUID, 1500*time.Millisecond)
 		if err == nil || held {
 			t.Fatalf("WaitForUIDGone = (held %v, %v), want (false, the read error as the observation)", held, err)
@@ -282,8 +279,6 @@ func TestWaitForUIDGone(t *testing.T) {
 	})
 
 	t.Run("an answer racing past the deadline is not accepted", func(t *testing.T) {
-		// The read lands after the wait was over; the success it
-		// reports must be rejected.
 		late := func(ctx context.Context) (metav1.Object, error) {
 			time.Sleep(200 * time.Millisecond)
 			return nil, apierrors.NewNotFound(corev1.Resource("namespaces"), "gone-check")
@@ -492,8 +487,6 @@ func TestWaitForDeploymentRolledOut(t *testing.T) {
 		}
 	})
 
-	// The waiter must poll through a mid-rollout status that is
-	// simultaneously Available.
 	t.Run("available old replica is polled through, not accepted", func(t *testing.T) {
 		cs := fake.NewSimpleClientset(deployment(func(d *appsv1.Deployment) {
 			d.Generation = 2

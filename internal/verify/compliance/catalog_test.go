@@ -7,11 +7,6 @@ import (
 	"testing"
 )
 
-// The catalog tests pin the committed catalog's contract: the
-// manifests themselves (nothing floats), the assembly (deterministic,
-// valid, digest-pinned), and the size (the catalog rides a ConfigMap,
-// whose object limit is 1MiB).
-
 // TestCatalogManifestsCarryNoFloatingTags scans every committed
 // manifest for the floating tags the rewrite exists to remove — the
 // check that reaches fields the CSV parse does not (the
@@ -153,8 +148,6 @@ func TestCatalogFitsItsConfigMap(t *testing.T) {
 	}
 }
 
-// decodeJSONDocuments splits one concatenated-JSON stream into its
-// documents, failing the test on any parse error.
 func decodeJSONDocuments(t *testing.T, stream string) []map[string]any {
 	t.Helper()
 	dec := json.NewDecoder(strings.NewReader(stream))
