@@ -130,6 +130,30 @@ func TestDecodeSettings(t *testing.T) {
 		}
 	})
 
+	t.Run("local manifest files are a pair", func(t *testing.T) {
+		s, err := decodeSettings(envWithSettings(t, "olm:\n  crdManifestsFile: /srv/airgap/olm/crds.yaml\n  olmManifestsFile: /srv/airgap/olm/olm.yaml\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.CrdManifestsFile != "/srv/airgap/olm/crds.yaml" || s.OlmManifestsFile != "/srv/airgap/olm/olm.yaml" {
+			t.Errorf("local paths = %q/%q, want the configured pair", s.CrdManifestsFile, s.OlmManifestsFile)
+		}
+	})
+
+	t.Run("one local manifest file is an error", func(t *testing.T) {
+		_, err := decodeSettings(envWithSettings(t, "olm:\n  crdManifestsFile: /srv/airgap/olm/crds.yaml\n"))
+		if err == nil || !strings.Contains(err.Error(), "crdManifestsFile") || !strings.Contains(err.Error(), "olmManifestsFile") {
+			t.Fatalf("decodeSettings(one local file) = %v, want an error naming both keys", err)
+		}
+	})
+
+	t.Run("a relative local manifest path is an error", func(t *testing.T) {
+		_, err := decodeSettings(envWithSettings(t, "olm:\n  crdManifestsFile: crds.yaml\n  olmManifestsFile: olm.yaml\n"))
+		if err == nil || !strings.Contains(err.Error(), "absolute") || !strings.Contains(err.Error(), "crdManifestsFile") {
+			t.Fatalf("decodeSettings(relative local paths) = %v, want the absolute-path rejection", err)
+		}
+	})
+
 	t.Run("unknown key is an error", func(t *testing.T) {
 		_, err := decodeSettings(envWithSettings(t, "olm:\n  bogus: true\n"))
 		if err == nil || !strings.Contains(err.Error(), "bogus") {
@@ -169,6 +193,69 @@ func TestDecodeSettings(t *testing.T) {
 		_, err := decodeSettings(envWithSettings(t, "olm:\n  configmapRegistryImage: ''\n"))
 		if err == nil || !strings.Contains(err.Error(), "configmapRegistryImage") {
 			t.Fatalf("decodeSettings(empty pin) = %v, want a non-empty rejection", err)
+		}
+	})
+
+	t.Run("operatorImage mirror keeps the compiled operator digest", func(t *testing.T) {
+		mirror := "registry.example.com/mirror/olm@sha256:" + refDigest(DefaultOperatorImage)
+		s, err := decodeSettings(envWithSettings(t, "olm:\n  operatorImage: "+mirror+"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.OperatorImage != mirror {
+			t.Errorf("operatorImage = %q, want the override %q", s.OperatorImage, mirror)
+		}
+	})
+
+	t.Run("operatorImage with a different digest is an error naming both", func(t *testing.T) {
+		other := "registry.example.com/mirror/olm@sha256:" + strings.Repeat("1", 64)
+		_, err := decodeSettings(envWithSettings(t, "olm:\n  operatorImage: "+other+"\n"))
+		if err == nil || !strings.Contains(err.Error(), operatorImageKey) ||
+			!strings.Contains(err.Error(), refDigest(DefaultOperatorImage)) || !strings.Contains(err.Error(), strings.Repeat("1", 64)) {
+			t.Fatalf("decodeSettings(operatorImage, wrong digest) = %v, want the mirror refusal naming both digests", err)
+		}
+	})
+
+	t.Run("operatorImage without a digest is an error", func(t *testing.T) {
+		_, err := decodeSettings(envWithSettings(t, "olm:\n  operatorImage: registry.example.com/mirror/olm:v0.46.0\n"))
+		if err == nil || !strings.Contains(err.Error(), operatorImageKey) || !strings.Contains(err.Error(), "@sha256") {
+			t.Fatalf("decodeSettings(operatorImage, floating) = %v, want the shape refusal", err)
+		}
+	})
+
+	// The plan-time shape check is the same grammar the digest
+	// preflight applies (digestcheck's split), so a host the pullers
+	// cannot pull from refuses here — before the provider provisions
+	// anything — instead of at the preflight after the List.
+	t.Run("operatorImage on an invalid host is an error", func(t *testing.T) {
+		_, err := decodeSettings(envWithSettings(t, "olm:\n  operatorImage: reg_1.example/mirror/olm@sha256:"+refDigest(DefaultOperatorImage)+"\n"))
+		if err == nil || !strings.Contains(err.Error(), operatorImageKey) || !strings.Contains(err.Error(), "registry host") {
+			t.Fatalf("decodeSettings(operatorImage, underscore host) = %v, want the not-a-registry-host refusal", err)
+		}
+	})
+
+	t.Run("operatorImage on an IPv6 registry host keeps the compiled digest", func(t *testing.T) {
+		mirror := "[2001:db8::1]:5000/mirror/olm@sha256:" + refDigest(DefaultOperatorImage)
+		s, err := decodeSettings(envWithSettings(t, "olm:\n  operatorImage: \""+mirror+"\"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.OperatorImage != mirror {
+			t.Errorf("operatorImage = %q, want the override %q", s.OperatorImage, mirror)
+		}
+	})
+
+	// A non-default release has no compiled operator digest: the
+	// comparison waits for the reads that verify its manifest, so a
+	// wrong digest passes decode and refuses there instead.
+	t.Run("a non-default version defers the operatorImage digest check", func(t *testing.T) {
+		other := "registry.example.com/mirror/olm@sha256:" + strings.Repeat("2", 64)
+		s, err := decodeSettings(envWithSettings(t, "olm:\n  version: v0.47.0\n  crdManifestsDigest: "+strings.Repeat("a", 64)+"\n  olmManifestsDigest: "+strings.Repeat("b", 64)+"\n  operatorImage: "+other+"\n"))
+		if err != nil {
+			t.Fatalf("decodeSettings(non-default version, operatorImage) refused at decode: %v", err)
+		}
+		if s.OperatorImage != other {
+			t.Errorf("operatorImage = %q, want the override kept for the manifest check", s.OperatorImage)
 		}
 	})
 }
@@ -714,6 +801,160 @@ func TestFetchRelease(t *testing.T) {
 			t.Errorf("%s was requested %d times, want 1 (a permanent status is never retried)", crdsManifest, got)
 		}
 	})
+
+	t.Run("local manifest files deliver verified bytes with no request", func(t *testing.T) {
+		crdBody := "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: clusterserviceversions.operators.coreos.com\n"
+		olmBody := "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: olm\n"
+		dir := t.TempDir()
+		s := overrideSettings(sha256Hex([]byte(crdBody)), sha256Hex([]byte(olmBody)))
+		s.CrdManifestsFile = filepath.Join(dir, crdsManifest)
+		s.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		for path, body := range map[string]string{s.CrdManifestsFile: crdBody, s.OlmManifestsFile: olmBody} {
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		objs, err := fetchRelease(context.Background(), &refusingTransport{t: t}, s, testRetryWindow, testRetryInterval)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(objs) != 2 || objs[0].GetKind() != "CustomResourceDefinition" || objs[1].GetName() != "olm" {
+			t.Fatalf("objects = %v, want the CRD then the namespace in file order", objNames(objs))
+		}
+	})
+
+	t.Run("a missing local manifest file refuses naming the file and its expected digest", func(t *testing.T) {
+		dir := t.TempDir()
+		s := overrideSettings(strings.Repeat("c", 64), sha256Hex([]byte("unused")))
+		s.CrdManifestsFile = filepath.Join(dir, crdsManifest) // never written
+		s.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		_, err := fetchRelease(context.Background(), &refusingTransport{t: t}, s, testRetryWindow, testRetryInterval)
+		if err == nil {
+			t.Fatal("fetchRelease(missing local file) succeeded, want a refusal")
+		}
+		for _, want := range []string{s.CrdManifestsFile, crdsManifest, s.CrdManifestsDigest} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %v, want it to name %q", err, want)
+			}
+		}
+	})
+
+	t.Run("a local manifest file that fails its digest refuses before decoding", func(t *testing.T) {
+		dir := t.TempDir()
+		s := overrideSettings(sha256Hex([]byte("reviewed crds bytes")), sha256Hex([]byte("reviewed olm bytes")))
+		s.CrdManifestsFile = filepath.Join(dir, crdsManifest)
+		s.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		if err := os.WriteFile(s.CrdManifestsFile, []byte("not the reviewed bytes"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := fetchRelease(context.Background(), &refusingTransport{t: t}, s, testRetryWindow, testRetryInterval)
+		if err == nil || !strings.Contains(err.Error(), "digest") {
+			t.Fatalf("fetchRelease(local, unreviewed bytes) = %v, want a digest mismatch", err)
+		}
+		for _, want := range []string{s.CrdManifestsFile, s.CrdManifestsDigest} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %v, want it to name %q", err, want)
+			}
+		}
+	})
+
+	t.Run("local files for the default release verify against the compiled table", func(t *testing.T) {
+		dir := t.TempDir()
+		s := defaultSettings()
+		s.CrdManifestsFile = filepath.Join(dir, crdsManifest)
+		s.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		if err := os.WriteFile(s.CrdManifestsFile, []byte("not the reviewed default release"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := fetchRelease(context.Background(), &refusingTransport{t: t}, s, testRetryWindow, testRetryInterval)
+		if err == nil || !strings.Contains(err.Error(), "digest") {
+			t.Fatalf("fetchRelease(default, local, unreviewed bytes) = %v, want a digest mismatch", err)
+		}
+		if !strings.Contains(err.Error(), reviewedReleaseDigests[crdsManifest]) {
+			t.Errorf("error = %v, want it to name the compiled reviewed digest %q", err, reviewedReleaseDigests[crdsManifest])
+		}
+	})
+
+	// The fetch path caps a manifest body at kube.MaxManifestBytes; a
+	// configured local file above the cap is the same wrong-file shape
+	// and must be refused during the read, not buffered whole.
+	t.Run("a local manifest file over the fetch cap refuses", func(t *testing.T) {
+		dir := t.TempDir()
+		s := overrideSettings(strings.Repeat("c", 64), strings.Repeat("d", 64))
+		s.CrdManifestsFile = filepath.Join(dir, crdsManifest)
+		s.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		f, err := os.Create(s.CrdManifestsFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Truncate, not write: the bytes are never read past the cap.
+		if err := f.Truncate(kube.MaxManifestBytes + 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		_, err = fetchRelease(context.Background(), &refusingTransport{t: t}, s, testRetryWindow, testRetryInterval)
+		if err == nil || !strings.Contains(err.Error(), "exceeds") {
+			t.Fatalf("fetchRelease(oversized local file) = %v, want the size refusal", err)
+		}
+		for _, want := range []string{s.CrdManifestsFile, s.CrdManifestsDigest} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %v, want it to name %q", err, want)
+			}
+		}
+	})
+
+	// A directory at the configured path must refuse without a request:
+	// the delivery takes regular files, and a read of a directory is a
+	// platform error at best.
+	t.Run("a directory as a local manifest refuses", func(t *testing.T) {
+		dir := t.TempDir()
+		s := overrideSettings(strings.Repeat("c", 64), strings.Repeat("d", 64))
+		s.CrdManifestsFile = dir
+		s.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		_, err := fetchRelease(context.Background(), &refusingTransport{t: t}, s, testRetryWindow, testRetryInterval)
+		if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("fetchRelease(directory) = %v, want the regular-file refusal", err)
+		}
+	})
+
+	// Bytes that verify but do not decode must name their source — the
+	// URL for a fetch, the configured path for a local file — or the
+	// error points nowhere.
+	t.Run("an undecodable manifest names its source", func(t *testing.T) {
+		const undecodable = "apiVersion: [\n"
+		tr := &fileTransport{bodies: map[string]string{crdsManifest: undecodable}}
+		s := overrideSettings(sha256Hex([]byte(undecodable)), sha256Hex([]byte("unused")))
+		_, err := fetchRelease(context.Background(), tr, s, testRetryWindow, testRetryInterval)
+		if err == nil {
+			t.Fatal("fetchRelease(undecodable body) succeeded, want a decode refusal")
+		}
+		const wantURL = "https://github.com/operator-framework/operator-lifecycle-manager/releases/download/v0.47.0/crds.yaml"
+		if !strings.Contains(err.Error(), wantURL) {
+			t.Errorf("error = %v, want it to name the fetched URL %q", err, wantURL)
+		}
+
+		dir := t.TempDir()
+		s.CrdManifestsFile = filepath.Join(dir, crdsManifest)
+		s.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		if err := os.WriteFile(s.CrdManifestsFile, []byte(undecodable), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = fetchRelease(context.Background(), &refusingTransport{t: t}, s, testRetryWindow, testRetryInterval)
+		if err == nil || !strings.Contains(err.Error(), s.CrdManifestsFile) {
+			t.Fatalf("fetchRelease(undecodable local file) = %v, want the configured path named", err)
+		}
+	})
+}
+
+// refusingTransport fails the test on any request: the proof that a
+// delivery path configured for local files makes no HTTP request.
+type refusingTransport struct{ t *testing.T }
+
+func (tr *refusingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	tr.t.Error("an HTTP request was made although the release manifests are configured as local files")
+	return nil, errors.New("no request may leave the machine")
 }
 
 // overrideSettings builds decoded settings for an overridden version

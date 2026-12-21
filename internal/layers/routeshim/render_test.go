@@ -56,6 +56,35 @@ func TestDecodeSettings(t *testing.T) {
 		}
 	})
 
+	t.Run("builderImage mirror keeps the compiled digest", func(t *testing.T) {
+		_, digest, _ := strings.Cut(DefaultBuilderImage, "@sha256:")
+		mirror := "registry.example.com/mirror/golang@sha256:" + digest
+		s, err := decodeSettings(envWithSettings(t, "route-shim:\n  builderImage: "+mirror+"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.BuilderImage != mirror {
+			t.Errorf("builderImage = %q, want the mirror %q", s.BuilderImage, mirror)
+		}
+	})
+
+	t.Run("builderImage with a different digest is an error naming both", func(t *testing.T) {
+		_, compiledDigest, _ := strings.Cut(DefaultBuilderImage, "@sha256:")
+		other := "registry.example.com/mirror/golang@sha256:" + strings.Repeat("4", 64)
+		_, err := decodeSettings(envWithSettings(t, "route-shim:\n  builderImage: "+other+"\n"))
+		if err == nil || !strings.Contains(err.Error(), "layers.route-shim.builderImage") ||
+			!strings.Contains(err.Error(), compiledDigest) || !strings.Contains(err.Error(), strings.Repeat("4", 64)) {
+			t.Fatalf("decodeSettings(builderImage, wrong digest) = %v, want the mirror refusal naming both digests", err)
+		}
+	})
+
+	t.Run("builderImage without a digest is an error", func(t *testing.T) {
+		_, err := decodeSettings(envWithSettings(t, "route-shim:\n  builderImage: registry.example.com/mirror/golang:1.27.4-alpine\n"))
+		if err == nil || !strings.Contains(err.Error(), "layers.route-shim.builderImage") || !strings.Contains(err.Error(), "@sha256") {
+			t.Fatalf("decodeSettings(builderImage, floating) = %v, want the shape refusal", err)
+		}
+	})
+
 	t.Run("empty watched list is an error", func(t *testing.T) {
 		_, err := decodeSettings(envWithSettings(t, "route-shim:\n  watchedNamespaces: []\n"))
 		if err == nil || !strings.Contains(err.Error(), "watchedNamespaces") {
@@ -149,7 +178,7 @@ func TestRBACIsMinimal(t *testing.T) {
 
 func TestClusterObjects(t *testing.T) {
 	s := settings{WatchedNamespaces: []string{"stackrox"}}
-	objs := clusterObjects(s, imageRef())
+	objs := clusterObjects(s, imageRef(s))
 	var namespaces, roles, bindings, deployments, serviceAccounts int
 	for _, obj := range objs {
 		switch obj.GetKind() {
@@ -186,7 +215,7 @@ func TestClusterObjects(t *testing.T) {
 // apply carries no duplicate namespace/name/kind pair.
 func TestClusterObjectsWithTheDomainNamespaceWatched(t *testing.T) {
 	s := settings{WatchedNamespaces: []string{domainReadNamespace}}
-	objs := clusterObjects(s, imageRef())
+	objs := clusterObjects(s, imageRef(s))
 	seen := map[string]bool{}
 	for _, obj := range objs {
 		key := obj.GetKind() + "/" + obj.GetNamespace() + "/" + obj.GetName()
@@ -242,18 +271,18 @@ func TestDeploymentRender(t *testing.T) {
 // input: the watched namespaces ride the Deployment's env, not the
 // image, and the pod template change rolls the Deployment on its own.
 func TestImageRef(t *testing.T) {
-	ref := imageRef()
+	ref := imageRef(defaultSettings())
 	if !strings.HasPrefix(ref, "localhost/kind-ocp/route-shim:sha256-") {
 		t.Fatalf("imageRef = %q, want the local content-hashed shape", ref)
 	}
-	if imageRef() != ref {
+	if imageRef(defaultSettings()) != ref {
 		t.Error("the same inputs must derive the same reference")
 	}
 	// The builder pin is a build input: a bumped DefaultBuilderImage
 	// changes the rendered Dockerfile and must change the reference.
 	saved := DefaultBuilderImage
-	bumpDockerfile := strings.Replace(dockerfile(), saved, saved+"x", 1)
-	if bumpDockerfile == dockerfile() {
+	bumpDockerfile := strings.Replace(dockerfile(defaultSettings()), saved, saved+"x", 1)
+	if bumpDockerfile == dockerfile(defaultSettings()) {
 		t.Fatal("setup: the Dockerfile does not name the pinned builder")
 	}
 	h := sha256.New()
@@ -263,18 +292,28 @@ func TestImageRef(t *testing.T) {
 			_, _ = h.Write([]byte(bumpDockerfile))
 			continue
 		}
-		_, _ = h.Write(buildContext()[name])
+		_, _ = h.Write(buildContext(defaultSettings())[name])
 	}
 	bumped := fmt.Sprintf("localhost/kind-ocp/%s:sha256-%s", Name, hex.EncodeToString(h.Sum(nil))[:16])
 	if bumped == ref {
 		t.Error("a builder bump must change the reference")
+	}
+
+	// A mirror override keeps the digest but moves the reference, and
+	// the build rolls with it: the node must load the image the
+	// override's Dockerfile built, never the compiled pin's.
+	_, digest, _ := strings.Cut(DefaultBuilderImage, "@sha256:")
+	mirrored := defaultSettings()
+	mirrored.BuilderImage = "registry.example.com/mirror/golang@sha256:" + digest
+	if mirroredRef := imageRef(mirrored); mirroredRef == ref {
+		t.Error("a builder mirror override must change the reference")
 	}
 }
 
 // The build context must carry every source file the Dockerfile COPYs
 // and nothing else, and the same is true of the hashed file list.
 func TestBuildContext(t *testing.T) {
-	ctx := buildContext()
+	ctx := buildContext(defaultSettings())
 	if len(ctx) != len(buildContextFiles) {
 		t.Fatalf("build context carries %d files, the hash walks %d", len(ctx), len(buildContextFiles))
 	}

@@ -90,6 +90,7 @@ export PATH="$HOME/.local/bin:$PATH"   # the pin: a kind-ocp already on PATH wou
 ## Documentation
 
 - [Reference](docs/reference.md)
+- [Air-gapped quickstart](docs/airgap.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [GitHub Actions](docs/github-actions.md)
 - [Maintenance](docs/maintenance.md)

@@ -73,7 +73,7 @@ func checkPrivateFileInfo(path string, info os.FileInfo) error {
 		return err
 	}
 	if perm := info.Mode().Perm(); perm&0o077 != 0 {
-		return fmt.Errorf("%s has mode %04o; group and other access must be off (0600) — fix the permissions, or delete it and let kind-ocp recreate it", path, perm)
+		return fmt.Errorf("%s has mode %04o; group and other access must be off (0600) — fix with chmod go= %s", path, perm, shell.Quote(path))
 	}
 	return nil
 }

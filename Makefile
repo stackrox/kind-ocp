@@ -93,9 +93,11 @@ integration-tls:
 ## Operator fitness proof and the StackRox consumer proof), each in
 ## exactly one shard: the same tests, never a weakened set. The
 ## balance is longest-processing-time over the measured per-test
-## durations (2026-12-16, run 49757584125: 63.67 m of serial content,
-## every shard at the ~16 m floor set by the slowest single test,
-## TestImageOverridesRedMachineConfigOperatorCreate, 961 s). Hosted,
+## durations (2026-12-19 main run 50458390191: shards of 1 m, 18 m,
+## 16.5 m, and 18.6 m; the 961 s red machine-config override now
+## refuses at plan time, 0.7 s, so shard 1 is the least-loaded and
+## carries the three air-gap tests, ~5.5 m warm locally).
+## Hosted,
 ## the serial share once died two tests short of a 60m budget
 ## (2026-12-16, run 49688400819: the deadline killed
 ## TestCreateWithDuplicatedWatchedNamespaces at 23 s mid-run;

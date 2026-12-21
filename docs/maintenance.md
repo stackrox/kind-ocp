@@ -74,7 +74,9 @@ The defaults live in [config/defaults.go](../config/defaults.go)
 [VERSION](../VERSION) file — the kind-ocp release the consumer
 actions install. A released
 binary carries its tag's defaults, which can lag this checkout's.
-The example recipes' pins are documented where they live:
+The [air-gapped quickstart](airgap.md) carries a digest inventory of
+its own; every pin bump updates that table too. The example recipes'
+pins are documented where they live:
 [Strimzi](../examples/strimzi#pins-and-determinism) and
 [StackRox](../examples/stackrox#pins-and-determinism).
 

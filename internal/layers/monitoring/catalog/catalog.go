@@ -125,7 +125,7 @@ type DeploymentSpec struct {
 // OLM creates — the names the layer's rollout wait polls and the
 // declared runtime inputs its proof compares against the live operator
 // Deployment. Every image reference is its slot's own named pin, an
-// exact digest reference.
+// exact digest reference — under a mirror override, the effective pin.
 type Validated struct {
 	Name        string
 	Version     string
@@ -143,45 +143,63 @@ type Validated struct {
 // containers, the one operator container, the image's own entrypoint,
 // and the three pinned arguments scoping the watch to WatchNamespace),
 // and its two image slots must carry their own named pins. The layer's
-// assembly and the regeneration tool call the same function, so the
+// assembly and the regeneration tool run the same validation, so the
 // committed catalog, the tool's output, and the pin table cannot drift
 // apart.
 func ValidateManifests(manifests map[string][]byte) (*Validated, error) {
+	validated, _, err := validateCommitted(manifests)
+	return validated, err
+}
+
+// validateCommitted is the committed content's check — the compiled
+// pins, the same references ValidateManifests validates against — plus
+// the CSV's file name, the one manifest the mirror replacements
+// rewrite.
+func validateCommitted(manifests map[string][]byte) (*Validated, string, error) {
+	return validateManifestsWith(manifests, monitoringpins.OperatorImagePin.DigestRef(), monitoringpins.ReloaderImagePin.DigestRef())
+}
+
+// validateManifestsWith is the validation against the effective image
+// references — the compiled pins for the committed content, the mirror
+// overrides for the rewritten CSV — returning the CSV's file name. The
+// slot checks are the same, so an override cannot smuggle a different
+// shape or digest past the validator.
+func validateManifestsWith(manifests map[string][]byte, operator, reloader string) (*Validated, string, error) {
 	var csvName string
 	for name, content := range manifests {
 		var doc struct {
 			Kind string `yaml:"kind"`
 		}
 		if err := goyaml.Unmarshal(content, &doc); err != nil {
-			return nil, fmt.Errorf("parsing %s as YAML: %w", name, err)
+			return nil, "", fmt.Errorf("parsing %s as YAML: %w", name, err)
 		}
 		if doc.Kind == "ClusterServiceVersion" {
 			if csvName != "" {
-				return nil, fmt.Errorf("the manifest set carries two ClusterServiceVersions: %s and %s", csvName, name)
+				return nil, "", fmt.Errorf("the manifest set carries two ClusterServiceVersions: %s and %s", csvName, name)
 			}
 			csvName = name
 		}
 	}
 	if csvName == "" {
-		return nil, errors.New("the manifest set carries no ClusterServiceVersion")
+		return nil, "", errors.New("the manifest set carries no ClusterServiceVersion")
 	}
 	var parsed csv
 	if err := sigsyaml.Unmarshal(manifests[csvName], &parsed); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", csvName, err)
+		return nil, "", fmt.Errorf("parsing %s: %w", csvName, err)
 	}
 	if parsed.Metadata.Name == "" || parsed.Spec.Version == "" {
-		return nil, fmt.Errorf("%s carries no metadata.name or no spec.version", csvName)
+		return nil, "", fmt.Errorf("%s carries no metadata.name or no spec.version", csvName)
 	}
 	if parsed.Spec.Version != monitoringpins.OperatorVersion {
-		return nil, fmt.Errorf("%s is version %s, but the pins package records %s — the pin table and the bundle must move together (make pin-monitoring-catalog regenerates the committed manifests)", csvName, parsed.Spec.Version, monitoringpins.OperatorVersion)
+		return nil, "", fmt.Errorf("%s is version %s, but the pins package records %s — the pin table and the bundle must move together (make pin-monitoring-catalog regenerates the committed manifests)", csvName, parsed.Spec.Version, monitoringpins.OperatorVersion)
 	}
 	if len(parsed.Spec.CustomResourceDefinitions.Owned) == 0 {
-		return nil, fmt.Errorf("%s owns no CustomResourceDefinitions — OLM's resolver needs the provided APIs", csvName)
+		return nil, "", fmt.Errorf("%s owns no CustomResourceDefinitions — OLM's resolver needs the provided APIs", csvName)
 	}
 
-	images, err := pinnedOperatorDeployments(parsed)
+	images, err := pinnedOperatorDeployments(parsed, operator, reloader)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	return &Validated{
@@ -190,7 +208,7 @@ func ValidateManifests(manifests map[string][]byte) (*Validated, error) {
 		Images:      images,
 		Deployments: parsed.Spec.Install.Spec.Deployments,
 		OwnedCRDs:   parsed.Spec.CustomResourceDefinitions.Owned,
-	}, nil
+	}, csvName, nil
 }
 
 // pinnedOperatorDeployments refuses a CSV whose operator Deployments
@@ -208,7 +226,7 @@ func ValidateManifests(manifests map[string][]byte) (*Validated, error) {
 // would pass), because the live rollout comparison takes its
 // expectation from the accepted CSV and is not an independent role
 // check.
-func pinnedOperatorDeployments(parsed csv) ([]string, error) {
+func pinnedOperatorDeployments(parsed csv, operator, reloader string) ([]string, error) {
 	deployments := parsed.Spec.Install.Spec.Deployments
 	if len(deployments) == 0 {
 		return nil, errors.New("the CSV declares no install deployments — the rollout wait would poll nothing")
@@ -238,14 +256,14 @@ func pinnedOperatorDeployments(parsed csv) ([]string, error) {
 			c.Args[2] != WatchScopeArg {
 			return nil, fmt.Errorf("the %s container of the CSV's deployment %s carries the arguments %q, want exactly the pinned bundle's three — %q, the %s image argument, and %q scoping the operator's watch to %s — the pinned operator's operand-specific namespace flags (--prometheus-instance-namespaces and its siblings) take precedence over the allow list for their operand's custom resources, so no namespace argument may ride beside the scope, and any argument beyond the pinned shape is an upstream change to revisit, not to forgive (make pin-monitoring-catalog regenerates the committed manifests with the watch-scope splice)", c.Name, d.Name, c.Args, kubeletServiceArg, ReloaderArgPrefix, WatchScopeArg, WatchNamespace)
 		}
-		if c.Image != monitoringpins.OperatorImagePin.DigestRef() {
-			return nil, fmt.Errorf("the %s container of the CSV's deployment %s carries %q, want exactly the pinned operator image %s — the slot carries the operator pin, not any digest the rewrite table records, so a reloader digest here would run the reloader as the operator; an upstream change to revisit, not to forgive (make pin-monitoring-catalog regenerates the committed manifests)", c.Name, d.Name, c.Image, monitoringpins.OperatorImagePin.DigestRef())
+		if c.Image != operator {
+			return nil, fmt.Errorf("the %s container of the CSV's deployment %s carries %q, want exactly the pinned operator image %s — the slot carries the operator pin, not any digest the rewrite table records, so a reloader digest here would run the reloader as the operator; an upstream change to revisit, not to forgive (make pin-monitoring-catalog regenerates the committed manifests)", c.Name, d.Name, c.Image, operator)
 		}
-		reloader := strings.TrimPrefix(c.Args[1], ReloaderArgPrefix)
-		if reloader != monitoringpins.ReloaderImagePin.DigestRef() {
-			return nil, fmt.Errorf("the %s container's %s argument carries %q, want exactly the pinned config-reloader %s — the argument carries the reloader pin, not any digest the rewrite table records, so an operator digest here would inject the operator binary into every Prometheus pod as its config reloader; an upstream change to revisit, not to forgive (make pin-monitoring-catalog regenerates the committed manifests)", c.Name, ReloaderArgPrefix, reloader, monitoringpins.ReloaderImagePin.DigestRef())
+		reloaded := strings.TrimPrefix(c.Args[1], ReloaderArgPrefix)
+		if reloaded != reloader {
+			return nil, fmt.Errorf("the %s container's %s argument carries %q, want exactly the pinned config-reloader %s — the argument carries the reloader pin, not any digest the rewrite table records, so an operator digest here would inject the operator binary into every Prometheus pod as its config reloader; an upstream change to revisit, not to forgive (make pin-monitoring-catalog regenerates the committed manifests)", c.Name, ReloaderArgPrefix, reloaded, reloader)
 		}
-		images = append(images, c.Image, reloader)
+		images = append(images, c.Image, reloaded)
 	}
 	return images, nil
 }
@@ -263,23 +281,60 @@ type Assembled struct {
 	CSV          Validated
 }
 
-// Assemble assembles the committed catalog once. The bundle entry
+// Assemble assembles the committed catalog once, under the effective
+// image references the caller resolved — the compiled pins, or the
+// mirror overrides the layer's settings validated. The bundle entry
 // embeds every manifest inline and carries no image of its own, so
-// nothing is pulled for the resolution. The output is deterministic,
-// and the shared validator has already bound the CSV's version and
-// image references to the pins package — a regenerated manifest set
-// that ships a floating reference fails here, before anything is
-// applied to a cluster. The stream's SHA-256 is derived from the same
-// bytes, so a cluster's delivery can be bound to exactly what this run
-// assembled.
-func Assemble() (*Assembled, error) {
+// nothing is pulled for the resolution. The committed content answers
+// to the compiled pins first; where the effective references move one,
+// the rewritten CSV answers to them through the same validator, so a
+// regenerated manifest set that ships a floating reference fails here
+// before anything is applied to a cluster, and an override's stream is
+// held to the same slot checks the committed content answers to. The
+// output is deterministic, and the stream's SHA-256 is derived from
+// the same bytes, so a cluster's delivery can be bound to exactly
+// what this run assembled.
+func Assemble(operator, reloader string) (*Assembled, error) {
 	names, raw, err := committedManifests()
 	if err != nil {
 		return nil, err
 	}
-	validated, err := ValidateManifests(raw)
+	committed, csvFile, err := validateCommitted(raw)
 	if err != nil {
 		return nil, err
+	}
+	replacements := imageReplacements(operator, reloader)
+
+	// The CSV is the one manifest the replacements touch: it is
+	// rewritten in the delivery pass, and the rollout expectations are
+	// validated from its rewritten bytes — the committed validation
+	// when nothing is replaced.
+	var objects []catalogProperty
+	validated := committed
+	for _, name := range names {
+		var value any
+		if err := goyaml.Unmarshal(raw[name], &value); err != nil {
+			return nil, fmt.Errorf("parsing the manifest %s: %w", name, err)
+		}
+		if name == csvFile {
+			rewriteRefs(value, replacements)
+		}
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, fmt.Errorf("encoding the manifest %s as JSON: %w", name, err)
+		}
+		objects = append(objects, catalogProperty{
+			Type:  "olm.bundle.object",
+			Value: map[string]any{"data": base64.StdEncoding.EncodeToString(encoded)},
+		})
+		if name == csvFile && len(replacements) > 0 {
+			var v *Validated
+			v, _, err = validateManifestsWith(map[string][]byte{name: encoded}, operator, reloader)
+			if err != nil {
+				return nil, err
+			}
+			validated = v
+		}
 	}
 
 	// The properties OLM's resolver reads: package identity, one GVK per
@@ -301,20 +356,7 @@ func Assemble() (*Assembled, error) {
 			},
 		})
 	}
-	for _, name := range names {
-		var value any
-		if err := goyaml.Unmarshal(raw[name], &value); err != nil {
-			return nil, fmt.Errorf("parsing the committed manifest %s: %w", name, err)
-		}
-		encoded, err := json.Marshal(value)
-		if err != nil {
-			return nil, fmt.Errorf("encoding the committed manifest %s as JSON: %w", name, err)
-		}
-		properties = append(properties, catalogProperty{
-			Type:  "olm.bundle.object",
-			Value: map[string]any{"data": base64.StdEncoding.EncodeToString(encoded)},
-		})
-	}
+	properties = append(properties, objects...)
 
 	// The related images the bundle entry records — all digest
 	// references, the operatorhub.io catalog's own entry shape.
@@ -369,6 +411,50 @@ func Assemble() (*Assembled, error) {
 	}
 	digest := sha256.Sum256([]byte(stream))
 	return &Assembled{Stream: stream, StreamSHA256: hex.EncodeToString(digest[:]), CSV: *validated}, nil
+}
+
+// imageReplacements maps the compiled references the effective
+// references replace: the operator image (the CSV's containerImage
+// annotation and its Deployment's image slot) and the config-reloader
+// argument. Only exact string matches are replaced, so the walk cannot
+// touch anything else. Empty when the effective references are the
+// compiled pins.
+func imageReplacements(operator, reloader string) map[string]string {
+	replacements := map[string]string{}
+	if operator != monitoringpins.OperatorImagePin.DigestRef() {
+		replacements[monitoringpins.OperatorImagePin.DigestRef()] = operator
+	}
+	if reloader != monitoringpins.ReloaderImagePin.DigestRef() {
+		replacements[ReloaderArgPrefix+monitoringpins.ReloaderImagePin.DigestRef()] = ReloaderArgPrefix + reloader
+	}
+	return replacements
+}
+
+// rewriteRefs replaces every exact occurrence of a compiled reference
+// in a parsed manifest, maps and lists alike.
+func rewriteRefs(value any, replacements map[string]string) {
+	switch v := value.(type) {
+	case map[string]any:
+		for key, item := range v {
+			if s, ok := item.(string); ok {
+				if replacement, found := replacements[s]; found {
+					v[key] = replacement
+				}
+				continue
+			}
+			rewriteRefs(item, replacements)
+		}
+	case []any:
+		for i, item := range v {
+			if s, ok := item.(string); ok {
+				if replacement, found := replacements[s]; found {
+					v[i] = replacement
+				}
+				continue
+			}
+			rewriteRefs(item, replacements)
+		}
+	}
 }
 
 // committedManifests reads every committed manifest file and its bytes,

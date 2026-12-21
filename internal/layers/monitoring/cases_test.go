@@ -25,6 +25,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// envWithSettings builds the Env carrying one layer section, the way
+// the settings decode tests drive ValidateSettings' own input.
+func envWithSettings(t *testing.T, settingsYAML string) layers.Env {
+	t.Helper()
+	var m map[string]yaml.Node
+	if err := yaml.Unmarshal([]byte(settingsYAML), &m); err != nil {
+		t.Fatal(err)
+	}
+	return layers.Env{Settings: m}
+}
+
 // The install against the converged world: every wait passes, every
 // apply lands, and nothing else is applied — the full path Apply drives
 // minus the image build and load.
@@ -457,26 +468,83 @@ func roundTripJSON(t *testing.T, obj map[string]any) map[string]any {
 	return decoded
 }
 
-// The layer has no settings: any key under layers.monitoring is a
-// validation error, and a missing section is fine.
-func TestSettingsRefuseAnyKey(t *testing.T) {
+// Settings decode: unset keys keep the compiled pins, an unknown key is
+// a validation error, and every image override obeys the mirror rule
+// (layers.ValidateMirrorImage).
+func TestSettingsDecode(t *testing.T) {
 	var node yaml.Node
 	if err := yaml.Unmarshal([]byte(`{"someKnob": "x"}`), &node); err != nil {
 		t.Fatal(err)
 	}
 	env := layers.Env{Settings: map[string]yaml.Node{Name: node}}
-	if err := decodeSettings(env); err == nil {
+	if _, err := decodeSettings(env); err == nil {
 		t.Fatal("decodeSettings accepted an unknown key")
 	}
-	if err := decodeSettings(layers.Env{}); err != nil {
+	s, err := decodeSettings(layers.Env{})
+	if err != nil {
 		t.Fatalf("decodeSettings refused no settings: %v", err)
+	}
+	if s != defaultSettings() {
+		t.Errorf("decodeSettings(no settings) = %+v, want the compiled pins", s)
+	}
+
+	for _, tc := range []struct{ name, key, pinned string }{
+		{"images.catalogServer", "catalogServer", monitoringpins.CatalogServerImage},
+		{"images.prometheus", "prometheus", monitoringpins.PrometheusImage},
+		{"images.operator", "operator", monitoringpins.OperatorImagePin.DigestRef()},
+		{"images.reloader", "reloader", monitoringpins.ReloaderImagePin.DigestRef()},
+		{"builderImage", "builderImage", monitoringpins.BuilderImage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, digest, _ := strings.Cut(tc.pinned, "@sha256:")
+			mirror := "registry.example.com/mirror/monitoring@sha256:" + digest
+			settingsYAML := func(value string) string {
+				if strings.HasPrefix(tc.name, "images.") {
+					return fmt.Sprintf("monitoring:\n  images:\n    %s: %s\n", tc.key, value)
+				}
+				return fmt.Sprintf("monitoring:\n  %s: %s\n", tc.key, value)
+			}
+			s, err := decodeSettings(envWithSettings(t, settingsYAML(mirror)))
+			if err != nil {
+				t.Fatalf("decodeSettings(mirror) refused a same-digest override: %v", err)
+			}
+			var got string
+			switch tc.name {
+			case "images.catalogServer":
+				got = s.Images.CatalogServer
+			case "images.prometheus":
+				got = s.Images.Prometheus
+			case "images.operator":
+				got = s.Images.Operator
+			case "images.reloader":
+				got = s.Images.Reloader
+			case "builderImage":
+				got = s.BuilderImage
+			}
+			if got != mirror {
+				t.Errorf("%s = %q, want the mirror %q", tc.name, got, mirror)
+			}
+
+			other := "registry.example.com/mirror/monitoring@sha256:" + strings.Repeat("3", 64)
+			_, err = decodeSettings(envWithSettings(t, settingsYAML(other)))
+			if err == nil || !strings.Contains(err.Error(), "layers.monitoring."+tc.name) ||
+				!strings.Contains(err.Error(), digest) || !strings.Contains(err.Error(), strings.Repeat("3", 64)) {
+				t.Fatalf("decodeSettings(%s, wrong digest) = %v, want the mirror refusal naming both digests", tc.name, err)
+			}
+
+			floating := "registry.example.com/mirror/monitoring:latest"
+			_, err = decodeSettings(envWithSettings(t, settingsYAML(floating)))
+			if err == nil || !strings.Contains(err.Error(), "layers.monitoring."+tc.name) || !strings.Contains(err.Error(), "@sha256") {
+				t.Fatalf("decodeSettings(%s, floating) = %v, want the shape refusal", tc.name, err)
+			}
+		})
 	}
 }
 
 // The rendered object set: the identity, the namespaces, and the
 // security-relevant shapes.
 func TestProofObjectsShape(t *testing.T) {
-	objs := proofObjects("localhost/kind-ocp/monitoring:sha256-test")
+	objs := proofObjects("localhost/kind-ocp/monitoring:sha256-test", monitoringpins.PrometheusImage)
 	byKey := map[string]*unstructured.Unstructured{}
 	for _, obj := range objs {
 		key := obj.GetKind() + "/" + obj.GetNamespace() + "/" + obj.GetName()
@@ -615,7 +683,7 @@ func TestProofObjectsShape(t *testing.T) {
 // policy admits.
 func TestCatalogServerPodShape(t *testing.T) {
 	pod := &corev1.Pod{}
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(catalogServerPod("digest-value").Object, pod); err != nil {
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(catalogServerPod("digest-value", monitoringpins.CatalogServerImage).Object, pod); err != nil {
 		t.Fatal(err)
 	}
 	c := pod.Spec.Containers[0]
@@ -649,19 +717,21 @@ func TestCatalogConfigMapShape(t *testing.T) {
 }
 
 // The image reference: stable for the same inputs, rolling when any
-// build input changes.
+// build input changes — a builder mirror override included, since the
+// Dockerfile the hash walks carries its reference.
 func TestImageRef(t *testing.T) {
-	ref := imageRef()
+	s := defaultSettings()
+	ref := imageRef(s)
 	if !strings.HasPrefix(ref, "localhost/kind-ocp/monitoring:sha256-") {
 		t.Fatalf("imageRef = %q, want the local content-hashed shape", ref)
 	}
-	if imageRef() != ref {
+	if imageRef(defaultSettings()) != ref {
 		t.Error("the same inputs must derive the same reference")
 	}
 	// The builder pin is a build input: a bumped BuilderImage must
 	// change the reference.
-	bumpedDockerfile := strings.Replace(dockerfile(), monitoringpins.BuilderImage, monitoringpins.BuilderImage+"x", 1)
-	if bumpedDockerfile == dockerfile() {
+	bumpedDockerfile := strings.Replace(dockerfile(s), monitoringpins.BuilderImage, monitoringpins.BuilderImage+"x", 1)
+	if bumpedDockerfile == dockerfile(s) {
 		t.Fatal("setup: the Dockerfile does not name the pinned builder")
 	}
 	h := sha256.New()
@@ -671,18 +741,28 @@ func TestImageRef(t *testing.T) {
 			_, _ = h.Write([]byte(bumpedDockerfile))
 			continue
 		}
-		_, _ = h.Write(buildContext()[name])
+		_, _ = h.Write(buildContext(s)[name])
 	}
 	bumped := fmt.Sprintf("localhost/kind-ocp/%s:sha256-%s", Name, hex.EncodeToString(h.Sum(nil))[:16])
 	if bumped == ref {
 		t.Error("a builder bump must change the reference")
+	}
+
+	// A mirror override keeps the digest but moves the reference, and
+	// the build rolls with it: the nodes must load the image the
+	// override's Dockerfile built, never the compiled pin's.
+	_, digest, _ := strings.Cut(monitoringpins.BuilderImage, "@sha256:")
+	mirrored := defaultSettings()
+	mirrored.BuilderImage = "registry.example.com/mirror/golang@sha256:" + digest
+	if mirroredRef := imageRef(mirrored); mirroredRef == ref {
+		t.Error("a builder mirror override must change the reference")
 	}
 }
 
 // The build context carries every source file the Dockerfile COPYs and
 // nothing else, and the same is true of the hashed file list.
 func TestBuildContext(t *testing.T) {
-	ctx := buildContext()
+	ctx := buildContext(defaultSettings())
 	if len(ctx) != len(buildContextFiles) {
 		t.Fatalf("build context carries %d files, the hash walks %d", len(ctx), len(buildContextFiles))
 	}

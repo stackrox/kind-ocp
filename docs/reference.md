@@ -35,8 +35,8 @@ explicit host, so it does not test hostless admission.
 |---|---|---|---|
 | 1 | `config-openshift` | the 13 `config.openshift.io` CRDs as placeholders (superseded by the real schemas in `openshift-api-crds`) and the APIServer, Infrastructure, and ClusterVersion singletons | `Infrastructure/cluster` readable with `status.platformStatus` |
 | 2 | `node-labels` | `node-role.kubernetes.io/master=""` on control-plane nodes (the value OLM's CSV nodeSelectors match) | every control-plane node carries the label |
-| 3 | `olm` | upstream OLM: the release's two manifests, verified against reviewed SHA-256 digests — the compiled table for the default release, the `crdManifestsDigest`/`olmManifestsDigest` settings a non-default version must carry; the catalog-operator's registry image pinned, the release's community CatalogSource dropped | both deployments Available; `operators.coreos.com/v1alpha1` served |
-| 4 | `openshift-api-crds` | the real OpenShift CRDs, fetched at create time over HTTPS from the `openshift/api` commit go.mod pins, digest-verified, cached under the prefix's state directory | every CRD Established and carrying the real schema's shape — properties defined, no unknown fields preserved — not the placeholder's; the served schema is the check, not the pinned bytes |
+| 3 | `olm` | upstream OLM: the release's two manifests, verified against reviewed SHA-256 digests — the compiled table for the default release, the `crdManifestsDigest`/`olmManifestsDigest` settings a non-default version must carry — fetched from the release host, or read from the `crdManifestsFile`/`olmManifestsFile` pair when it is set; the catalog-operator's registry image pinned, the release's community CatalogSource dropped | both deployments Available; `operators.coreos.com/v1alpha1` served |
+| 4 | `openshift-api-crds` | the real OpenShift CRDs, fetched at create time over HTTPS from the `openshift/api` commit go.mod pins, digest-verified, cached under the prefix's state directory — or read from the `manifestsDir` directory when it is set | every CRD Established and carrying the real schema's shape — properties defined, no unknown fields preserved — not the placeholder's; the served schema is the check, not the pinned bytes |
 | 5 | `platform-objects` | platform singletons and the standard SCC set, regenerated from pinned upstream commits | the SCC set, the control-plane ConfigMaps, populated singleton status |
 | 6 | `scc-admission` | a Go mutating webhook emulating SCC UID injection (see below) | a probe pod in a watched namespace runs with the injected UID |
 | 7 | `service-ca` | the OKD payload's service-ca-operator, installed without the CVO | deployments Available; the ClusterOperator Available=True, Degraded=False; the published CA valid; the serving-cert annotation contract live — an annotated Service's minted secret chains to the published CA, and an annotated ConfigMap's injected bundle is that CA and anchors the certificate |
@@ -123,9 +123,16 @@ layers:                     # per-layer settings
     version: v0.46.0        # default; a non-default version needs the digests below
     crdManifestsDigest: "0123…"   # only valid with a non-default version
     olmManifestsDigest: "0123…"   # only valid with a non-default version
+    crdManifestsFile: ""    # air-gap: absolute path to the release's crds.yaml (both keys together)
+    olmManifestsFile: ""    # air-gap: absolute path to the release's olm.yaml
+    operatorImage: ""       # air-gap mirror: host/repository for the release's operator image (digest kept)
+    configmapRegistryImage: ""   # closes the release's floating --configmapServerImage; only ConfigMap-based CatalogSources pull it
+  openshift-api-crds:
+    manifestsDir: ""        # air-gap: absolute path to the 33 staged `<crd name>.crd.yaml` files
   scc-admission:
     watchedNamespaces: [scc-probe]
     runAsUser: 1001
+    builderImage: quay.io/your-registry/golang@sha256:<64-hex>   # the webhook image's build stage
   machine-config:
     images:                  # digest-only overrides; defaults are the compiled pins
       operator: quay.io/your-registry/mco@sha256:<64-hex>
@@ -133,6 +140,16 @@ layers:                     # per-layer settings
   service-ca:
     images:
       operator: quay.io/your-registry/sco@sha256:<64-hex>
+  monitoring:
+    images:                  # air-gap mirrors; defaults are the compiled pins, digests kept
+      catalogServer: quay.io/your-registry/opm@sha256:<64-hex>
+      prometheus: quay.io/your-registry/prometheus@sha256:<64-hex>
+      operator: quay.io/your-registry/prometheus-operator@sha256:<64-hex>
+      reloader: quay.io/your-registry/prometheus-config-reloader@sha256:<64-hex>
+    builderImage: quay.io/your-registry/golang@sha256:<64-hex>
+  route-shim:
+    watchedNamespaces: [default]
+    builderImage: quay.io/your-registry/golang@sha256:<64-hex>
 ```
 
 Wherever the `service-ca` layer also applies, `openshift-service-ca`
@@ -149,7 +166,21 @@ non-default `version` reproducible: GitHub release assets are
 mutable under a tag and the manifests are applied with cluster-admin
 credentials, so every fetch is verified against the digests before
 anything is decoded. The default release is verified against the
-compiled, reviewed table.
+compiled, reviewed table. The `crdManifestsFile`/`olmManifestsFile`
+pair (absolute paths, set together) reads both manifests from disk
+instead of the release host — no request — and is governed by PLAN
+§3.2's override-delivery rule.
+
+The `openshift-api-crds` layer's `manifestsDir` (absolute path) is its
+air-gap counterpart: the directory carries the cache's
+`<crd name>.crd.yaml` file names, reads them instead of the fetch —
+no request — and is governed by PLAN §3.2's override-delivery rule.
+The directory's chain must pass kind-ocp's on-disk boundary, its
+components caller- or root-owned (the boundary rule is the layer's
+package doc's), and each of the 33 named entries must be a private
+(0600), caller-owned regular file; unrelated files in the directory
+are never read. Anything else is a hard error, never a fetch, and the
+state cache is left untouched.
 
 The `machine-config` and `service-ca` layers' `images` maps are the
 escape hatch for consumers with restricted networks or their own
@@ -169,14 +200,41 @@ controller and daemon pods and every rendered node MachineConfig;
 `CONTROLLER_IMAGE` env (the operand runs the same image), and the
 synthetic ClusterVersion status.
 
+The mirror keys — `olm`'s `operatorImage`, `monitoring`'s
+`images.{catalogServer,prometheus,operator,reloader}` and
+`builderImage`, and `route-shim`'s `builderImage` — serve an
+air-gapped registry: the host and repository change, the digest does
+not (`scc-admission`'s `builderImage` keeps its own any-digest
+convention — an existing knob). Each value must be
+exactly one digest-pinned reference carrying the compiled pin's
+digest (for `olm`'s `operatorImage`, the release's own operator
+digest: the compiled `DefaultOperatorImage` digest for the default
+version, the verified release manifest's otherwise); a different
+digest is a validation error naming both, because an override
+changes where the verified bytes come from, never which bytes are
+accepted. Unset keys keep the compiled pins. An explicitly empty
+value is refused across this set — the compiled pin it would displace
+is load-bearing — except `olm`'s `operatorImage`, whose empty
+spelling is its no-override: the release's own image stays. The
+complete recipe — the digest inventory, staging, and a full config
+file — is the [air-gapped quickstart](airgap.md).
+
 The effective image — the override where configured, the compiled
-pin otherwise — is what the layer applies everywhere the image runs
-and what `verify` asserts: the applied manifests, the pre-pulled
-images, the ClusterVersion status, and every image check derive
-from it. `create` and `verify` must therefore run with the same
-configuration: an overridden cluster verified with the default
-config fails naming the drift, and the reverse. Nothing scans an
-overridden executable — the scan discipline in
+pin otherwise — is what the layer applies everywhere the image runs:
+the applied manifests, the pre-pulled images, the ClusterVersion
+status, and every image check derive from it. A builder override
+reaches the Dockerfile the locally built images are hashed from, so
+their tags roll with it. Where a layer's `verify` reads image state —
+`machine-config`, `service-ca`, `route-shim`, `monitoring` — it
+asserts the effective reference, so `create` and `verify` must run
+with the same configuration for those layers: an overridden cluster
+verified with the default config fails naming the drift, and the
+reverse. `olm`'s `verify` reads the operator Deployments' availability
+and the served API only; at `create` the mirror ref is applied
+everywhere the release runs it and, mirror configured, the package
+server's rollout to it is waited on (OLM renders that Deployment
+from the CSV, so the wait holds until its re-render). Nothing scans
+an overridden executable — the scan discipline in
 [maintenance.md](maintenance.md#defaults-and-pins) covers the
 compiled defaults; an override is the consumer's trust decision,
 and a non-pullable override fails the rollout naming it.
@@ -206,7 +264,8 @@ provisioner calls; unselected layers' settings are decoded when the
 layer applies, and `verify` decodes the settings of the layers it
 checks. The `olm` layer's digest rule is one such setting: a
 non-default version without both manifest digests, digest settings
-beside the default version, or a malformed digest fails create at
+beside the default version, a malformed digest, one local-file key
+without its pair, or a relative local-file path fails create at
 plan time, before any state exists. A composition missing a
 prerequisite is refused naming the missing layer (the dependencies
 in [The layers](#the-layers)); kind-ocp never adds a layer the

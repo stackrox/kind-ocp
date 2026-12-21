@@ -533,7 +533,7 @@ func convergeLayer(t *testing.T, api *fakeAPIServer, s settings, budget time.Dur
 	if err != nil {
 		t.Fatalf("building client: %v", err)
 	}
-	return (Layer{}).converge(context.Background(), testEnv(kubeconfig), client, s, imageRef(), budget)
+	return (Layer{}).converge(context.Background(), testEnv(kubeconfig), client, s, imageRef(s), budget)
 }
 
 func verifyLayer(t *testing.T, api *fakeAPIServer, budget time.Duration) error {
@@ -544,7 +544,7 @@ func verifyLayer(t *testing.T, api *fakeAPIServer, budget time.Duration) error {
 }
 
 func defaultTestSettings() settings {
-	return settings{WatchedNamespaces: []string{defaultWatchedNamespace}}
+	return defaultSettings()
 }
 
 func TestConvergeAppliesAndProbes(t *testing.T) {
@@ -575,8 +575,8 @@ func TestConvergeAppliesAndProbes(t *testing.T) {
 		t.Fatalf("the Deployment carries %d containers", len(containers))
 	}
 	container := containers[0].(map[string]any)
-	if container["image"] != imageRef() {
-		t.Errorf("deployment image = %v, want the locally built %q", container["image"], imageRef())
+	if container["image"] != imageRef(defaultTestSettings()) {
+		t.Errorf("deployment image = %v, want the locally built %q", container["image"], imageRef(defaultTestSettings()))
 	}
 	if container["imagePullPolicy"] != "Never" {
 		t.Errorf("imagePullPolicy = %v, want Never", container["imagePullPolicy"])
@@ -789,7 +789,7 @@ func TestVerifyRefusesToProbeADriftedControllerImage(t *testing.T) {
 	// A substitute sharing the local reference's prefix — exactly the
 	// shape the old prefix-only check accepted.
 	drifted := "localhost/kind-ocp/route-shim:sha256-0000000000000000"
-	if drifted == imageRef() {
+	if drifted == imageRef(s) {
 		t.Fatal("setup: the substitute collides with the real reference")
 	}
 	deploy := api.stored("/apis/apps/v1/namespaces/" + controllerNamespace + "/deployments/" + controllerName)
@@ -808,7 +808,7 @@ func TestVerifyRefusesToProbeADriftedControllerImage(t *testing.T) {
 	if err == nil {
 		t.Fatal("verify passed although the controller image drifted from the local build inputs")
 	}
-	for _, want := range []string{"the controller image is", drifted, imageRef()} {
+	for _, want := range []string{"the controller image is", drifted, imageRef(s)} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %v, want it to name %q", err, want)
 		}
@@ -842,7 +842,7 @@ func TestVerifyRefusesToProbeADriftedControllerBehindAMatchingSidecar(t *testing
 	}
 
 	drifted := "localhost/kind-ocp/route-shim:sha256-0000000000000000"
-	if drifted == imageRef() {
+	if drifted == imageRef(s) {
 		t.Fatal("setup: the substitute collides with the real reference")
 	}
 	deploy := api.stored("/apis/apps/v1/namespaces/" + controllerNamespace + "/deployments/" + controllerName)
@@ -850,7 +850,7 @@ func TestVerifyRefusesToProbeADriftedControllerBehindAMatchingSidecar(t *testing
 		t.Fatal("setup: the controller Deployment was not applied")
 	}
 	_ = unstructured.SetNestedSlice(deploy.Object, []any{
-		map[string]any{"name": "sidecar", "image": imageRef(), "imagePullPolicy": "Never"},
+		map[string]any{"name": "sidecar", "image": imageRef(s), "imagePullPolicy": "Never"},
 		map[string]any{"name": controllerContainerName, "image": drifted, "imagePullPolicy": "Never"},
 	}, "spec", "template", "spec", "containers")
 
@@ -859,7 +859,7 @@ func TestVerifyRefusesToProbeADriftedControllerBehindAMatchingSidecar(t *testing
 	if err == nil {
 		t.Fatal("verify passed although the controller container's image drifted behind a matching sidecar")
 	}
-	for _, want := range []string{"the controller image is", drifted, imageRef()} {
+	for _, want := range []string{"the controller image is", drifted, imageRef(s)} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %v, want it to name %q", err, want)
 		}

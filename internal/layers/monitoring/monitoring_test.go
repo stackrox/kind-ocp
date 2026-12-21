@@ -490,7 +490,7 @@ var (
 )
 
 func mustAssemble() *catalog.Assembled {
-	assembled, err := catalog.Assemble()
+	assembled, err := catalog.Assemble(monitoringpins.OperatorImagePin.DigestRef(), monitoringpins.ReloaderImagePin.DigestRef())
 	if err != nil {
 		panic(fmt.Sprintf("assembling the committed catalog: %v", err))
 	}
@@ -728,7 +728,7 @@ func (a *fakeAPIServer) convergedWorld(t *testing.T) {
 		TypeMeta:   metav1.TypeMeta{Kind: "Deployment", APIVersion: "apps/v1"},
 		ObjectMeta: metav1.ObjectMeta{Name: exporterName, Namespace: exporterNamespace},
 		Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
-			Containers: []corev1.Container{{Name: exporterContainer, Image: imageRef(), ImagePullPolicy: corev1.PullNever}},
+			Containers: []corev1.Container{{Name: exporterContainer, Image: imageRef(defaultSettings()), ImagePullPolicy: corev1.PullNever}},
 		}}},
 		Status: appsv1.DeploymentStatus{
 			Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1,
@@ -814,7 +814,7 @@ func installAgainstFake(t *testing.T, api *fakeAPIServer) error {
 	env := layerEnv(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return l.install(ctx, env, client, assembledOnce, imageRef(), budgets{wait: 3 * time.Second})
+	return l.install(ctx, env, client, defaultSettings(), assembledOnce, imageRef(defaultSettings()), budgets{wait: 3 * time.Second})
 }
 
 // verifyAgainstFake drives the public Verify against the fake apiserver
