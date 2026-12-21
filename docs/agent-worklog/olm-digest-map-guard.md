@@ -6,10 +6,68 @@ records the round that gave that table a canonical home, a carry rule,
 and the coverage guard. Standing behavior lives in PLAN §7's round
 item and the table's own comment (internal/layers/olm).
 
+## 2026-12-21 — Increment 1 rework: the lookup-only table file (review P1, round run_00mxwpyq7f_8e3bde5c90ea, branch olm-digest-map-guard)
+
+**Status:** implemented; gate cycle continues
+**Commits:** this commit
+
+### What
+- internal/layers/olm: the digest→image table moves from olm.go into
+  manifestimagepins.go, a lookup-only file — its superseded rows are
+  lookup data for tags that freeze older releases, never pins of the
+  tree that carries them.
+- tools/check-pins: the released-tag scan excludes that one file by
+  exact path (`olmManifestImagePinsFile`); everything else stays in
+  the scan, olm.go included.
+- releasetags_test.go: `TestCheckReleaseTagPinsOLMLookupFileExcluded`
+  — the bump's newer-tag side (a tag holding the table never requests
+  the old image; its pin lines carry the new operator image alone),
+  with the exclusion constant pinned to the real file's path (a
+  rename that misses it fails the stat). The previous tag's side is
+  `TestCheckReleaseTagPinsOLMCarriedDigest`'s carried leg, unchanged.
+- Comment corrections (review P2): the table and scan comments no
+  longer claim the tag's source never names the image — v0.5.2's
+  olm.go:74 carries the full `DefaultOperatorImage` literal, so the
+  guard enforces the mapping's coverage, never a dropped probe; the
+  override fact now separates delivery from digest choice (only a
+  non-default version's settings digests steer verification; a
+  default version's local files still verify against the compiled
+  review).
+- docs/PLAN.md: the round item drops the deleted shortcut comment's
+  mention, describes the guard as mapping coverage, and records the
+  rework on the increment's Done line.
+
+### Why
+Review P1: following the carry rule in olm.go would make a newer tag
+report and resolve an older OLM image it does not deploy — the scan
+reads all non-test Go files, and a historical row is matched both by
+the full image literal and by the bare digest lookup. When that image
+is later removed, the nightly would fail the new tag instead of ending
+old-image coverage when the next release ships.
+
+### Decisions & trade-offs
+- A dedicated file plus an exact-path exclusion over any content-based
+  rule: the scan reads tarballs of released tags, so the table's home
+  path is the only stable contract; content matching would drag every
+  future lookup-shaped literal into the scan's semantics.
+- The exclusion is one file, not a pattern: a second lookup-only file
+  would need its own constant and its own stat assert.
+
+### Testing / verification
+- `go test -count=1 ./tools/check-pins/ ./internal/layers/olm/` green;
+  `go test -count=1 -timeout 10m ./...` green; `make lint` 0 issues;
+  gofmt and vet clean.
+- Mutation M1 (exclusion removed): the newer tag's scan picks up the
+  carried pair — the pin lines name
+  `quay.io/fixture/olm-carried@… (internal/layers/olm/manifestimagepins.go)`
+  and the test fails on all three asserts.
+- Mutation M2 (constant pointed at a nonexistent path): the stat
+  assert fails before any request is made.
+
 ## 2026-12-21 — Increment 1: the table's canonical home and the carry rule (round run_00mxwpyq7f_8e3bde5c90ea, branch olm-digest-map-guard)
 
 **Status:** implemented; gate cycle continues
-**Commits:** see the branch
+**Commits:** 77c6049
 
 ### What
 - internal/layers/olm: `olmManifestImagePins` — every reviewed

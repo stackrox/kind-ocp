@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -712,14 +714,12 @@ func TestRunFailsWhenAReleasedTagPairDigestIsMissing(t *testing.T) {
 	}
 }
 
-// TestCheckReleaseTagPinsOLMOperatorImage pins the OLM mapping (the
-// review's P1): a released tag pins its OLM release by reviewed
-// manifest digests alone — the operator image the release's olm.yaml
-// deploys never appears as a string literal — so the scan maps the
-// reviewed digest it recognizes in the tag's source to the image the
-// current tree verified against those bytes. A dead operator digest
-// fails the tag's entry naming the tag and the OLM layer's own file,
-// and no URL the tag's source names is ever fetched.
+// TestCheckReleaseTagPinsOLMOperatorImage pins the OLM mapping: a
+// released tag freezes its OLM release's reviewed digest as a bare hex
+// literal, and the scan maps it through the compiled table to the
+// operator image the current tree verified against those bytes. A dead
+// operator image fails the tag's entry naming the tag and the OLM
+// layer's own file.
 func TestCheckReleaseTagPinsOLMOperatorImage(t *testing.T) {
 	operatorURL, _, _, err := digestcheck.PinnedDigestURL(olm.DefaultOperatorImage)
 	if err != nil {
@@ -779,8 +779,6 @@ func TestCheckReleaseTagPinsOLMCarriedDigest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the carried fixture image does not parse: %v", err)
 	}
-	// The tags' own spelling: the frozen digest as a bare hex literal
-	// in the olm layer's table.
 	tagFiles := func(digest string) map[string]fakeResponse {
 		return map[string]fakeResponse{
 			releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
@@ -818,6 +816,66 @@ func TestCheckReleaseTagPinsOLMCarriedDigest(t *testing.T) {
 	}
 	if unmapped.requested(operatorURL) {
 		t.Error("the unmapped digest's operator image was resolved, want no pin derived from it")
+	}
+}
+
+// TestCheckReleaseTagPinsOLMLookupFileExcluded pins the bump's other
+// side: a tag cut after a DefaultVersion move holds the digest→image
+// table — with its superseded pair — in its source, but the table is
+// lookup data, so the newer tag never probes the old image it does not
+// deploy. The previous tag's side is the carried leg of
+// TestCheckReleaseTagPinsOLMCarriedDigest: its frozen digest resolves
+// through the carried pair.
+func TestCheckReleaseTagPinsOLMLookupFileExcluded(t *testing.T) {
+	// The exclusion names the real file's path — a rename that misses
+	// the constant would put the table back in the scan with nothing
+	// else red.
+	if _, err := os.Stat(filepath.Join("..", "..", olmManifestImagePinsFile)); err != nil {
+		t.Fatalf("the tag scan's exclusion names no real file: %v", err)
+	}
+	carriedDigest := strings.Repeat("3", 64)
+	carriedImage := "quay.io/fixture/olm-carried@sha256:" + strings.Repeat("4", 64)
+	olmManifestImagePins[carriedDigest] = carriedImage
+	defer delete(olmManifestImagePins, carriedDigest)
+	carriedURL, _, _, err := digestcheck.PinnedDigestURL(carriedImage)
+	if err != nil {
+		t.Fatalf("the carried fixture image does not parse: %v", err)
+	}
+	operatorURL, _, _, err := digestcheck.PinnedDigestURL(olm.DefaultOperatorImage)
+	if err != nil {
+		t.Fatalf("the operator image pin does not parse: %v", err)
+	}
+	// The newer tag's tree: olm.go freezes the new (compiled) digest,
+	// and the lookup file carries the superseded pair as its literals.
+	lookupFile := "package olm\n\n" +
+		"var olmManifestImagePins = map[string]string{\n" +
+		"\treviewedReleaseDigests[olmManifest]: DefaultOperatorImage,\n" +
+		fmt.Sprintf("\t%q: %q,\n", carriedDigest, carriedImage) +
+		"}\n"
+	tr := &fakeTransport{queues: map[string][]fakeResponse{}, files: map[string]fakeResponse{
+		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
+		kindOCPTarballURL + "v9.8.7": {status: 200, body: tagTarball("v9.8.7", map[string]string{
+			"internal/layers/olm/olm.go": "package olm\n\n" +
+				"var reviewedReleaseDigests = map[string]string{\n" +
+				fmt.Sprintf("\tolmManifest: %q,\n", olm.ReviewedReleaseDigests()[olmOlmFile]) +
+				"}\n",
+			olmManifestImagePinsFile: lookupFile,
+		})},
+		operatorURL: {status: 200, body: manifestWithLayers("canned lookup-file fixture body")},
+	}}
+	entries := checkReleaseTagPins(context.Background(), tr)
+	if len(entries) != 1 {
+		t.Fatalf("the phase returned %d entries, want one", len(entries))
+	}
+	e := entries[0]
+	if len(e.pins) != 1 || e.pins[0] != olm.DefaultOperatorImage+" (internal/layers/olm/olm.go)" {
+		t.Errorf("the pin lines are %v, want the new operator image alone", e.pins)
+	}
+	if e.outcome.state != stateCurrent {
+		t.Errorf("the tag is %v (%s), want current", e.outcome.state, e.outcome.reason)
+	}
+	if tr.requested(carriedURL) {
+		t.Error("the carried pair's old image was requested, want the lookup file out of the scan")
 	}
 }
 

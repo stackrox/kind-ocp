@@ -45,9 +45,9 @@ import (
 // literal; the pin tables' floating/digest pair, whose tag and digest
 // split across two literals the literal pattern cannot see, rendered
 // exactly the way the pin table's own DigestRef renders it; and the
-// reviewed olm.yaml digest, which the tag's source freezes without
-// naming the image its bytes deploy — mapped to that image as
-// olmManifestImagePins records it.
+// reviewed olm.yaml digest — a bare hex literal in the tag's source —
+// mapped to the operator image those bytes deploy through the
+// compiled olm.ManifestImagePins table.
 //
 // Missing and not-anonymously-pullable in the scanned tag fail the run
 // (main.go's fail-loud pass), exactly like the checked-out tree's
@@ -309,15 +309,18 @@ func extractPinnedRefs(ctx context.Context, tarball []byte) ([]pinnedRefLocation
 		if hdr.Typeflag != tar.TypeReg || !strings.HasSuffix(hdr.Name, ".go") || strings.HasSuffix(hdr.Name, "_test.go") {
 			continue
 		}
-		src, err := io.ReadAll(tr)
-		if err != nil {
-			return nil, fmt.Errorf("reading %s from the tarball: %w", hdr.Name, err)
-		}
 		// The tarball's entries carry the "<repo>-<version>/" prefix;
 		// the report names the repository-relative path.
 		file := hdr.Name
 		if i := strings.IndexByte(file, '/'); i >= 0 {
 			file = file[i+1:]
+		}
+		if file == olmManifestImagePinsFile {
+			continue
+		}
+		src, err := io.ReadAll(tr)
+		if err != nil {
+			return nil, fmt.Errorf("reading %s from the tarball: %w", hdr.Name, err)
 		}
 		for _, ref := range pinnedRefsInSource(src) {
 			found[pinnedRefLocation{file: file, ref: ref}] = true
@@ -338,10 +341,18 @@ func extractPinnedRefs(ctx context.Context, tarball []byte) ([]pinnedRefLocation
 
 var pairDigestValue = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
+// olmManifestImagePinsFile is the one source file the tag scan does
+// not read: the olm layer's digest→image table carries superseded
+// pairs for tags that freeze older releases, and scanned as pins they
+// would make a newer tag probe — and nightly-fail on — an operator
+// image it does not deploy.
+const olmManifestImagePinsFile = "internal/layers/olm/manifestimagepins.go"
+
 // olm.ManifestImagePins holds the reviewed olm.yaml digests'
-// operator-image pins and their carry rule beside the release review
-// the table derives from; the package-level copy is the seam the
-// tests inject fixture pairs into.
+// operator-image pins — the table, its carry rule, and this scan's
+// exclusion of the table's file live in internal/layers/olm/
+// manifestimagepins.go; the package-level copy is the seam the tests
+// inject fixture pairs into.
 var olmManifestImagePins = olm.ManifestImagePins()
 
 // Extracts every digest-pinned image reference from one Go source
