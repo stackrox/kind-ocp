@@ -6,10 +6,47 @@ records the round that gave that table a canonical home, a carry rule,
 and the coverage guard. Standing behavior lives in PLAN §7's round
 item and the table's own comment (internal/layers/olm).
 
+## 2026-12-21 — Round close: draft PR #49 at the gate-approved head, the gates' fold-ins landed (round run_00mxwpyq7f_8e3bde5c90ea, branch olm-digest-map-guard)
+
+**Status:** Landed on the round branch  **Commits:** this change's
+round-close commit, on the pushed `7cc42b3`
+
+### What
+The round's landing state, all gates having approved `7cc42b3`:
+- internal/layers/olm/olm_test.go (review+security P2, concise
+  P3): the both-paths test stages the local CRD fixture once and
+  the refusal case replaces only olm.yaml; the fetch refusal's
+  assert names olm.yaml and the reviewed digest, as the local leg
+  already named its path and digest; the v0.45.0 fixture comment
+  keeps only the version's why.
+- This file: increment 3's entry cites 7cc42b3 (the verify gate's
+  placeholder flag) and its Why keeps the security-gate framing
+  alone (concise P3).
+- The branch pushed through the stackrox remote's URL, so CI fires
+  natively (the guzalv origin redirects and does not); draft PR
+  #49 carries the gate-approved head plus this commit and stays a
+  draft; PLAN §7's round item checked off citing the PR; the PR
+  number announced in the chait kind-ocp room, queueing with #40
+  (laptop), the commentary sweep last per the round's merge order.
+
+### Why
+The round's landing criterion — the remote carries the approved
+head, the draft PR open, the room informed. Landing is not this
+round's job.
+
+### Testing / verification
+- `go test -count=1 ./internal/layers/olm/ ./tools/check-pins/`
+  green on the round-close tree; gofmt and vet clean.
+- PR #49 verified open, isDraft, head `7cc42b3` plus this commit.
+
+### Follow-ups
+- Landing belongs to the owner's merge protocol, queued with #40
+  (laptop); the commentary sweep stays last.
+
 ## 2026-12-21 — Increment 3: the both-paths verification test (round run_00mxwpyq7f_8e3bde5c90ea, branch olm-digest-map-guard)
 
-**Status:** implemented; gate cycle continues
-**Commits:** this commit; the rework entry below is 3dfb5bb
+**Status:** implemented; gate cycle approved
+**Commits:** 7cc42b3; the rework entry below is 3dfb5bb
 
 ### What
 - internal/layers/olm/olm_test.go:
@@ -38,14 +75,10 @@ item and the table's own comment (internal/layers/olm).
   increment-2 line drops its duplicated green-today phrase.
 
 ### Why
-The increment-1 comment fixed the override fact — a non-default
-version's settings digests steer verification, and local-file
-delivery changes where verified bytes come from, never the compiled
-review that keys the digest→image map — and this test pins it from
-the delivery side. Security gate shape: the reviewed digest stays
-fixed while the bytes change, and the changed bytes stay decodable,
-so the digest check alone can refuse them; the local leg proves no
-HTTP request and no compiled-map change.
+The reviewed digest stays fixed while the bytes change, and the
+changed bytes stay decodable, so the digest check alone can refuse
+them; the local leg proves no HTTP request and no compiled-map
+change.
 
 ### Testing / verification
 - `go test -count=1 ./internal/layers/olm/ ./tools/check-pins/`

@@ -957,10 +957,19 @@ func TestFetchRelease(t *testing.T) {
 func TestSupersededDigestTableVerifiesBothDeliveryPaths(t *testing.T) {
 	crdBody := "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: clusterserviceversions.operators.coreos.com\n"
 	olmBody := "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: olm\n"
-	// v0.45.0 predates the compiled default: a release whose digests
-	// a consumer's settings must carry — the superseded shape.
+	// v0.45.0 predates the compiled DefaultVersion.
 	superseded := overrideSettings(sha256Hex([]byte(crdBody)), sha256Hex([]byte(olmBody)))
 	superseded.Version = "v0.45.0"
+
+	local := superseded
+	dir := t.TempDir()
+	local.CrdManifestsFile = filepath.Join(dir, crdsManifest)
+	local.OlmManifestsFile = filepath.Join(dir, olmManifest)
+	for path, body := range map[string]string{local.CrdManifestsFile: crdBody, local.OlmManifestsFile: olmBody} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	t.Run("the same bytes verify under fetch and local delivery", func(t *testing.T) {
 		tr := &fileTransport{bodies: map[string]string{
@@ -970,16 +979,6 @@ func TestSupersededDigestTableVerifiesBothDeliveryPaths(t *testing.T) {
 		fetched, err := fetchRelease(context.Background(), tr, superseded, testRetryWindow, testRetryInterval)
 		if err != nil {
 			t.Fatal(err)
-		}
-
-		local := superseded
-		dir := t.TempDir()
-		local.CrdManifestsFile = filepath.Join(dir, crdsManifest)
-		local.OlmManifestsFile = filepath.Join(dir, olmManifest)
-		for path, body := range map[string]string{local.CrdManifestsFile: crdBody, local.OlmManifestsFile: olmBody} {
-			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-				t.Fatal(err)
-			}
 		}
 		fromDisk, err := fetchRelease(context.Background(), &refusingTransport{t: t}, local, testRetryWindow, testRetryInterval)
 		if err != nil {
@@ -1010,18 +1009,17 @@ func TestSupersededDigestTableVerifiesBothDeliveryPaths(t *testing.T) {
 
 		tr := &fileTransport{bodies: map[string]string{crdsManifest: crdBody, olmManifest: mutated}}
 		_, err := fetchRelease(context.Background(), tr, superseded, testRetryWindow, testRetryInterval)
-		if err == nil || !strings.Contains(err.Error(), "digest") {
+		if err == nil {
 			t.Fatalf("fetchRelease(fetched, changed bytes) = %v, want the digest refusal", err)
 		}
-
-		local := superseded
-		dir := t.TempDir()
-		local.CrdManifestsFile = filepath.Join(dir, crdsManifest)
-		local.OlmManifestsFile = filepath.Join(dir, olmManifest)
-		for path, body := range map[string]string{local.CrdManifestsFile: crdBody, local.OlmManifestsFile: mutated} {
-			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-				t.Fatal(err)
+		for _, want := range []string{olmManifest, superseded.OlmManifestsDigest} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("fetch error = %v, want it to name %q", err, want)
 			}
+		}
+
+		if err := os.WriteFile(local.OlmManifestsFile, []byte(mutated), 0o600); err != nil {
+			t.Fatal(err)
 		}
 		_, err = fetchRelease(context.Background(), &refusingTransport{t: t}, local, testRetryWindow, testRetryInterval)
 		if err == nil || !strings.Contains(err.Error(), "digest") {
