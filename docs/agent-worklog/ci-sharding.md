@@ -5,13 +5,16 @@ Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 
 ## 2026-12-21 — integration-core rebalance: 4 → 7 shards (run_00mxxd725k, branch ci-core-reshard)
 
-**Status:** Committed on the round branch. The orchestrator placed
-the staged `ci.yaml.staged` byte-identical into `.github/workflows/`
-mid-verify; the placement commit carries the placed workflow with
-the commentary-gate folds, and `make test` is green on the placed
-tree. Main is folded at the branch head: 492e587 merges fba95d4
-(PR #51, the commentary sweep). The contract is green on the folded
-tree. Draft PR after the gates.
+**Status:** Closed out as draft PR #52 — opened on the gate-approved
+head plus the review-correction docs commit (985a586), never marked
+ready, never merged by this round; the merge turn is the
+orchestrator's. The orchestrator placed the staged `ci.yaml.staged`
+byte-identical into `.github/workflows/` mid-verify; the placement
+commit carries the placed workflow with the commentary-gate folds.
+Main is folded at the branch head: 492e587 merges fba95d4 (PR #51,
+the commentary sweep). The gate cycle (verify, concise, review,
+security) approved the folded head; the hosted green proof is
+recorded below.
 
 ### What
 - Makefile: `SHARD_1..7_TESTS` (LPT over nightly 50727352225's 60
@@ -101,10 +104,36 @@ Caps: max 496.21 s run-A (≤ 510), max 508.52 s run-B view (≤ 525).
 - Balance recomputed independently from the measurement files
   (/tmp/opencode/lpt.py cross-check): same partition, same sums.
 
+### Hosted proof — run 50895051255 on PR #52
+
+Green, `pull_request` on draft PR #52 at 985a586:
+https://github.com/stackrox/kind-ocp/actions/runs/50895051255.
+All 13 job instances green — nine battery workers (lint, seven
+shard legs, proofs) plus the TLS lane and the three wrappers — wall
+clock 25 m 08 s (20:45:06Z createdAt → 21:10:14Z final job
+completed_at). The three required contexts report SUCCESS at the
+head SHA beside the ten worker checks.
+
+All seven shard legs started together, 20:45:12–20:45:14Z — inside
+2 s, far inside the ~1 m bar. Per-job walls: shard 1 8 m 42 s,
+shard 2 9 m 59 s, shard 3 8 m 57 s, shard 4 9 m 31 s, shard 5
+9 m 04 s, shard 6 19 m 00 s, shard 7 9 m 48 s; lint-unit 2 m 29 s;
+integration-tls 16 s; integration-proofs 24 m 50 s; the wrappers
+2–3 s each, reporting after every worker.
+
+Six of seven legs sit on the ~10 m bar. Shard 6's 19 m is one
+test's variance, not the balance: TestMachineConfigLayer ran
+739.90 s against 195.15 s measured (223.29 s cross-run view) — the
+MCO rollout-wait behavior — and the leg's `ok` line is 1069.142 s
+against 488.01 s of measured content, far under the 30 m Go
+deadline. The proofs bound the battery as the design states:
+TestStackRoxSensorRoleDiscovery ran 1004.49 s against the 563.06 s
+cross-run max (`ok` 1422.358 s), so the battery wall is the proofs'
+variance; the rebalanced core itself walls at ~9–10 m a leg.
+
 ### Follow-ups
-- Push, DRAFT PR (never ready), PR number to the chait kind-ocp
-  room; hosted green proof with per-shard walls ~10 m and all seven
-  legs started within ~1 m of each other, recorded here.
+- None for this round. PR #52 stays draft — never marked ready,
+  never merged by this round; the merge turn is the orchestrator's.
 
 ## 2026-12-16 — force-cancel probe: the wrappers never report, merging blocked by the unsatisfied ruleset (run_00mxq4lkp9_69590fc958de, branch ci-parallel)
 
