@@ -15,20 +15,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The pins-stale workflow's structural contract (PLAN.md §7,
-// increment 5): the operative workflow must be exactly one daily
-// job (same-tag re-publishes garbage-collect pinned digests; a
-// weekly gap was long enough to lose one), read-only permissions,
-// no secrets-store secret, ci.yaml's own SHA-pinned actions, and
-// the run step wired with the job's own read-scoped github.token
-// (the api.github.com rate-limit lift) — and nothing in it may
-// depend on where it lives, so the placement stays a pure git mv.
+// The pins-stale workflow's structural contract: the operative
+// workflow must be exactly one daily job (same-tag re-publishes
+// garbage-collect pinned digests; a weekly gap was long enough to
+// lose one), read-only permissions, no secrets-store secret,
+// ci.yaml's own SHA-pinned actions, and the run step wired with the
+// job's own read-scoped github.token (the api.github.com rate-limit
+// lift) — and nothing in it may depend on where it lives, so the
+// placement stays a pure git mv. The placed file is the only valid
+// subject: any entry at the retired staging path fails the
+// resolution.
 //
 // TestPinsStaleWorkflowContract checks the operative workflow
 // against the repository's real ci.yaml (reading .github is
-// allowed; writing it is what these sessions must not do). The
-// placed file is the only valid subject: any entry at the retired
-// staging path fails the resolution.
+// allowed; writing it is what these sessions must not do).
 // TestPinsStaleWorkflowContractMutations proves every invariant the
 // check asserts actually bites, by breaking a fixed valid fixture
 // of the workflow and requiring the check to refuse each break
@@ -41,9 +41,6 @@ const (
 	workflowPlacedPath = "../../.github/workflows/pins-stale.yaml"
 )
 
-// workflowStepShape is the subset of a workflow job step the
-// contract asserts: the action reference (empty for run steps), the
-// run script, the with mapping, and the env mapping.
 type workflowStepShape struct {
 	Uses string            `yaml:"uses"`
 	Run  string            `yaml:"run"`
@@ -138,8 +135,6 @@ func readCIFacts(t *testing.T) ciFacts {
 	return facts
 }
 
-// scheduleCrons collects every cron expression of a workflow's
-// schedule trigger, in declaration order.
 func scheduleCrons(wf workflowShape) []string {
 	sched, _ := wf.On["schedule"].([]any)
 	var crons []string
@@ -206,11 +201,10 @@ func resolveWorkflow(staged, placed string) ([]byte, error) {
 }
 
 // checkWorkflowContract asserts the pins-stale workflow's structural
-// contract against ci.yaml's facts, returning the first violation it
-// finds (nil when the contract holds). It takes the workflow's bytes
-// so the mutation test can feed deliberate breaks of each invariant:
-// a mutation that produces no violation means the invariant is
-// asserted in name only.
+// contract against ci.yaml's facts, returning the first violation.
+// It takes the workflow's bytes so the mutation test can feed
+// deliberate breaks of each invariant: a mutation that produces no
+// violation means the invariant is asserted in name only.
 func checkWorkflowContract(body []byte, ci ciFacts) error {
 	// Byte-level invariants, whatever the parse does.
 	if strings.Contains(string(body), "secrets.") {
@@ -229,8 +223,6 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 		return fmt.Errorf("name: the workflow name must be pins-stale (the target filename), got %q", wf.Name)
 	}
 
-	// Triggers: schedule + workflow_dispatch, nothing else — no
-	// push, no pull_request.
 	_, hasSchedule := wf.On["schedule"]
 	_, hasDispatch := wf.On["workflow_dispatch"]
 	if len(wf.On) != 2 || !hasSchedule || !hasDispatch {
@@ -238,7 +230,6 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 	}
 	switch dispatch := wf.On["workflow_dispatch"].(type) {
 	case nil:
-		// A bare `workflow_dispatch:` — present, no inputs.
 	case map[string]any:
 		if inputs, ok := dispatch["inputs"].(map[string]any); ok && len(inputs) > 0 {
 			return fmt.Errorf("workflow_dispatch: must carry no inputs, got %d", len(inputs))
@@ -247,10 +238,8 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 		return fmt.Errorf("workflow_dispatch: must carry no inputs, got %v", dispatch)
 	}
 
-	// One daily cron entry: a literal minute and hour (never `*`, a
-	// list, or a range), `*` day-of-month, month, and day-of-week —
-	// on a minute none of ci.yaml's crons uses, so the nightly and
-	// this job never share a slot.
+	// One daily cron entry on a minute none of ci.yaml's crons uses,
+	// so the nightly and this job never share a slot.
 	crons := scheduleCrons(wf)
 	if len(crons) != 1 {
 		return fmt.Errorf("schedule: exactly one cron entry, got %d", len(crons))
@@ -276,14 +265,10 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 	if dow != "*" {
 		return fmt.Errorf("schedule: the cron day-of-week must stay * on the daily schedule (daily since 2026-12-10), got %q", dow)
 	}
-	// Compare parsed minute numbers, not spellings: `017` and `17`
-	// name the same minute, so a zero-padded spelling of ci.yaml's
-	// minute must not slip past the disjointness invariant.
 	if slices.Contains(ci.minutes, minuteNum) {
 		return fmt.Errorf("schedule: the cron minute %s collides with ci.yaml's schedule minute(s) %v — the two jobs must never share a slot", minute, ci.minutes)
 	}
 
-	// Permissions: exactly the workflow-level contents: read.
 	if len(wf.Permissions) != 1 || wf.Permissions["contents"] != "read" {
 		return fmt.Errorf("permissions: the workflow-level grant must be exactly contents: read, got %v", wf.Permissions)
 	}
@@ -295,9 +280,6 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 	if job.RunsOn != "ubuntu-latest" {
 		return fmt.Errorf("runs-on: the job must run on ubuntu-latest, got %q", job.RunsOn)
 	}
-	// The timeout must be an explicit integer of at least 20: the
-	// decoded scalar's type is checked first, because yaml.v3 would
-	// coerce `20.5` or `2e1` into an int field as 20, no error.
 	timeout, isInt := job.TimeoutMinutes.(int)
 	if !isInt || timeout < 20 {
 		return fmt.Errorf("timeout-minutes: the job must set an explicit integer timeout of at least 20 (the tool's own run budget is 15 minutes), got %T %#v", job.TimeoutMinutes, job.TimeoutMinutes)
@@ -306,8 +288,6 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 		return fmt.Errorf("permissions: the job must not grant its own permissions — the workflow-level contents: read is the whole grant, got %v", job.Permissions)
 	}
 
-	// Steps: checkout, setup-go, the make run — exactly three, in
-	// that order, nothing else.
 	if len(job.Steps) != 3 {
 		return fmt.Errorf("steps: the job must carry exactly three steps (checkout, setup-go, the make run), got %d", len(job.Steps))
 	}
@@ -350,9 +330,6 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 		return fmt.Errorf("step 3: the run step must carry no with mapping, got %v", s.With)
 	}
 
-	// The action pins must byte-equal ci.yaml's — repo, SHA, and
-	// version comment — and nothing else may run: every uses: line of
-	// the workflow, trimmed, must be one of ci.yaml's two lines.
 	got := usesLines(string(body))
 	want := []string{ci.checkoutPin, ci.setupGoPin}
 	slices.Sort(got)

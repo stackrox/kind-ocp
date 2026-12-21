@@ -10,8 +10,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/verify/compliance"
 )
 
-// checkQuayResult runs checkQuayPinsAgainst over one transport and
-// the caller-built pin table, failing the test on a structural error.
 func checkQuayResult(t *testing.T, tr *fakeTransport, pins []compliance.ImagePin) result {
 	t.Helper()
 	c := quayPinsTestClient(tr)
@@ -52,8 +50,6 @@ func TestCheckQuayPinsCurrent(t *testing.T) {
 			t.Errorf("the current reason does not name %q: %s", want, res.reason)
 		}
 	}
-	// Every manifest was consulted through its real URL, once each;
-	// the direct reads were served, so no token handshake ran.
 	if got := tr.requestCount(); got != len(pins) {
 		t.Errorf("the check made %d requests, want %d (one manifest read per pin)", got, len(pins))
 	}
@@ -116,8 +112,6 @@ func TestCheckQuayPinsTokenHandshake(t *testing.T) {
 				t.Fatal(err)
 			}
 			repository := strings.TrimPrefix(name, "quay.io/")
-			// The manifest read is a queue: the direct read is
-			// refused with 401, the authorized retry is served.
 			queues[manifestURL] = []fakeResponse{
 				{status: 401, body: `{"errors":[{"code":"UNAUTHORIZED"}]}`},
 				{status: 200, body: testQuayManifests[i]},
@@ -129,8 +123,6 @@ func TestCheckQuayPinsTokenHandshake(t *testing.T) {
 		if res.state != stateCurrent {
 			t.Fatalf("state = %v, want current; reason %q, details %+v", res.state, res.reason, res.details)
 		}
-		// Per pin: one refused read, one token request, one
-		// authorized retry — and only the retries carry the token.
 		if got := tr.requestCount(); got != 3*len(pins) {
 			t.Errorf("the check made %d requests, want %d (per pin: a refused read, a token request, an authorized retry)", got, 3*len(pins))
 		}
@@ -214,13 +206,10 @@ func TestCheckQuayPinsTokenHandshake(t *testing.T) {
 }
 
 // TestCheckQuayPinsUnknownOnUnexpectedShapes pins the outage and
-// shape rules: any pin unreadable — a manifest read failing after its
-// bounded retries, a read still refused after the token handshake,
-// the token endpoint itself failing or answering an unusable token —
-// makes the whole entry unknown, because an incomplete comparison
-// never classifies; and a 200 body that is not the tag's record is
-// unknown too, never digest drift. The token value never appears in
-// any reason.
+// shape rules: any unreadable pin makes the whole entry unknown — an
+// incomplete comparison never classifies — and a 200 body that is
+// not the tag's record is unknown too, never digest drift. The token
+// value never appears in any reason.
 func TestCheckQuayPinsUnknownOnUnexpectedShapes(t *testing.T) {
 	pins := testQuayPins()
 	direct := func(mutate func(url string, resp fakeResponse) fakeResponse) *fakeTransport {
@@ -320,13 +309,11 @@ func TestCheckQuayPinsUnknownOnUnexpectedShapes(t *testing.T) {
 	}
 }
 
-// TestCheckQuayPinsRefusesBrokenPins pins the structural side: an
-// empty pin table, a floating reference with no tag, a tag that is
-// not well-formed, a name on any host but quay.io (the registry read
-// consults quay.io only — a pin elsewhere is a source-policy change,
-// not a bump), a name with a path segment the URL builder refuses, or
-// a digest that is not sha256:<64 hex characters> — each fails the
-// run before any request exists to issue.
+// TestCheckQuayPinsRefusesBrokenPins pins the structural side: a
+// malformed pin, a pin off quay.io (the registry read consults
+// quay.io only — a pin elsewhere is a source-policy change, not a
+// bump), or an empty table fails the run before any request exists
+// to issue.
 func TestCheckQuayPinsRefusesBrokenPins(t *testing.T) {
 	good := compliance.ImagePin{Floating: "quay.io/ocp-isc-tenant/fixture:master", Digest: "sha256:" + strings.Repeat("a", 64)}
 	for _, tc := range []struct {

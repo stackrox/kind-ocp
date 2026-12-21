@@ -8,8 +8,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/payload"
 )
 
-// realRepoFiles points run at the repository's real pin sources,
-// resolved from the package directory.
 func realRepoFiles() repoFiles {
 	return repoFiles{
 		gomod:    "../../go.mod",
@@ -44,7 +42,7 @@ func TestRunProducesACompleteReport(t *testing.T) {
 		t.Error("the report is missing the standing advisory note")
 	}
 	// The consumer-action pins are read from the real files: their
-	// lines carry values, not "see the enforcing location" (AC-1.2).
+	// lines carry values, not "see the enforcing location".
 	for _, want := range []string{
 		"VERSION v",
 		"go_version default ",
@@ -56,7 +54,7 @@ func TestRunProducesACompleteReport(t *testing.T) {
 		}
 	}
 	// Every entry appears, whatever its state; nothing is silently
-	// absent (AC-1.1). One released-tag entry: the latest tag alone.
+	// absent. One released-tag entry: the latest tag alone.
 	for _, name := range []string{
 		"openshift/api CRDs (33 consumed manifests)",
 		"tracked release payload (the operator layers' provenance source)",
@@ -92,22 +90,13 @@ func TestRunProducesACompleteReport(t *testing.T) {
 			t.Errorf("the report is missing the entry %q", name)
 		}
 	}
-	// The older discovered tag never became an entry.
 	if strings.Contains(got, "released tag v9.8.7") {
 		t.Error("the older tag v9.8.7 became a report entry, want the latest tag alone")
 	}
-	// The landed checks ran and classified against the canned
-	// sources, the excluded entries carry their recorded exclusions,
-	// and the summary counts match: 12 current, 7 drifted, 1 unknown,
-	// 9 excluded — a complete report classifies everything, and every
-	// pinned digest resolved, the checked-out tree's and the released
-	// tag's alike, so the existence gate's fail-loud pass did not
-	// fire. The deployed-image binding entry is the one unknown:
-	// the canned graph's tracked node carries the fixture payload,
-	// not the production recorded identity, and the cross-check
-	// refuses to compare a deployed pin against an unverified
-	// payload — the same synthetic-fixture limit that drifts OLM and
-	// the Quay pins, expressed as the refusal it is.
+	// The deployed-image binding entry is the one unknown: the canned
+	// graph's tracked node carries the fixture payload, not the
+	// production recorded identity, and the cross-check refuses to
+	// compare a deployed pin against an unverified payload.
 	for _, want := range []string{
 		"29 entries: 12 current, 7 drifted, 0 missing, 0 not-anonymously-pullable, 1 unknown, 9 excluded",
 		"status:    current — the kind ",
@@ -123,14 +112,12 @@ func TestRunProducesACompleteReport(t *testing.T) {
 			t.Errorf("the report is missing %q", want)
 		}
 	}
-	// The listing's non-release names never became entries.
 	if strings.Contains(got, "released tag v9.9.9-rc1") || strings.Contains(got, "released tag weekly-drift") {
 		t.Error("a non-release tag name became a report entry")
 	}
 	if got := strings.Count(got, "status:    drifted\n"); got != 7 {
 		t.Errorf("the report carries %d plain drifted statuses, want 7 (OLM, the Quay pins, the tracked payload, the stackrox master-build family, the Strimzi catalog server image, and the monitoring catalog server and Prometheus operand images)", got)
 	}
-	// The binding entry's unknown names the cross-check's refusal.
 	for _, want := range []string{
 		"status:    unknown — the stable-5.0 graph's node for " + payload.TrackedVersion + " carries payload ",
 		"refusing to compare a deployed pin against an unverified payload",
@@ -144,7 +131,7 @@ func TestRunProducesACompleteReport(t *testing.T) {
 // TestRunFailsOnAnUnreadableInventory pins the structural-failure
 // side of the exit semantics: an unreadable, unparseable, or
 // ambiguous go.mod, or an unreadable consumer-action file, fails the
-// run (AC-5.3's non-zero side).
+// run.
 func TestRunFailsOnAnUnreadableInventory(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -208,7 +195,7 @@ func TestRunFailsOnAnUnreadableInventory(t *testing.T) {
 
 // TestRunReadsTheFixtureFiles pins that run's report carries the
 // fixture files' pin values — different from the checked-in ones —
-// proving the values cross from file to report (AC-1.2).
+// proving the values cross from file to report.
 func TestRunReadsTheFixtureFiles(t *testing.T) {
 	var b strings.Builder
 	files := repoFiles{
@@ -234,11 +221,10 @@ func TestRunReadsTheFixtureFiles(t *testing.T) {
 	}
 }
 
-// TestRunRefusesArguments pins the no-arguments contract (AC-5.3):
-// the tool defines no arguments and no flags, so any argument is a
-// structural failure — refused before anything is read or rendered,
-// with no report on stdout (an earlier version printed a full report
-// and exited 0 for --bad-flag).
+// TestRunRefusesArguments pins the no-arguments contract: the tool
+// defines no arguments and no flags, so any argument is a structural
+// failure — refused before anything is read or rendered, with no
+// report on stdout.
 func TestRunRefusesArguments(t *testing.T) {
 	var b strings.Builder
 	err := run(context.Background(), &b, []string{"--bad-flag"}, realRepoFiles(), nil)

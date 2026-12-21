@@ -14,9 +14,8 @@ import (
 )
 
 // TestStableChannelDiscipline pins the channel rule: only a
-// stable-<minor> channel is ever consultable — candidate, fast, EUS,
-// branch-shaped, and malformed names are refused before any request
-// exists to issue.
+// stable-<minor> channel is ever consultable — every other name is
+// refused before any request exists to issue.
 func TestStableChannelDiscipline(t *testing.T) {
 	for _, channel := range []string{
 		"candidate-4.23",
@@ -67,8 +66,6 @@ func TestCheckOpenShiftAPICurrentWhenThePayloadShipsThePinnedCommit(t *testing.T
 	if res.state != stateCurrent {
 		t.Fatalf("state = %v, want current; reason %q", res.state, res.reason)
 	}
-	// Exactly the three protocol requests ran: graph, payload
-	// manifest, image-references layer. No raw-content fetch.
 	if got := tr.requestCount(); got != 3 {
 		t.Errorf("the check made %d requests, want 3 (graph, manifest, layer)", got)
 	}
@@ -593,8 +590,6 @@ func TestCheckTrackedPayloadCurrent(t *testing.T) {
 	if res.state != stateCurrent {
 		t.Fatalf("state = %v, want current; reason %q, details %+v", res.state, res.reason, res.details)
 	}
-	// Exactly the three protocol requests ran: the OKD graph, the
-	// scos-release payload manifest, and the image-references layer.
 	if got := tr.requestCount(); got != 3 {
 		t.Errorf("the check made %d requests, want 3 (graph, manifest, layer)", got)
 	}
@@ -648,13 +643,8 @@ func TestCheckTrackedPayloadDriftedNamesTheNewerPayload(t *testing.T) {
 	}
 }
 
-// TestCheckTrackedPayloadUnknownShapes pins the ambiguity discipline
-// on every unclassifiable shape: an outage, a graph with no node in
-// the tracked minor, a newest node with a foreign payload reference,
-// one version string carrying two payloads, a payload whose
-// image-references is missing a tracked component, a duplicated
-// component, a short commit, and a component whose image is not
-// digest-addressed are all unknown results naming the broken
+// TestCheckTrackedPayloadUnknownShapes pins the ambiguity discipline:
+// every unclassifiable shape is an unknown result naming the broken
 // invariant — never a guess, never drift.
 func TestCheckTrackedPayloadUnknownShapes(t *testing.T) {
 	duplicatedSCA := layerWithTags(
@@ -922,10 +912,9 @@ func TestNewestOKDStablePayloadAgainstTheRecordedGraph(t *testing.T) {
 	})
 }
 
-// TestCheckTrackedPayloadRefusesBrokenConstants pins the structural
-// failures: a tracked channel constant that is not a stable-<minor>
-// name, or a tracked version outside the OKD stable grammar, fails
-// the run before any request exists to issue.
+// A tracked channel constant that is not a stable-<minor> name, or a
+// tracked version outside the OKD stable grammar, fails the run
+// before any request exists to issue.
 func TestCheckTrackedPayloadRefusesBrokenConstants(t *testing.T) {
 	c := trackedPayloadTestClient(&fakeTransport{})
 	if _, err := checkTrackedPayloadAgainst(context.Background(), c, "fast-5.0", payload.TrackedVersion, payload.TrackedPayload); err == nil || !strings.Contains(err.Error(), "stable channels only") {

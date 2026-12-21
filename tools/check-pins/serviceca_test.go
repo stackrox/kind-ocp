@@ -6,10 +6,8 @@ package main
 // pinned commit, under which the checker classifies current. The
 // refusal paths pin what the checker must do when the upstream
 // moves: a commit that no longer serves the pinned bytes. The
-// origin-CI-era tag and branch halves retired with the re-pin
-// (docs/PLAN.md §17); the deployed digest's authority is the
-// deployed-image binding entry, its resolvability the existence
-// gate.
+// deployed digest's authority is the deployed-image binding entry,
+// its resolvability the existence gate.
 
 import (
 	"context"
@@ -46,8 +44,7 @@ func serviceCACommittedSources(t *testing.T) map[string][]byte {
 
 // serviceCACannedFiles serves every source the service-ca check
 // consults, with every pin-side value read from the enforcing
-// constants: the committed manifests' bytes at the pinned commit. A
-// mutation function sees every served file's URL.
+// constants: the committed manifests' bytes at the pinned commit.
 func serviceCACannedFiles(t *testing.T, mutate func(url string, resp fakeResponse) fakeResponse) map[string]fakeResponse {
 	t.Helper()
 	sources := serviceCACommittedSources(t)
@@ -63,8 +60,6 @@ func serviceCACannedFiles(t *testing.T, mutate func(url string, resp fakeRespons
 	return files
 }
 
-// TestCheckServiceCACurrent runs the checker against the canned
-// sources and pins the current classification with its reason.
 func TestCheckServiceCACurrent(t *testing.T) {
 	tr := &fakeTransport{files: serviceCACannedFiles(t, nil)}
 	c, _ := apiTestClient(tr)

@@ -19,14 +19,10 @@ const testKindLibrary = "v0.33.0"
 // fabricated full 64-hex digest different from every real one.
 var kindRebuiltDigest = strings.Repeat("b", 64)
 
-// kindTestTransport serves the given notes and release listing for
-// the test library's release.
 func kindTestTransport(notes string, listing []githubRelease) *fakeTransport {
 	return &fakeTransport{files: kindFiles(notes, testKindLibrary, listing)}
 }
 
-// checkKindResult runs the kind check over one transport and fails
-// the test on a structural error, returning the classified result.
 func checkKindResult(t *testing.T, tr *fakeTransport) result {
 	t.Helper()
 	c, _ := kindTestClient(tr)
@@ -40,7 +36,7 @@ func checkKindResult(t *testing.T, tr *fakeTransport) result {
 // The fast path: the compatible release's notes list the real pinned
 // node image at its pinned digest — twice, the two places the real
 // notes name an image — and that release is the listing's newest
-// stable release. Exactly the two releases-API requests run.
+// stable release.
 func TestCheckKindCurrent(t *testing.T) {
 	tr := kindTestTransport(kindCurrentNotes(), kindCurrentListing(testKindLibrary))
 	res := checkKindResult(t, tr)
@@ -341,11 +337,7 @@ func fullListingPage(v [3]int) []githubRelease {
 
 // TestCheckKindUnknownOnUnexpectedShapes pins the shape rule: a
 // payload or notes body the checker cannot reduce to the reviewed
-// source's shape is unknown, never a guess. The notes cases pin the
-// token read (glued references, short digest runs, conflicting
-// references sharing a separator); the listing cases pin the walk's
-// own shape rule (a page that is not a JSON array, an entry omitting
-// the fields the determination reads).
+// source's shape is unknown, never a guess.
 func TestCheckKindUnknownOnUnexpectedShapes(t *testing.T) {
 	_, tag, _, err := splitPinnedImage(config.DefaultKindNodeImage)
 	if err != nil {
@@ -484,10 +476,10 @@ func TestCheckKindUnknownOnUnexpectedShapes(t *testing.T) {
 // TestCheckKindRefusesNonReleaseTags pins the structural side of the
 // library pin: a go.mod sigs.k8s.io/kind requirement that is not a
 // plain vX.Y.Z release tag cannot name the compatible release, so the
-// check refuses before any request exists to issue — a
-// pseudo-version pin (what `go get sigs.k8s.io/kind@main` would
-// write), a pre-release, an unprefixed, and a partial version all
-// fail the run with the policy named.
+// check refuses before any request exists to issue — a pseudo-version
+// pin (what `go get sigs.k8s.io/kind@main` would write), a
+// pre-release, an unprefixed, and a partial version all fail the run
+// with the policy named.
 func TestCheckKindRefusesNonReleaseTags(t *testing.T) {
 	for _, library := range []string{
 		"v0.33",
@@ -512,9 +504,6 @@ func TestCheckKindRefusesNonReleaseTags(t *testing.T) {
 	}
 }
 
-// TestReleaseTagVersion pins the release-tag parser directly: plain
-// vX.Y.Z tags parse into comparable triples, and everything else —
-// unprefixed, partial, pre-release, and uppercase shapes — does not.
 func TestReleaseTagVersion(t *testing.T) {
 	for _, tc := range []struct {
 		tag  string
@@ -538,10 +527,6 @@ func TestReleaseTagVersion(t *testing.T) {
 	}
 }
 
-// TestSplitPinnedImage pins the pinned-image parser directly: the two
-// real enforcing constants round-trip, and every malformed shape — a
-// missing digest, a non-sha256 or short digest, a missing tag, an
-// empty name, a second @, and a tag with a slash — is refused.
 func TestSplitPinnedImage(t *testing.T) {
 	for _, ref := range []string{config.DefaultKindNodeImage, olm.DefaultConfigmapRegistryImage} {
 		name, tag, digest, err := splitPinnedImage(ref)

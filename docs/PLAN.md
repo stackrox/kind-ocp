@@ -1318,7 +1318,7 @@ docs/agent-worklog/ (rules: docs/README.md).
   - [x] Increment 1 — kindocp (6 files). Done 2026-12-21: 1,527 comment lines → 919; one `t.Run` label fold (the kind-shape positive control), no Test renames, no Makefile change; build, vet, all 49 unit packages, integration-tag vet, and TestCIContractHolds green.
   - [x] Increment 2 — internal/layers (32 files). Done 2026-12-21: 2,368 comment lines → 1,947; no Test renames, no case-label folds, no Makefile change; the seven increment-1 gate findings folded in (six kindocp comment rescopes plus the worklog's Why); build, vet, all 49 unit packages, integration-tag vet, and TestCIContractHolds green; the doc-comment misanchor check clean.
   - [x] Increment 3 — internal rest (43 files). Done 2026-12-21: 1,776 comment lines → 1,459; no Test renames, no case-label folds, no Makefile change; build, vet, all 49 unit packages, integration-tag vet, and TestCIContractHolds green; the token-level audit over all 29 changed files clean (comments-only).
-  - [ ] Increment 4 — tools (31 files).
+  - [x] Increment 4 — tools (31 files). Done 2026-12-21: 2,573 comment lines → 1,951; no Test renames, no case-label folds, no Makefile change; one doc-comment re-anchor (existence_test.go's fixtureManifestURLs doc sat on the fixtureProbe type) and three stale or dated claims removed (install_test.go's wrong newest-tag note, report_test.go's no-checker-landed note, binding_test.go's "today's live state" dating); build, vet, all 49 unit packages, integration-tag vet, and TestCIContractHolds green; the token-level audit over all 31 changed files clean (comments-only).
   - [ ] Increment 5 — test/integration (22 files).
   - [ ] Increment 6 — test/publicapi (2 files).
   - [ ] Increment 7 — examples (14 files).

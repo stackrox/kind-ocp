@@ -194,9 +194,95 @@ before tools/ and test/integration lean on them.
   literal, or coverage change.
 
 ### Follow-ups
-- Increments 4–9 per PLAN §7's round item; the increment-2 gates'
+- Increments 5–9 per PLAN §7's round item; the increment-2 gates'
   carried findings (kindocp/delete_proof's unselected-entries clause,
   the machineconfig/serviceca fixture notes, the
   configopenshift/openshiftapicrds/nodelabels doc-copy family) wait
   for increment 9's dedup pass or the next increment touching those
   files.
+- The increment-3 gates' carried P3 findings, none in tools/, for
+  increment 9's dedup pass or the next increment touching the file:
+  (1) internal/centralapi/centralapi_test.go:73-75
+  TestDoSurfacesNonOKAnswers doc — keep only the why, drop the
+  doc-anchor encroachment and name-restatement; (2)
+  internal/provider/kind/kind_tls_integration_test.go:289-291
+  hasClusterLabelFilter — drop the name-unpack clause, keep the
+  daemon-side-filtering why; (3)
+  internal/state/state_test.go:1656-1657 — drop the
+  label-restating sentence, keep "Renames preserve identity" +
+  "refusals must target replacements, not restores"; (4)
+  internal/kube/wait_test.go:253-267 — make the existing
+  parallel-CRD note cover both retry fixtures' 1,500 ms rationale,
+  timeouts unchanged; (5)
+  internal/verify/compliance/compliance_test.go:152-155 — delete
+  the helper doc repeating lines 63-69.
+- Round-level note (carried from triage): the "TestName pins Y:"
+  doc-anchor prefix is uniform across swept packages including
+  approved increments 1-3; if the round folds it away, increment 9
+  is the venue, applied round-wide.
+
+## 2026-12-21 — Increment 4: tools (round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** Implemented; gate cycle pending  **Commits:** this commit
+
+### What
+- All 31 `tools/**/*_test.go` files swept to the round's bar:
+  2,573 comment lines → 1,951 (952 deleted, 328 added; every changed
+  line a comment, a blank, or a gofmt realignment). No Test renames,
+  no case-label folds, no Makefile change.
+
+### Why
+tools/ held the round's fourth-largest commentary mass in the
+packages that police the repository's own pins — check-pins' canned
+fixtures and mutation tables, the regeneration command path, the
+release workflow contract, and the install/quickstart prose the
+README pins — so sweeping it after internal/ holds the gate's own
+test corpus to the bar before test/integration's shards lean on it.
+
+### How
+- Cut wholesale: file-header indexes whose Test docs each carried
+  their piece (releasetags, existence; the two workflow-contract
+  headers trimmed to their boundary and fail-closed facts), helper
+  doc comments that unpacked their names (the per-checker result
+  runners, URL builders, fixture renderers), Test docs restating
+  their names, their tables, or their assert messages
+  (install_test.go's per-scenario docs, the checkers' shape-table
+  enumerations), within-file repeats of a why stated at a more
+  load-bearing site (the synthetic-bodies-cannot-hash family kept
+  once at cannedSourcesTransport; the alias, duplicated-key, and
+  1e309 families kept in regenerate's TestRun and dropped from its
+  TestUpdateObjects legs; workflow_test's `017`/`17` and yaml.v3
+  coercion facts kept at ciFacts and workflowJobShape), and gate or
+  AC history narration ("increment 4's", "the security gate's
+  finding on 654b085", "(AC-1.2)", "an earlier version of the
+  parser").
+- Fixed pre-existing defects the bar demands: existence_test.go's
+  fixtureManifestURLs doc sat on the fixtureProbe type (re-anchored
+  onto the function); install_test.go claimed the platform-mapping
+  fixture's newest tag was v0.2.0 (it is v0.4.0); report_test.go
+  claimed no checker had landed (nineteen are wired); binding_test.go
+  dated its drift shape "today's live state" (the shape kept, the
+  dating dropped); the serviceca/machineconfig headers carried
+  origin-CI-era retirement narration (dropped, the boundary facts
+  kept).
+- Kept: every pinned invariant, fake-fidelity note, calibration
+  derivation, frozen provenance (the recorded OKD graph and its
+  re-recording rules, cli/cli v2.60.0 and git/git v2.45.0, the
+  pinned-clock header values), table-case whys, and the recipe
+  hazards (SIGPIPE/pipefail, `set -e`'s `&&` exemption, curl's 22 as
+  the gate, the zsh INTERACTIVE_COMMENTS parse).
+
+### Testing / verification
+- `go build ./...`, `go vet ./...`, `go vet -tags integration
+  ./test/...` clean; `go test -count=1 ./...` green (49 packages);
+  `gofmt -l tools/` empty; TestCIContractHolds green.
+- Token-level audit (go/scanner with comments dropped) over all 31
+  changed files: identical token streams — no directive, assertion,
+  literal, or coverage change. The audit caught three mid-pass
+  editing slips (a renamed variable, deleted assert blocks) that
+  were reverted before commit.
+- Doc-comment misanchor check (leading subject token vs declared
+  name) over all 31 files: clean.
+
+### Follow-ups
+- Increments 5–9 per PLAN §7's round item.

@@ -28,8 +28,7 @@ func fixturePins(t *testing.T) consumerActionPins {
 // release from the fixture VERSION file, both go_version input
 // defaults per composite action in file order, and every remote
 // action reference with the files that pin it. The local uses: paths
-// of the self-test fixture must not appear (AC-1.2: the values come
-// from the files, and they differ from the checked-in ones).
+// of the self-test fixture must not appear.
 func TestReadConsumerActionPins(t *testing.T) {
 	pins := fixturePins(t)
 
@@ -168,8 +167,6 @@ func TestReadConsumerActionPinsRefusesADefault(t *testing.T) {
 	}
 }
 
-// TestReadConsumerActionPinsRefusesAMalformedVERSION pins the
-// malformed-VERSION side of the structural failure.
 func TestReadConsumerActionPinsRefusesAMalformedVERSION(t *testing.T) {
 	dir := t.TempDir()
 	broken := filepath.Join(dir, "VERSION")
@@ -181,9 +178,6 @@ func TestReadConsumerActionPinsRefusesAMalformedVERSION(t *testing.T) {
 	}
 }
 
-// TestReadConsumerActionPinsRefusesMalformedYAML: a consumer-action
-// file that does not parse is a structural failure — the pin source
-// cannot be read.
 func TestReadConsumerActionPinsRefusesMalformedYAML(t *testing.T) {
 	dir := t.TempDir()
 	broken := filepath.Join(dir, "broken.action.yml")
@@ -195,8 +189,6 @@ func TestReadConsumerActionPinsRefusesMalformedYAML(t *testing.T) {
 	}
 }
 
-// TestReadConsumerActionPinsRefusesAnUnreadableFile pins the
-// missing-file side of the structural failure.
 func TestReadConsumerActionPinsRefusesAnUnreadableFile(t *testing.T) {
 	if _, err := readConsumerActionPins("testdata/VERSION", "testdata/no-such.action.yml", "testdata/delete.action.yml", "testdata/self-test.yaml"); err == nil {
 		t.Fatal("readConsumerActionPins succeeded against a missing file, want a structural failure")

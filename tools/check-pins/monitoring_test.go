@@ -8,9 +8,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/layers/monitoring/monitoringpins"
 )
 
-// checkPrometheusResult runs checkPrometheusAgainst over one
-// transport, pinned reference, and tag, failing the test on a
-// structural error.
 func checkPrometheusResult(t *testing.T, tr *fakeTransport, image, tag string) result {
 	t.Helper()
 	res, err := checkPrometheusAgainst(context.Background(), strimziOPMTestClient(tr), image, tag)

@@ -15,7 +15,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/layers/platformobjects"
 )
 
-// committedAssetsDir locates the committed assets relative to this test file.
 func committedAssetsDir(t *testing.T) string {
 	t.Helper()
 	_, thisFile, _, ok := runtime.Caller(0)
@@ -25,7 +24,6 @@ func committedAssetsDir(t *testing.T) string {
 	return filepath.Join(filepath.Dir(thisFile), "..", "..", "assets", "platform-objects")
 }
 
-// fixtureBytes reads one recorded upstream fixture.
 func fixtureBytes(t *testing.T, name string) []byte {
 	t.Helper()
 	_, thisFile, _, ok := runtime.Caller(0)
@@ -39,7 +37,6 @@ func fixtureBytes(t *testing.T, name string) []byte {
 	return b
 }
 
-// recordedFixtures loads every recorded fixture, keyed by fixture name.
 func recordedFixtures(t *testing.T) map[string][]byte {
 	t.Helper()
 	fetched := map[string][]byte{}
@@ -71,7 +68,6 @@ func (t fixtureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// replayFixtures builds the transport serving the recorded fixtures.
 func replayFixtures(t *testing.T) http.RoundTripper {
 	t.Helper()
 	return fixtureTransportFor(recordedFixtures(t))
@@ -136,10 +132,10 @@ func TestRun(t *testing.T) {
 			t.Fatalf("reading the fixtures directory: %v", err)
 		}
 	}
-	// moveKASMarkersToAPIServerConfig lifts the KAS marker pair whole and
-	// drops it around the hand-maintained openshift-apiserver/config
-	// blob. The pair stays well-formed, so only the destination binding
-	// can refuse it.
+	// moveKASMarkersToAPIServerConfig lifts the KAS marker pair whole
+	// into the hand-maintained openshift-apiserver/config blob; the
+	// pair stays well-formed, so only the destination binding can
+	// refuse it.
 	moveKASMarkersToAPIServerConfig := func(t *testing.T, b []byte) []byte {
 		t.Helper()
 		lines := strings.SplitAfter(string(b), "\n")
@@ -325,9 +321,9 @@ func TestRun(t *testing.T) {
 	}
 
 	t.Run("markers around a sibling over a quoted config.yaml change and create no files", func(t *testing.T) {
-		// Pins the old span-arithmetic bug: decoded newlines counted
-		// as physical lines over-claimed past the quoted config.yaml
-		// onto the sibling and spliced into it with exit 0. The exact
+		// The span-arithmetic regression: decoded newlines counted as
+		// physical lines over-claimed past the quoted config.yaml onto
+		// the sibling and spliced into it with exit 0. The exact
 		// layout binding must refuse the shape.
 		root := copyCommittedAssets(t)
 		path := filepath.Join(root, "assets", "platform-objects", objectsFile)
@@ -659,7 +655,6 @@ func TestRun(t *testing.T) {
 	})
 }
 
-// fixtureBytesOrCommitted reads a committed asset by name.
 func fixtureBytesOrCommitted(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(committedAssetsDir(t), name))
@@ -728,16 +723,12 @@ extendedArguments:
 `
 )
 
-// syntheticSCC is the synthetic restricted-v2 body renamed: every
-// field the pinned CRD marks required, the name of the SCC it stands
-// in for.
 func syntheticSCC(name string) string {
 	return strings.Replace(syntheticRestricted, "name: restricted-v2", "name: "+name, 1)
 }
 
 // syntheticFetched mirrors the real fetch set with the synthetic
-// fixtures: one synthetic SCC per entry of the standard set, plus the
-// two operator configs.
+// fixtures.
 func syntheticFetched() map[string][]byte {
 	fetched := map[string][]byte{
 		"kas-defaultconfig.yaml": []byte(syntheticKASConfig),
@@ -793,8 +784,7 @@ data:
 
 // syntheticObjectsMovedMarkers is syntheticObjects with the KAS marker
 // pair dropped around the hand-maintained openshift-apiserver/config
-// blob; the pair stays well-formed, so only the destination binding
-// can refuse it.
+// blob.
 const syntheticObjectsMovedMarkers = `apiVersion: v1
 kind: Namespace
 metadata:
@@ -921,13 +911,10 @@ func TestUpdateObjects(t *testing.T) {
 		}
 		got := string(updated)
 
-		// The spaced blob: the new field rendered by the standard
-		// encoder, siblings and separator style byte-identical.
 		wantKAS := `    {"apiVersion": "kubecontrolplane.config.openshift.io/v1", "kind": "KubeAPIServerConfig", "admission": {"pluginConfig": {}}, "apiServerArguments": {"allow-privileged":["true"],"audit-log-format":["json"]}, "servingInfo": {"minTLSVersion": "VersionTLS12"}}`
 		if !strings.Contains(got, wantKAS) {
 			t.Errorf("the spliced KAS blob =\n%s\nwant\n%s", got, wantKAS)
 		}
-		// The compact blob's siblings stay compact around the new value.
 		wantKCM := `    {"apiVersion":"kubecontrolplane.config.openshift.io/v1","kind":"KubeControllerManagerConfig","extendedArguments":{"controllers":["*"],"leader-elect":["true"]},"servingInfo":{"minTLSVersion":"VersionTLS12"}}`
 		if !strings.Contains(got, wantKCM) {
 			t.Errorf("the spliced KCM blob =\n%s\nwant\n%s", got, wantKCM)
@@ -953,7 +940,6 @@ func TestUpdateObjects(t *testing.T) {
 	})
 
 	t.Run("a file without a final newline keeps it that way", func(t *testing.T) {
-		// The splice may not normalize the untouched bytes.
 		dir := writeSynthetic(t, strings.TrimSuffix(syntheticObjects, "\n"))
 		updated, err := updateObjects(syntheticFetched(), dir)
 		if err != nil {
@@ -988,9 +974,6 @@ func TestUpdateObjects(t *testing.T) {
 	})
 
 	t.Run("refuses markers that bound another ConfigMap's content", func(t *testing.T) {
-		// The pair parses, manages the right field, and the blob holds
-		// a replaceable key — only the destination binding can tell it
-		// from a real splice, so this pins that the binding refuses it.
 		dir := writeSynthetic(t, syntheticObjectsMovedMarkers)
 		_, err := updateObjects(syntheticFetched(), dir)
 		if err == nil {
@@ -1004,8 +987,6 @@ func TestUpdateObjects(t *testing.T) {
 	})
 
 	t.Run("refuses a sibling key aliasing the managed config.yaml", func(t *testing.T) {
-		// The alias's bytes never move, but the decoded sibling follows
-		// the spliced block — a change outside the managed field.
 		mutated := strings.Replace(syntheticObjects, "  config.yaml: |-\n", "  config.yaml: &kasConfig |-\n", 1)
 		mutated = strings.Replace(mutated, "  # END UPSTREAM\n", "  # END UPSTREAM\n  maintainer.yaml: *kasConfig\n", 1)
 		dir := writeSynthetic(t, mutated)
@@ -1021,9 +1002,6 @@ func TestUpdateObjects(t *testing.T) {
 	})
 
 	t.Run("splices past a valid number no float64 can represent", func(t *testing.T) {
-		// Unmanaged blob fields may carry any valid JSON; comparing
-		// them as decoded Go values would refuse the splice. The
-		// number's bytes must stay verbatim.
 		bigNumber := strings.Replace(syntheticObjects,
 			`"kind": "KubeAPIServerConfig"`,
 			`"maintainerNumber": 1e309, "kind": "KubeAPIServerConfig"`, 1)
@@ -1142,8 +1120,6 @@ func TestReplaceTopLevelField(t *testing.T) {
 	})
 
 	t.Run("a duplicated managed key is an error, not a rewrite of the shadowed copy", func(t *testing.T) {
-		// Decoding a JSON object into a map keeps the last of two
-		// same-named keys; the splice must refuse the duplication.
 		line := `{"apiServerArguments": ["stale"], "kind": "K", "apiServerArguments": ["pinned"]}`
 		_, err := replaceTopLevelField(line, "apiServerArguments", map[string][]string{"pinned": {"1"}})
 		if err == nil || !strings.Contains(err.Error(), "appears twice") {

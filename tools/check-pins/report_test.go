@@ -9,10 +9,7 @@ import (
 
 // TestReportRendering pins the report format against fixed input:
 // every state, multi-line pins, drift detail bullets with their
-// kinds, and the standing advisory note (AC-1.4, AC-2.1, AC-2.3).
-// The current and drifted states have no inventory entry yet — no
-// checker has landed — but the format they will render in is pinned
-// here ahead of the checkers.
+// kinds, and the standing advisory note.
 func TestReportRendering(t *testing.T) {
 	entries := []entry{
 		{
@@ -215,10 +212,9 @@ func TestReportEscapesControlCharacters(t *testing.T) {
 		t.Fatalf("render: %v", err)
 	}
 	got := b.String()
-	// No control character survives raw, and no workflow-command
-	// introducer stays whole: every # is doubled, so ##[ cannot
-	// re-form, and every newline is escaped, so :: can never start a
-	// line the renderer did not write.
+	// Every # is doubled, so ##[ cannot re-form; every newline is
+	// escaped, so :: can never start a line the renderer did not
+	// write.
 	for _, raw := range []string{"\r", "\n\n\n,", "\x1b", "\x00"} {
 		if strings.Contains(got, raw) {
 			t.Errorf("the report carries the raw control character %q:\n%s", raw, got)
@@ -233,8 +229,6 @@ func TestReportEscapesControlCharacters(t *testing.T) {
 			t.Errorf("the report does not show the escape %q:\n%s", escaped, got)
 		}
 	}
-	// Every line still starts where the renderer put it: no forged
-	// report lines, no command-shaped line starts.
 	for _, line := range strings.Split(got, "\n") {
 		trimmed := strings.TrimLeft(line, " \t")
 		if strings.HasPrefix(trimmed, "::") || strings.HasPrefix(trimmed, "##[") {
@@ -246,8 +240,7 @@ func TestReportEscapesControlCharacters(t *testing.T) {
 // TestReportCoversEveryInventoryEntry runs the real inventory (over
 // the fixtures) through render and checks the report names every
 // entry, every recorded exclusion reason, and every pending-checker
-// note, with a summary computed from the inventory itself (AC-1.1,
-// AC-1.3).
+// note, with a summary computed from the inventory itself.
 func TestReportCoversEveryInventoryEntry(t *testing.T) {
 	entries := fixtureInventory(t)
 

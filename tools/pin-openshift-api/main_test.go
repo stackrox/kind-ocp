@@ -12,9 +12,8 @@ import (
 	"testing"
 )
 
-// fakeTransport answers the GitHub API request without dialing,
-// recording each request's URL and Authorization header. redirect,
-// when set, is served once as the first response's Location.
+// fakeTransport answers without dialing; redirect, when set, is
+// served once as the first response's Location.
 type fakeTransport struct {
 	status   int
 	body     string

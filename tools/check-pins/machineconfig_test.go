@@ -7,11 +7,9 @@ package main
 // kube-rbac-proxy sidecar's pinned tag — under which the checker
 // classifies current. The refusal paths pin what the checker must do
 // when the upstreams move: a re-published sidecar tag, and a pin
-// table that no longer describes its commit. The origin-CI-era
-// operator branch and tag halves retired with the re-pin
-// (docs/PLAN.md §17); the deployed operator digest's authority is
-// the deployed-image binding entry, its resolvability the existence
-// gate.
+// table that no longer describes its commit. The deployed operator
+// digest's authority is the deployed-image binding entry, its
+// resolvability the existence gate.
 
 import (
 	"context"

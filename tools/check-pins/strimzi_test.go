@@ -9,8 +9,6 @@ import (
 	"github.com/stackrox/kind-ocp/examples/strimzi/strimizipins"
 )
 
-// strimziReleaseFiles serves the given release-listing pages at the
-// Strimzi listing walk's URLs.
 func strimziReleaseFiles(pages ...[]githubRelease) map[string]fakeResponse {
 	files := map[string]fakeResponse{}
 	for i, page := range pages {
@@ -40,8 +38,6 @@ func strimziCurrentListing() []githubRelease {
 	}
 }
 
-// checkStrimziResult runs checkStrimziAgainst over one transport and
-// version, failing the test on a structural error.
 func checkStrimziResult(t *testing.T, tr *fakeTransport, version string) result {
 	t.Helper()
 	c := strimziTestClient(tr)
@@ -177,8 +173,6 @@ func TestCheckStrimziRefusesBrokenPins(t *testing.T) {
 	}
 }
 
-// strimziOPMManifestURL builds the manifest URL the opm same-tag read
-// consults for one pinned reference.
 func strimziOPMManifestURL(t *testing.T, pin string) string {
 	t.Helper()
 	name, tag, _, err := splitPinnedImage(pin)
@@ -192,9 +186,6 @@ func strimziOPMManifestURL(t *testing.T, pin string) string {
 	return url
 }
 
-// checkStrimziOPMResult runs checkStrimziOPMAgainst over one
-// transport and pinned reference, failing the test on a structural
-// error.
 func checkStrimziOPMResult(t *testing.T, tr *fakeTransport, pin string) result {
 	t.Helper()
 	res, err := checkStrimziOPMAgainst(context.Background(), strimziOPMTestClient(tr), pin)

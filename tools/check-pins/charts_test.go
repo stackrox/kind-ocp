@@ -21,8 +21,6 @@ func productionChartPins() chartPins {
 	}
 }
 
-// checkChartsResult runs checkChartsAgainst over one transport and
-// the production pin set, failing the test on a structural error.
 func checkChartsResult(t *testing.T, tr *fakeTransport) result {
 	t.Helper()
 	c := chartsTestClient(tr)
@@ -192,9 +190,7 @@ func TestCheckChartsNewerReleaseDrift(t *testing.T) {
 		}
 	})
 	t.Run("newest-listed-last order alone classifies current", func(t *testing.T) {
-		// The current fixture lists the pre-release-shaped newest
-		// entry first (the real index's date-descended order); the
-		// same entries with the pinned version last must classify
+		// The same entries with the pinned version last must classify
 		// identically — index order never decides anything.
 		tr := &fakeTransport{files: mutateChartEntries(t, func(charts map[string][]chartIndexEntry) {
 			for _, name := range []string{centralChartName, securedChartName} {
@@ -298,10 +294,7 @@ func TestCheckChartsAllSignalsTogether(t *testing.T) {
 
 // TestCheckChartsUnknownOnUnexpectedShapes pins the shape rule: an
 // index the checker cannot reduce to the reviewed source's shape is
-// unknown, never a guess. The cases cover the outage, the malformed
-// document, the missing chart or pinned version, the ambiguous
-// duplicate pinned version, the malformed entries, and the
-// bounded-parse refusals.
+// unknown, never a guess.
 func TestCheckChartsUnknownOnUnexpectedShapes(t *testing.T) {
 	indexURL := chartsIndexURLFor(t)
 	dropChart := func(name string) func(map[string][]chartIndexEntry) {

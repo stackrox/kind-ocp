@@ -19,8 +19,6 @@ func craneAPIBaseFor(t *testing.T) string {
 	return apiBase
 }
 
-// checkCraneResult runs checkCraneAgainst over one transport, module,
-// and version, failing the test on a structural error.
 func checkCraneResult(t *testing.T, tr *fakeTransport, module, version string) result {
 	t.Helper()
 	c := craneTestClient(tr)
@@ -31,8 +29,6 @@ func checkCraneResult(t *testing.T, tr *fakeTransport, module, version string) r
 	return res
 }
 
-// craneFiles serves the given release-listing pages at the listing
-// walk's URLs for the real pinned module.
 func craneFiles(t *testing.T, pages ...[]githubRelease) map[string]fakeResponse {
 	t.Helper()
 	apiBase := craneAPIBaseFor(t)

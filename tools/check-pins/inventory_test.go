@@ -32,8 +32,7 @@ func fixtureInventory(t *testing.T) []entry {
 }
 
 // TestInventoryEntrySet pins the inventory: every entry the report
-// must carry, in order, each well-formed. Removing or renaming an
-// entry fails here (AC-1.1, AC-1.4).
+// must carry, in order, each well-formed.
 func TestInventoryEntrySet(t *testing.T) {
 	want := []string{
 		"openshift/api CRDs (33 consumed manifests)",
@@ -77,10 +76,7 @@ func TestInventoryEntrySet(t *testing.T) {
 		}
 		// Without running a checker, every entry is either unknown
 		// with the not-run placeholder its driver overwrites, or
-		// excluded with the recorded reason. No entry may carry a
-		// lands-with-increment note anymore: increment 4's completion
-		// goal is that every entry carries a real classification or
-		// a recorded exclusion.
+		// excluded with the recorded reason.
 		switch e.outcome.state {
 		case stateUnknown, stateExcluded:
 			if e.outcome.reason == "" {
@@ -101,9 +97,9 @@ func TestInventoryEntrySet(t *testing.T) {
 	}
 }
 
-// TestInventoryRecordsTheCatalogServerExclusion pins increment 4's
-// recorded decision: the catalog server image's entry is excluded —
-// no checker wired — with a reason naming the evidence (no stable
+// TestInventoryRecordsTheCatalogServerExclusion pins the catalog
+// server image's recorded decision: the entry is excluded — no
+// checker wired — with a reason naming the evidence (no stable
 // upstream tag; latest plus per-commit sha-* tags, a CI development
 // feed) and the re-derivation path (the CO-proof pins bump).
 func TestInventoryRecordsTheCatalogServerExclusion(t *testing.T) {
@@ -191,7 +187,7 @@ func TestInventoryRecordsTheMonitoringBundleExclusion(t *testing.T) {
 	}
 }
 
-// TestInventoryRecordsTheBuilderExclusions pins the two new builder
+// TestInventoryRecordsTheBuilderExclusions pins the two builder
 // entries' recorded decision: the route-shim and monitoring builder
 // images are excluded per-pin — not folded into the scc-admission
 // entry — because each pin is its own layer's constant, deliberately
@@ -232,17 +228,12 @@ func TestInventoryRecordsTheBuilderExclusions(t *testing.T) {
 
 // TestInventoryWiresTheLandedCheckers pins the checker wiring: the
 // landed source checks are attached to their entries with their own
-// host allowlists, and only those. Each wired checker runs through
-// the driver's own construction against the canned sources, and
-// classifies: eleven current against the real pinned bytes; OLM, the
-// Quay :master pins, the tracked payload, the stackrox master-build
-// family, the Strimzi catalog server image, and the monitoring
-// catalog server and Prometheus operand images drifted — their
-// synthetic canned bodies cannot hash to the production reviewed
-// digests; and the deployed-image binding unknown — the canned
-// graph's tracked node carries the fixture payload, not the
-// production recorded identity, and the cross-check refuses to
-// compare a deployed pin against an unverified payload.
+// host allowlists, and only those; each runs against the canned
+// sources. The drifted entries' synthetic canned bodies cannot hash
+// to the production reviewed digests; the deployed-image binding is
+// unknown — the canned graph's tracked node carries the fixture
+// payload, not the production recorded identity, and the cross-check
+// refuses to compare a deployed pin against an unverified payload.
 func TestInventoryWiresTheLandedCheckers(t *testing.T) {
 	entries := inventory("v0.33.0", fixturePins(t))
 	tr := cannedSourcesTransport(t)
@@ -311,9 +302,9 @@ func TestInventoryWiresTheLandedCheckers(t *testing.T) {
 	}
 }
 
-// TestInventoryNamesExactEnforcingFiles pins the bump-path precision
-// (AC-4.1): the enforcing lines name the exact file each moved pin
-// lives in, not the package directory around it.
+// TestInventoryNamesExactEnforcingFiles pins the bump-path precision:
+// the enforcing lines name the exact file each moved pin lives in,
+// not the package directory around it.
 func TestInventoryNamesExactEnforcingFiles(t *testing.T) {
 	cases := []struct{ entry, file string }{
 		{"openshift/api CRDs (33 consumed manifests)", "internal/layers/openshiftapicrds/pin_gen.go"},
@@ -393,9 +384,9 @@ func TestInventoryAttributesCRDSourcesToItsFile(t *testing.T) {
 	}
 }
 
-// TestInventoryOLMBumpNamesTheDigestTable pins the OLM bump path
-// (AC-4.1): the reviewed digests live in the reviewedReleaseDigests
-// table — the read path for this tool is the ReviewedReleaseDigests
+// TestInventoryOLMBumpNamesTheDigestTable pins the OLM bump path:
+// the reviewed digests live in the reviewedReleaseDigests table —
+// the read path for this tool is the ReviewedReleaseDigests
 // accessor, but the maintainer's edit path is the table — and a
 // release bump is three edits kept together: DefaultVersion, both
 // manifest digests, and DefaultConfigmapRegistryImage tied to that
@@ -427,21 +418,17 @@ func TestInventoryOLMBumpNamesTheDigestTable(t *testing.T) {
 			t.Errorf("OLM bump %q does not name %q", olmEntry.bump, want)
 		}
 	}
-	// The accessor is this tool's read path, not the maintainer's
-	// edit path: pointing the bump at ReviewedReleaseDigests sends the
-	// maintainer to a read-only function while the digests stay stale
-	// in the table.
 	if strings.Contains(olmEntry.enforcing+olmEntry.bump, "ReviewedReleaseDigests") {
 		t.Errorf("the OLM row names the read-only accessor ReviewedReleaseDigests; the digests live in the reviewedReleaseDigests table: enforcing %q, bump %q", olmEntry.enforcing, olmEntry.bump)
 	}
 }
 
-// TestInventoryReadsEnforcingCode pins the single-source rule
-// (AC-1.2): every entry's pin lines are built from the enforcing
-// constants, so a duplicated literal here drifts from its constant at
-// the next bump and fails this test first. The consumer-action
-// entries assert the fixture values — different from the checked-in
-// ones — proving those lines come from the files, not from here.
+// TestInventoryReadsEnforcingCode pins the single-source rule:
+// every entry's pin lines are built from the enforcing constants, so
+// a duplicated literal here drifts from its constant at the next bump
+// and fails this test first. The consumer-action entries assert the
+// fixture values — different from the checked-in ones — proving those
+// lines come from the files, not from here.
 func TestInventoryReadsEnforcingCode(t *testing.T) {
 	entries := fixtureInventory(t)
 	pinsFor := func(name string) string {
@@ -513,8 +500,6 @@ func TestInventoryReadsEnforcingCode(t *testing.T) {
 	assertContains("route-shim builder image", routeshim.DefaultBuilderImage)
 	assertContains("monitoring builder image", monitoringpins.BuilderImage)
 
-	// The consumer-action pins come from the fixture files, whose
-	// values differ from the checked-in ones.
 	assertContains("kind-ocp release (consumer actions)", "VERSION v9.9.9-fixture")
 	assertContains("consumer-action toolchain pins (setup-go, checkout, go_version)", "go_version default 1.99.0 (testdata/delete.action.yml)")
 	assertContains("consumer-action toolchain pins (setup-go, checkout, go_version)",

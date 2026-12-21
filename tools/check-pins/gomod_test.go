@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// TestKindLibraryVersion pins the go.mod read: both require forms,
-// quoted paths and versions, trailing comments, and the refusal when
-// the requirement is absent.
 func TestKindLibraryVersion(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -99,9 +96,8 @@ func TestKindLibraryVersion(t *testing.T) {
 }
 
 // TestKindLibraryVersionRefusesNonRequirements pins the refusal side:
-// only a require directive is a requirement. exclude and replace
-// lines naming the module must not fabricate a pin — an earlier
-// version of the parser returned the excluded version as if required.
+// only a require directive is a requirement — exclude and replace
+// lines naming the module must not fabricate a pin.
 func TestKindLibraryVersionRefusesNonRequirements(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -131,9 +127,7 @@ func TestKindLibraryVersionRefusesNonRequirements(t *testing.T) {
 
 // TestKindLibraryVersionRefusesAMalformedRequirement pins the parser
 // side of the structural failure: a requirement the go command would
-// refuse is refused here too, rather than being read as a pin (a
-// token scanner accepted not-a-version and passed literal quotes
-// through as the value).
+// refuse is refused here too, rather than being read as a pin.
 func TestKindLibraryVersionRefusesAMalformedRequirement(t *testing.T) {
 	cases := []struct {
 		name  string

@@ -14,35 +14,23 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The release workflow's structural contract (PLAN.md §7, increment
-// 2): the workflow staged in this directory must be exactly the job
-// graph the authorized session will move into .github/workflows/ — a
-// v*-tag push trigger, two build jobs running the same make targets
-// the local gate runs (linux as a per-architecture matrix on native
-// runners, darwin on macOS because cgo needs the macOS toolchain),
-// and a release job that alone holds contents: write, is serialized
-// per tag, and only ever assembles and creates one draft — and
-// nothing in it may depend on where it lives, so the move stays a
-// pure git mv.
-//
-// This file asserts structure only. The build and artifact behavior
-// behind the make targets is proven by the local release gate, the
-// attach step's script is executed as behavior by
-// attach_step_test.go, and actionlint proves the syntax — so the
-// checks here are parsed assertions on the workflow's shape, plus a
-// few byte-level bans that fail closed: a stray match refuses the
-// file, so a comment can only cause a spurious refusal, never a
-// spurious pass. The inverse class — substring REQUIREMENTS on
-// script text, which a comment could satisfy — is deliberately
-// absent.
-//
-//   - TestReleaseWorkflowContract checks the real workflow, at
-//     whichever path it occupies, against the repository's real
-//     ci.yaml (reading .github is allowed; writing it is what these
-//     sessions must not do).
-//   - TestReleaseWorkflowContractMutations breaks the real file a
-//     few focused ways and requires the check to refuse each break
-//     naming the broken invariant, so no assertion is dead letter.
+// The release workflow's structural contract: the workflow staged
+// in this directory must be exactly the job graph the authorized
+// session will move into .github/workflows/ — a v*-tag push
+// trigger, two build jobs running the same make targets the local
+// gate runs, and a release job that alone holds contents: write,
+// is serialized per tag, and only ever assembles and creates one
+// draft — and nothing in it may depend on where it lives, so the
+// move stays a pure git mv. This file asserts structure only: the
+// build and artifact behavior behind the make targets is proven by
+// the local release gate, the attach step's script is executed as
+// behavior by attach_step_test.go, and actionlint proves the
+// syntax — so the checks here are parsed assertions on the
+// workflow's shape, plus a few byte-level bans that fail closed:
+// a stray match refuses the file, so a comment can only cause a
+// spurious refusal, never a spurious pass. The inverse class —
+// substring REQUIREMENTS on script text, which a comment could
+// satisfy — is deliberately absent.
 
 // workflowCandidates are the two paths the release workflow can
 // occupy: staged in this directory before the authorized move, at its
@@ -53,9 +41,6 @@ var workflowCandidates = []string{
 	"../../.github/workflows/release-binaries.yaml",
 }
 
-// stepShape is the subset of a workflow job step the contract
-// asserts: the action reference (empty for run steps), the run
-// script, the with mapping, and the env mapping.
 type stepShape struct {
 	Uses string         `yaml:"uses"`
 	Run  string         `yaml:"run"`
@@ -85,8 +70,6 @@ type jobShape struct {
 	Steps []stepShape `yaml:"steps"`
 }
 
-// workflowShape is the subset of a workflow document the contract
-// asserts.
 type workflowShape struct {
 	Name        string              `yaml:"name"`
 	On          map[string]any      `yaml:"on"`
@@ -102,15 +85,12 @@ type ciFacts struct {
 	setupGoPin  string
 }
 
-// actionPin matches one parsed uses: reference the workflow is
-// allowed to run: one of the four actions, pinned to a full commit
-// SHA.
 var actionPin = regexp.MustCompile(`^(actions/(checkout|setup-go|upload-artifact|download-artifact))@([0-9a-f]{40})$`)
 
-// readCIFacts extracts ci.yaml's checkout and setup-go pins at test
-// time, from the parsed references. A ci.yaml whose jobs carry
-// different pins for the same action is itself a failure: the
-// contract would be comparing against an ambiguous reference.
+// readCIFacts extracts ci.yaml's checkout and setup-go pins. A
+// ci.yaml whose jobs carry different pins for the same action is
+// itself a failure: the contract would be comparing against an
+// ambiguous reference.
 func readCIFacts(t *testing.T) ciFacts {
 	t.Helper()
 	body, err := os.ReadFile("../../.github/workflows/ci.yaml")
@@ -141,10 +121,9 @@ func readCIFacts(t *testing.T) ciFacts {
 }
 
 // resolveWorkflow returns the path and bytes of the one existing
-// release workflow. Both candidates existing means the authorized
-// move left a copy behind — dead text that would drift from the live
-// file, and the move was to be a pure git mv. Neither existing means
-// the workflow is gone and the contract is vacuous.
+// release workflow: two candidates means the move left dead text
+// that would drift from the live file, none means the contract is
+// vacuous.
 func resolveWorkflow(t *testing.T) (string, []byte) {
 	t.Helper()
 	var found []string
@@ -169,11 +148,6 @@ func resolveWorkflow(t *testing.T) (string, []byte) {
 	return found[0], body
 }
 
-// checkActionPins asserts the pin discipline over the parsed uses:
-// references: every action is one of the four the workflow is allowed
-// to run, referenced by full commit SHA, with one pin per action (no
-// two spellings of the same action), and the checkout and setup-go
-// pins identical to ci.yaml's.
 func checkActionPins(wf workflowShape, ci ciFacts) error {
 	pins := map[string]string{}
 	for job, j := range wf.Jobs {
@@ -203,8 +177,6 @@ func checkActionPins(wf workflowShape, ci ciFacts) error {
 	return nil
 }
 
-// checkTimeout asserts the job carries an explicit integer timeout of
-// at least 15 minutes.
 func checkTimeout(job string, v any) error {
 	if t, ok := v.(int); !ok || t < 15 {
 		return fmt.Errorf("%s job: must set an explicit integer timeout of at least 15, got %T %#v", job, v, v)
@@ -212,10 +184,9 @@ func checkTimeout(job string, v any) error {
 	return nil
 }
 
-// hasRun reports whether some step of the job is a run step whose
-// script is exactly want. The make targets are matched exactly on
-// purpose: `make release` builds, and only the exact target names
-// keep the release job assembly-only.
+// hasRun reports whether some step's script is exactly want. The
+// make targets are matched exactly on purpose: only the exact target
+// names keep the release job assembly-only.
 func hasRun(job jobShape, want string) bool {
 	for _, s := range job.Steps {
 		if s.Uses == "" && s.Run == want {
@@ -225,8 +196,6 @@ func hasRun(job jobShape, want string) bool {
 	return false
 }
 
-// findStep returns the job's first step whose uses: reference starts
-// with prefix, or nil.
 func findStep(job jobShape, prefix string) *stepShape {
 	for i := range job.Steps {
 		if strings.HasPrefix(job.Steps[i].Uses, prefix) {
@@ -237,20 +206,16 @@ func findStep(job jobShape, prefix string) *stepShape {
 }
 
 // checkReleaseWorkflowContract asserts the release workflow's
-// structural contract, returning the first violation it finds (nil
-// when the contract holds). It takes the workflow's bytes so the
-// mutation test can feed deliberate breaks of each invariant: a
-// mutation that produces no violation means the invariant is asserted
-// in name only.
+// structural contract, returning the first violation. It takes the
+// workflow's bytes so the mutation test can feed deliberate breaks:
+// a mutation that produces no violation means the invariant is
+// asserted in name only.
 func checkReleaseWorkflowContract(body []byte, ci ciFacts) error {
 	s := string(body)
 
-	// Byte-level bans. Each fails closed: a stray match refuses the
-	// file, so comments can only cause a spurious refusal, never a
-	// spurious pass. The attach test executes the attach step's
-	// script; these bans are what keep the rest of the file — any
-	// other step, any other job — from publishing or mutating a
-	// release or reaching for a secret.
+	// The attach test executes the attach step's script; these bans
+	// keep the rest of the file — any other step, any other job —
+	// from publishing or mutating a release or reaching for a secret.
 	if strings.Contains(s, "secrets.") {
 		return fmt.Errorf("the workflow must not reference secrets — the jobs need no credential beyond the ephemeral job token")
 	}
@@ -275,8 +240,6 @@ func checkReleaseWorkflowContract(body []byte, ci ciFacts) error {
 		return fmt.Errorf("name: the workflow name must be release-binaries (the target filename), got %q", wf.Name)
 	}
 
-	// Triggers: push of v* tags, nothing else — no branches, no
-	// pull_request, no schedule.
 	if len(wf.On) != 1 {
 		return fmt.Errorf("triggers: the workflow must run on push of v* tags only, got %d triggers (%v)", len(wf.On), wf.On)
 	}
@@ -289,8 +252,6 @@ func checkReleaseWorkflowContract(body []byte, ci ciFacts) error {
 		return fmt.Errorf("triggers: the push trigger must carry exactly the v* tag pattern, got %v", push["tags"])
 	}
 
-	// Permission scope: workflow-wide read; only the release job
-	// writes, and only to create the draft.
 	if len(wf.Permissions) != 1 || wf.Permissions["contents"] != "read" {
 		return fmt.Errorf("permissions: the workflow-level grant must be exactly contents: read, got %v", wf.Permissions)
 	}
@@ -346,9 +307,7 @@ func checkReleaseWorkflowContract(body []byte, ci ciFacts) error {
 		}
 	}
 
-	// build-linux: one leg per linux architecture, each on its own
-	// architecture's runner (native arm64 hardware, not QEMU
-	// emulation), building through the local gate's own target.
+	// Native arm64 hardware, not QEMU emulation.
 	if linux.RunsOn != "${{ matrix.runner }}" {
 		return fmt.Errorf("build-linux job: the legs must select runs-on from the matrix (${{ matrix.runner }}), got %q", linux.RunsOn)
 	}
@@ -378,9 +337,6 @@ func checkReleaseWorkflowContract(body []byte, ci ciFacts) error {
 		return fmt.Errorf("build-darwin job: must upload its artifacts through actions/upload-artifact")
 	}
 
-	// release: assembly-only, then one draft create. The attach
-	// step — its GH_TOKEN wiring included — is executed as behavior
-	// by attach_step_test.go, which owns its contract.
 	if release.RunsOn != "ubuntu-24.04" {
 		return fmt.Errorf("release job: must run on ubuntu-24.04, got %q", release.RunsOn)
 	}
@@ -412,8 +368,6 @@ func TestReleaseWorkflowContract(t *testing.T) {
 	}
 }
 
-// flipSHA changes the first hex digit of a 40-hex commit SHA, so a
-// mutated pin differs from ci.yaml's in the SHA itself.
 func flipSHA(t *testing.T, sha string) string {
 	t.Helper()
 	if len(sha) != 40 {

@@ -52,14 +52,11 @@ var (
 	testMovedCommitHex = strings.Repeat("e", 40)
 )
 
-// sha256Hex renders the hex sha256 of s.
 func sha256Hex(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
 
-// manifestURL and layerBlobURL build the registry URLs the payload
-// read requests.
 func manifestURL(digest string) string  { return payloadRegistry + "/manifests/sha256:" + digest }
 func layerBlobURL(digest string) string { return payloadRegistry + "/blobs/sha256:" + digest }
 
@@ -163,9 +160,7 @@ func doubled(queues map[string][]fakeResponse) map[string][]fakeResponse {
 // the two that challenge anonymous reads — ghcr.io, and quay.io's
 // redhat-user-workloads namespace — exercise the full
 // 401 → anonymous token → authorized-retry handshake, so the
-// run-level report proves the machinery end to end. It returns the
-// handshake queues (first read refused, retry served) and the files
-// everything else reads through.
+// run-level report proves the machinery end to end.
 func existenceCannedFiles(t *testing.T) (queues map[string][]fakeResponse, files map[string]fakeResponse) {
 	t.Helper()
 	queues = map[string][]fakeResponse{}
@@ -205,9 +200,8 @@ func graphFor(payloadDigest string) string {
 const baseLayerBody = "base image content, never read by the checker"
 
 // configBlobBody is the synthetic image config the fixture manifests
-// describe. No checker fetches it (only the last layer is read), but
-// a real body keeps the config descriptor's digest and size honest to
-// the fixture doctrine.
+// describe; no checker fetches it, but a real body keeps the config
+// descriptor's digest and size honest to the fixture doctrine.
 const configBlobBody = `{"architecture":"amd64","os":"linux"}`
 
 // manifestWithLayers renders a single-arch registry manifest over the
@@ -264,13 +258,10 @@ func apiComponentTag(commit string) string {
 	return fmt.Sprintf(`{"name":"cluster-config-api","annotations":{"io.openshift.build.source-location":"https://github.com/openshift/api"%s}}`, commitID)
 }
 
-// otherComponentTag renders one tag built from an unrelated repo.
 func otherComponentTag() string {
 	return `{"name":"hyperkube","annotations":{"io.openshift.build.commit.id":"1111111111111111111111111111111111111111","io.openshift.build.source-location":"https://github.com/openshift/kubernetes"}}`
 }
 
-// layerWithTags renders the gzipped release-manifests layer whose
-// image-references carries exactly the given component tags.
 func layerWithTags(tags ...string) string {
 	body := `{"kind":"ImageStream","spec":{"tags":[` + strings.Join(tags, ",") + `]}}`
 	return gzippedTar(map[string]string{imageReferencesPath: body})
@@ -338,10 +329,6 @@ func trackedPayloadLayer() string {
 // carry for their newest node.
 const testFixturePayloadVersion = "4.22.22"
 
-// cincinnatiFixture is one complete canned graph→payload→layer flow
-// with self-consistent digests: the manifest body hashes to the digest
-// the graph addresses it by, and the layer blob hashes to the digest
-// the manifest addresses it by.
 type cincinnatiFixture struct {
 	payloadDigest string // sha256 of manifestBody
 	layerDigest   string // sha256 of refsLayer
@@ -349,8 +336,6 @@ type cincinnatiFixture struct {
 	refsLayer     string
 }
 
-// newCincinnatiFixture builds the flow whose payload image's last
-// layer carries the given release-manifests layer.
 func newCincinnatiFixture(refsLayer string) cincinnatiFixture {
 	f := cincinnatiFixture{
 		refsLayer:    refsLayer,
@@ -361,12 +346,8 @@ func newCincinnatiFixture(refsLayer string) cincinnatiFixture {
 	return f
 }
 
-// graphBody renders the channel graph addressing this fixture's
-// payload.
 func (f cincinnatiFixture) graphBody() string { return graphFor(f.payloadDigest) }
 
-// queues serves the whole flow under the tracked channel's graph URL
-// and the fixture's registry paths.
 func (f cincinnatiFixture) queues() map[string][]fakeResponse {
 	return map[string][]fakeResponse{
 		cincinnatiGraphURL + "?channel=" + trackedStableChannel: {
@@ -381,8 +362,6 @@ func (f cincinnatiFixture) queues() map[string][]fakeResponse {
 	}
 }
 
-// cincinnatiQueues serves one full graph-payload-component flow whose
-// newest payload ships the given openshift/api commit.
 func cincinnatiQueues(apiCommit string) map[string][]fakeResponse {
 	return newCincinnatiFixture(imageReferencesLayer(apiCommit)).queues()
 }
@@ -437,8 +416,6 @@ func recordedOKDGraph(t *testing.T, payloadDigest string) []byte {
 	return out
 }
 
-// okdManifestURL and okdLayerBlobURL build the registry URLs the OKD
-// payload read requests.
 func okdManifestURL(digest string) string { return okdPayloadRegistry + "/manifests/sha256:" + digest }
 func okdLayerBlobURL(digest string) string {
 	return okdPayloadRegistry + "/blobs/sha256:" + digest
@@ -456,10 +433,6 @@ type okdFixture struct {
 	graphBody     []byte
 }
 
-// newOKDFixture builds the OKD walk's flow whose payload image's last
-// layer carries the given release-manifests layer, with the tracked
-// version's node in the recorded graph addressing the fixture
-// payload.
 func newOKDFixture(t *testing.T, refsLayer string) okdFixture {
 	t.Helper()
 	f := okdFixture{
@@ -472,8 +445,6 @@ func newOKDFixture(t *testing.T, refsLayer string) okdFixture {
 	return f
 }
 
-// queues serves the whole flow under the tracked channel's OKD graph
-// URL and the fixture's registry paths.
 func (f okdFixture) queues() map[string][]fakeResponse {
 	return map[string][]fakeResponse{
 		okdGraphURL + "?channel=" + payload.TrackedChannel: {{status: 200, body: string(f.graphBody)}},
@@ -620,8 +591,6 @@ func draftRelease(tag string) githubRelease {
 	return githubRelease{TagName: tag, Draft: boolPtr(true), Prerelease: boolPtr(false)}
 }
 
-// releaseListingJSON renders one releases-API listing page over the
-// given releases.
 func releaseListingJSON(releases ...githubRelease) string {
 	b, err := json.Marshal(releases)
 	if err != nil {
@@ -748,8 +717,6 @@ func olmReleaseGoMod(registryVersion string) string {
 	return fmt.Sprintf("module github.com/operator-framework/operator-lifecycle-manager\n\ngo 1.26.3\n\nrequire (\n\t%s %s\n)\n", olmOperatorRegistryModule, registryVersion)
 }
 
-// pinnedConfigmapRegistry splits olm.DefaultConfigmapRegistryImage,
-// failing the test on a malformed pin.
 func pinnedConfigmapRegistry(t *testing.T) (name, tag, digest string) {
 	t.Helper()
 	name, tag, digest, err := splitPinnedImage(olm.DefaultConfigmapRegistryImage)
@@ -779,8 +746,8 @@ func recordedConfigmapRegistryManifest(t *testing.T) string {
 
 // olmCurrentListing is the OLM canned release listing: the pinned
 // release is the newest stable one, with a draft and a prerelease
-// above it that only their flags can keep out of the
-// newest-stable-release determination.
+// above it that only their flags keep out of the newest-stable-
+// release determination.
 func olmCurrentListing() []githubRelease {
 	return []githubRelease{
 		draftRelease("v0.48.0"),
@@ -793,8 +760,7 @@ func olmCurrentListing() []githubRelease {
 // olmCurrentFiles serves every source the OLM check consults, with
 // every pin-side value read from the enforcing constants: the two
 // release assets (synthetic bodies), the release listing, the
-// release's go.mod, and the recorded quay.io manifest. A mutation
-// function sees every served file's URL.
+// release's go.mod, and the recorded quay.io manifest.
 func olmCurrentFiles(t *testing.T, mutate func(url string, resp fakeResponse) fakeResponse) map[string]fakeResponse {
 	t.Helper()
 	files := map[string]fakeResponse{}
@@ -874,10 +840,7 @@ func cannedSourcesTransport(t *testing.T) *fakeTransport {
 }
 
 // monitoringPrometheusCannedFiles serves one synthetic manifest at
-// the pinned Prometheus operand tag's manifest URL — a valid
-// registry manifest whose bytes cannot hash to the production
-// digest, so the canned source classifies the entry drifted (the
-// same contract the Strimzi opm and Quay :master fixtures pin).
+// the pinned Prometheus operand tag's manifest URL.
 func monitoringPrometheusCannedFiles(t *testing.T) map[string]fakeResponse {
 	t.Helper()
 	name, _, found := strings.Cut(monitoringpins.PrometheusImage, "@")
@@ -894,10 +857,7 @@ func monitoringPrometheusCannedFiles(t *testing.T) map[string]fakeResponse {
 }
 
 // strimziOPMCannedFiles serves one synthetic manifest at the pinned
-// opm tag's manifest URL — a valid registry manifest whose bytes
-// cannot hash to the production digest, so the canned source
-// classifies the entry drifted (the same contract the Quay :master
-// fixtures pin).
+// opm tag's manifest URL.
 func strimziOPMCannedFiles(t *testing.T) map[string]fakeResponse {
 	t.Helper()
 	return map[string]fakeResponse{
@@ -992,8 +952,7 @@ func chartsCurrentEntries() map[string][]chartIndexEntry {
 }
 
 // chartsFiles serves one synthetic index at the real index URL (built
-// from the enforcing repository constant), with a mutation function
-// over the served response.
+// from the enforcing repository constant).
 func chartsFiles(t *testing.T, charts map[string][]chartIndexEntry, mutate func(url string, resp fakeResponse) fakeResponse) map[string]fakeResponse {
 	t.Helper()
 	indexURL, err := chartsIndexURL(chartpins.Repository)
@@ -1011,8 +970,6 @@ func chartsFiles(t *testing.T, charts map[string][]chartIndexEntry, mutate func(
 	return files
 }
 
-// chartsCurrentFiles serves the current index, with a mutation
-// function over the served response.
 func chartsCurrentFiles(t *testing.T, mutate func(url string, resp fakeResponse) fakeResponse) map[string]fakeResponse {
 	t.Helper()
 	return chartsFiles(t, chartsCurrentEntries(), mutate)
@@ -1062,8 +1019,7 @@ func quayManifestURLFor(t *testing.T, floating string) string {
 
 // quayPinsFiles serves one manifest body per pin at its real manifest
 // URL — direct 200s; the anonymous token handshake is exercised
-// separately through queues — with a mutation function over the
-// served responses. pins and bodies are index-aligned.
+// separately through queues. pins and bodies are index-aligned.
 func quayPinsFiles(t *testing.T, pins []compliance.ImagePin, bodies []string, mutate func(url string, resp fakeResponse) fakeResponse) map[string]fakeResponse {
 	t.Helper()
 	if len(pins) != len(bodies) {
@@ -1082,9 +1038,7 @@ func quayPinsFiles(t *testing.T, pins []compliance.ImagePin, bodies []string, mu
 }
 
 // quayPinsCannedFiles serves the production pins' manifest URLs with
-// synthetic manifest bodies: like the OLM release assets, the
-// synthetic bytes cannot hash to the production pins' digests, so the
-// run-level canned report carries the Quay entry as drifted.
+// synthetic manifest bodies.
 func quayPinsCannedFiles(t *testing.T) map[string]fakeResponse {
 	t.Helper()
 	files := map[string]fakeResponse{}
@@ -1095,10 +1049,7 @@ func quayPinsCannedFiles(t *testing.T) map[string]fakeResponse {
 }
 
 // stackroxFamilyCannedFiles serves one synthetic manifest at each
-// family tag's manifest URL — a valid registry manifest whose bytes
-// cannot hash to the production digest, so the canned source
-// classifies the entry drifted (the same contract the Quay :master
-// fixtures pin).
+// family tag's manifest URL.
 func stackroxFamilyCannedFiles(t *testing.T) map[string]fakeResponse {
 	t.Helper()
 	files := map[string]fakeResponse{}
@@ -1132,8 +1083,6 @@ func craneCurrentListing() []githubRelease {
 	}
 }
 
-// craneCannedFiles serves the go-containerregistry listing with the
-// crane pin as its newest stable release.
 func craneCannedFiles() map[string]fakeResponse {
 	apiBase, err := craneReleasesAPI(compliance.CraneModule)
 	if err != nil {

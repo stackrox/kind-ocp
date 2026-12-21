@@ -37,8 +37,6 @@ func TestCheckPlatformObjectsCurrent(t *testing.T) {
 	if res.state != stateCurrent {
 		t.Fatalf("state = %v, want current; details %+v", res.state, res.details)
 	}
-	// Both directions were actually consulted: the pinned commit's
-	// bytes and upstream HEAD's.
 	if !tr.requested(rawContentURL(platformobjects.KubeAPIServerOperatorRepo, platformobjects.KubeAPIServerOperatorCommit, platformobjects.UpstreamDefaultConfigPath)) {
 		t.Error("the pinned upstream bytes were never fetched")
 	}
@@ -421,13 +419,10 @@ func TestCheckPlatformObjectsUnknownOnRejectedBodies(t *testing.T) {
 		}
 	})
 	t.Run("the HEAD SCC manifests missing a terminal newline", func(t *testing.T) {
-		// The staleness half of the same rule: a pin bump goes
-		// through the same validated assembly, so a HEAD set that
-		// does not assemble is unknown too — never "a pin bump would
-		// pick it up", which a bump would refuse to do. A non-final
-		// document's terminal newline is what breaks the assembly;
-		// the last document's is only content, and stays ordinary
-		// drift.
+		// The staleness half of the same rule: a pin bump goes through
+		// the same validated assembly, so a HEAD set that does not
+		// assemble is unknown too — never "a pin bump would pick it up",
+		// which a bump would refuse to do.
 		tr := &fakeTransport{files: platformUpstreamFiles(t, func(path string, atHead bool, body []byte) []byte {
 			if atHead && strings.HasSuffix(path, "scc-restricted-v2.yaml") {
 				return bytes.TrimSuffix(body, []byte("\n"))
