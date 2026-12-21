@@ -6,10 +6,68 @@ records the round that gave that table a canonical home, a carry rule,
 and the coverage guard. Standing behavior lives in PLAN §7's round
 item and the table's own comment (internal/layers/olm).
 
+## 2026-12-21 — Increment 3: the both-paths verification test (round run_00mxwpyq7f_8e3bde5c90ea, branch olm-digest-map-guard)
+
+**Status:** implemented; gate cycle continues
+**Commits:** this commit; the rework entry below is 3dfb5bb
+
+### What
+- internal/layers/olm/olm_test.go:
+  `TestSupersededDigestTableVerifiesBothDeliveryPaths` — one
+  superseded-shaped digest table (a v0.45.0 override's settings
+  digests, older than the compiled default) verifies the same bytes
+  through `fetchRelease` under both delivery paths: the fetch leg
+  against a `fileTransport`, the local leg from staged files over a
+  request-refusing transport, the two legs decoding the same two
+  objects. Changed-but-valid olm.yaml bytes — a decodable manifest,
+  the reviewed digest pair kept fixed — refuse under both paths, and
+  the compiled map keeps the compiled pair with the settings digest
+  never landing in it; carried pairs are legitimate rows, so that
+  assert is presence/absence, never the map's full contents. No
+  olm-layer behavior change: the test is the package's only change.
+- tools/check-pins/releasetags_test.go (review P2, riding this
+  commit): TestDiscoverLatestReleaseTag pins its first two request
+  URLs and its 100-row page size as literals, so a PageURL that
+  dropped per_page reddens the test instead of following the change
+  while GitHub serves a short default page and discovery ends early.
+- Concise fold-ins riding this commit: releasetags.go's overlong
+  header line is rewrapped and its tarball-URL const comment no
+  longer repeats the releaselisting pointer; releaselisting.go's
+  perPage const comment ends at the runaway bound, and "never the
+  Git tags" lives in LatestPublishedTag's doc alone; PLAN's
+  increment-2 line drops its duplicated green-today phrase.
+
+### Why
+The increment-1 comment fixed the override fact — a non-default
+version's settings digests steer verification, and local-file
+delivery changes where verified bytes come from, never the compiled
+review that keys the digest→image map — and this test pins it from
+the delivery side. Security gate shape: the reviewed digest stays
+fixed while the bytes change, and the changed bytes stay decodable,
+so the digest check alone can refuse them; the local leg proves no
+HTTP request and no compiled-map change.
+
+### Testing / verification
+- `go test -count=1 ./internal/layers/olm/ ./tools/check-pins/`
+  green, including the new test's three legs.
+- Mutations, each reddening only its own leg: `verifyReviewedDigest`
+  neutered fails the fetch leg's refusal assert;
+  `readLocalManifest`'s digest check neutered fails the local leg's;
+  the compiled table's row rekeyed fails the map assert; PageURL
+  dropping per_page fails TestDiscoverLatestReleaseTag on its
+  pinned fixture key.
+- `make test` green (57 packages ok or without test files, no
+  FAIL); `make lint` 0 issues; `go vet` clean with and without the
+  integration tag; gofmt clean.
+
+### Follow-ups
+- Round close: push, DRAFT PR, chait posting — merge order queues
+  with #40 (laptop) and the commentary sweep (last).
+
 ## 2026-12-21 — Increment 2 rework: the shared walk and the token-safe listing read (review, round run_00mxwpyq7f_8e3bde5c90ea, branch olm-digest-map-guard)
 
 **Status:** implemented; gate cycle continues
-**Commits:** this commit (the next entry that touches this file cites its sha)
+**Commits:** 3dfb5bb
 
 ### What
 - internal/releaselisting: the latest-published-tag selection walk,

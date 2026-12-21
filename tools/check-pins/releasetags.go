@@ -27,9 +27,10 @@ import (
 // phase discovers the PUBLISHED releases from the GitHub API at run
 // time (the daily job's checkout is shallow and tagless) — through
 // internal/releaselisting, the one selection walk the OLM digest-map
-// guard shares — and scans ONLY the latest — the highest MAJOR.MINOR.PATCH among published
-// tags, drafts and prereleases excluded (a tag is pushed before its
-// release is published, docs/maintenance.md "Release binaries").
+// guard shares — and scans ONLY the latest — the highest
+// MAJOR.MINOR.PATCH among published tags, drafts and prereleases
+// excluded (a tag is pushed before its release is published,
+// docs/maintenance.md "Release binaries").
 // Latest-only is an owner decision: an old tag's only reaction to a
 // dead digest is retiring the release, which breaks pipelines that may
 // still work; every old-tag remedy (upgrade, override a dead pin with
@@ -57,8 +58,7 @@ import (
 // GitHub endpoints address the canonical stackrox/kind-ocp home, so a
 // renamed origin cannot move the coverage.
 
-// The tag scan's tarball endpoint; the listing walk it shares with
-// the OLM digest-map guard lives in internal/releaselisting.
+// The tag scan's tarball endpoint.
 const kindOCPTarballURL = "https://codeload.github.com/stackrox/kind-ocp/tar.gz/refs/tags/"
 
 // The host's dot keeps bare names and library images out; the digest's

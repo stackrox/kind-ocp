@@ -171,11 +171,14 @@ func TestExtractPinnedRefs(t *testing.T) {
 // published weekly-drift tag name can never win by shape.
 func TestDiscoverLatestReleaseTag(t *testing.T) {
 	// Page one carries a full page of 100 published releases (99
-	// numbered plus v0.1.0 — the API never returns more than
-	// per_page), so the walk requests page two; the short page ends
-	// it.
-	full := make([]githubRelease, 0, releasesPerPage)
-	for i := 0; i < releasesPerPage-1; i++ {
+	// numbered plus v0.1.0), so the walk requests page two; the short
+	// page ends it. The URLs and the 100-row size are pinned, not
+	// derived from the walk's own spelling: a PageURL that dropped
+	// per_page would leave these fixtures serving a full page while
+	// GitHub serves its short default and discovery ends early — this
+	// test must redden, not follow.
+	full := make([]githubRelease, 0, 100)
+	for i := 0; i < 99; i++ {
 		full = append(full, stableRelease(fmt.Sprintf("v0.0.%d", i)))
 	}
 	full = append(full, stableRelease("v0.1.0"))
@@ -186,9 +189,13 @@ func TestDiscoverLatestReleaseTag(t *testing.T) {
 		draftRelease("v0.99.0"),
 		stableRelease("weekly-drift"),
 	}
+	const (
+		listingPage1 = "https://api.github.com/repos/stackrox/kind-ocp/releases?per_page=100&page=1"
+		listingPage2 = "https://api.github.com/repos/stackrox/kind-ocp/releases?per_page=100&page=2"
+	)
 	files := map[string]fakeResponse{
-		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(full...)},
-		releaselisting.PageURL(2): {status: 200, body: releaseListingJSON(short...)},
+		listingPage1: {status: 200, body: releaseListingJSON(full...)},
+		listingPage2: {status: 200, body: releaseListingJSON(short...)},
 	}
 	tr := &fakeTransport{queues: map[string][]fakeResponse{}, files: files}
 	got, err := releaselisting.LatestPublishedTag(context.Background(), releaseTagTestClient(tr).get)
@@ -198,10 +205,10 @@ func TestDiscoverLatestReleaseTag(t *testing.T) {
 	if got != "v0.10.0" {
 		t.Errorf("the latest tag is %q, want v0.10.0 — the walk must reach page two, compare numerically (v0.10.0 outranks v0.9.0), and keep the unpublished v0.99.0 and the rc out", got)
 	}
-	if !tr.requested(releaselisting.PageURL(2)) {
+	if !tr.requested(listingPage2) {
 		t.Error("a full page did not continue the walk to page two")
 	}
-	if tr.requested(releaselisting.PageURL(3)) {
+	if tr.requested("https://api.github.com/repos/stackrox/kind-ocp/releases?per_page=100&page=3") {
 		t.Error("a short page did not end the walk; page 3 was requested")
 	}
 }

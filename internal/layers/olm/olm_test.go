@@ -948,6 +948,106 @@ func TestFetchRelease(t *testing.T) {
 	})
 }
 
+// A superseded release's digest table — a non-default version's
+// settings digests, the shape a consumer pins once DefaultVersion
+// moves past their release — verifies the same bytes under both
+// delivery paths: the delivery choice changes where verified bytes
+// come from, never the review that verifies them, and never the
+// compiled digest→image map the released-tag scan reads.
+func TestSupersededDigestTableVerifiesBothDeliveryPaths(t *testing.T) {
+	crdBody := "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: clusterserviceversions.operators.coreos.com\n"
+	olmBody := "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: olm\n"
+	// v0.45.0 predates the compiled default: a release whose digests
+	// a consumer's settings must carry — the superseded shape.
+	superseded := overrideSettings(sha256Hex([]byte(crdBody)), sha256Hex([]byte(olmBody)))
+	superseded.Version = "v0.45.0"
+
+	t.Run("the same bytes verify under fetch and local delivery", func(t *testing.T) {
+		tr := &fileTransport{bodies: map[string]string{
+			crdsManifest: crdBody,
+			olmManifest:  olmBody,
+		}}
+		fetched, err := fetchRelease(context.Background(), tr, superseded, testRetryWindow, testRetryInterval)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		local := superseded
+		dir := t.TempDir()
+		local.CrdManifestsFile = filepath.Join(dir, crdsManifest)
+		local.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		for path, body := range map[string]string{local.CrdManifestsFile: crdBody, local.OlmManifestsFile: olmBody} {
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fromDisk, err := fetchRelease(context.Background(), &refusingTransport{t: t}, local, testRetryWindow, testRetryInterval)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for name, objs := range map[string][]*unstructured.Unstructured{"fetch": fetched, "local files": fromDisk} {
+			if len(objs) != 2 || objs[0].GetKind() != "CustomResourceDefinition" || objs[1].GetName() != "olm" {
+				t.Errorf("%s delivery: objects = %v, want the CRD then the olm namespace", name, objNames(objs))
+			}
+		}
+		if !slices.Equal(objNames(fetched), objNames(fromDisk)) {
+			t.Errorf("fetched %v, locally delivered %v, want the same bytes verified either way", objNames(fetched), objNames(fromDisk))
+		}
+	})
+
+	// The reviewed digest stays the settings' pair; only the bytes
+	// change, and they stay a decodable manifest, so the digest check
+	// alone can refuse them.
+	t.Run("changed but valid manifest bytes are refused under both paths", func(t *testing.T) {
+		mutated := strings.Replace(olmBody, "name: olm\n", "name: olm-elsewhere\n", 1)
+		if sha256Hex([]byte(mutated)) == superseded.OlmManifestsDigest {
+			t.Fatal("the mutation left the reviewed bytes unchanged")
+		}
+		if _, err := kube.DecodeManifests(strings.NewReader(mutated)); err != nil {
+			t.Fatalf("the mutated bytes must stay a decodable manifest: %v", err)
+		}
+
+		tr := &fileTransport{bodies: map[string]string{crdsManifest: crdBody, olmManifest: mutated}}
+		_, err := fetchRelease(context.Background(), tr, superseded, testRetryWindow, testRetryInterval)
+		if err == nil || !strings.Contains(err.Error(), "digest") {
+			t.Fatalf("fetchRelease(fetched, changed bytes) = %v, want the digest refusal", err)
+		}
+
+		local := superseded
+		dir := t.TempDir()
+		local.CrdManifestsFile = filepath.Join(dir, crdsManifest)
+		local.OlmManifestsFile = filepath.Join(dir, olmManifest)
+		for path, body := range map[string]string{local.CrdManifestsFile: crdBody, local.OlmManifestsFile: mutated} {
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err = fetchRelease(context.Background(), &refusingTransport{t: t}, local, testRetryWindow, testRetryInterval)
+		if err == nil || !strings.Contains(err.Error(), "digest") {
+			t.Fatalf("fetchRelease(local, changed bytes) = %v, want the digest refusal", err)
+		}
+		for _, want := range []string{local.OlmManifestsFile, superseded.OlmManifestsDigest} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error = %v, want it to name %q", err, want)
+			}
+		}
+	})
+
+	// Carried pairs are the table's legitimate extra rows (the carry
+	// rule), so this pins the compiled pair's presence and the
+	// settings digest's absence — never the map's full contents.
+	t.Run("the compiled map stays keyed by the compiled review", func(t *testing.T) {
+		pins := ManifestImagePins()
+		if image, ok := pins[reviewedReleaseDigests[olmManifest]]; !ok || image != DefaultOperatorImage {
+			t.Errorf("the compiled map lost its compiled pair: pins[%s] = %q, present = %v", reviewedReleaseDigests[olmManifest], image, ok)
+		}
+		if _, ok := pins[superseded.OlmManifestsDigest]; ok {
+			t.Errorf("the settings digest %s landed in the compiled map", superseded.OlmManifestsDigest)
+		}
+	})
+}
+
 // refusingTransport fails the test on any request: the proof that a
 // delivery path configured for local files makes no HTTP request.
 type refusingTransport struct{ t *testing.T }

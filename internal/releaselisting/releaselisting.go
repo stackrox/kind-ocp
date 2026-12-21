@@ -2,11 +2,9 @@
 // listing: the latest-published-tag selection the nightly
 // released-tag scan (tools/check-pins) and the OLM digest-map
 // coverage guard (test/integration) both select through, so the two
-// can never select different releases. The listing names the
-// PUBLISHED releases, never the Git tags, which exist before their
-// release is published. Fetching — transport, retry, authentication
-// — and what a failure means (advisory for the nightly, hard for the
-// guard) stay with the caller.
+// can never select different releases. Fetching — transport, retry,
+// authentication — and what a failure means (advisory for the
+// nightly, hard for the guard) stay with the caller.
 package releaselisting
 
 import (
@@ -22,9 +20,7 @@ const (
 	releasesAPI = "https://api.github.com/repos/stackrox/kind-ocp/releases"
 
 	// 100 is the API's per-page maximum; the page bound keeps a
-	// runaway listing finite. A listing still full at the bound
-	// cannot prove the latest, so the walk treats it as an error,
-	// never a record to guess from.
+	// runaway listing finite.
 	perPage    = 100
 	pagesBound = 5
 )
@@ -54,8 +50,9 @@ func PageURL(page int) string {
 // PUBLISHED release — the highest plain vX.Y.Z tag_name among the
 // published releases — or "" when none carries one; fetch serves one
 // listing page's bytes. The published listing — never the Git tags,
-// and never the latest-release endpoint, whose order proves nothing
-// about the semantic maximum — is the record. The walk assumes
+// which exist before their release is published, and never the
+// latest-release endpoint, whose order proves nothing about the
+// semantic maximum — is the record. The walk assumes
 // nothing about the listing's order: the best tag is tracked by
 // version and returned after the final page. Comparison is
 // golang.org/x/mod semver: numeric per component, never lexicographic
