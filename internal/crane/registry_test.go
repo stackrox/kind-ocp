@@ -242,7 +242,6 @@ func TestVerifyManifestListRefusesNonDigestReferences(t *testing.T) {
 	}
 }
 
-// The single-platform bundle feeds' check.
 func TestVerifyImageManifest(t *testing.T) {
 	manifest := cranetest.SingleManifestBody()
 	ref := cranetest.DigestRefFor(manifest)

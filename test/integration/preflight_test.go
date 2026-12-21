@@ -304,7 +304,6 @@ func dockerOutput(ctx context.Context, args ...string) (string, error) {
 	return string(out), nil
 }
 
-// The table's literals are live samples from this daemon.
 func TestParseDockerSize(t *testing.T) {
 	for _, c := range []struct {
 		in   string
@@ -314,8 +313,10 @@ func TestParseDockerSize(t *testing.T) {
 		{"12B", 12},
 		{"104.9kB", 104.9 * 1e3},
 		{"688.6MB", 688.6 * 1e6},
+		// This daemon's actual 2026-12-10 `docker system df` rendering.
 		{"1.673GB (100%)", 1.673 * 1e9},
 		{"10.69GB (100%)", 10.69 * 1e9},
+		// The recorded full-store day's scale (daemonFullBytes).
 		{"64.34GB (66%)", 64.34 * 1e9},
 		{"3TB", 3 * 1e12},
 	} {

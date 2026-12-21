@@ -571,6 +571,43 @@ shrank to the truth, per the review's instruction.
   lead-ins in driver, helm, and waits tests, stay parked for
   increment 9's dedup pass as the gates routed them.
 
+## 2026-12-21 — Increment 9 rework, round 2: the Docker-size provenance back on its rows (review, round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** implemented; gate cycle continues  **Commits:** this commit
+
+### What
+- Review's P1: TestParseDockerSize's table carries the provenance
+  its introducing commit 25f7bc1 recorded, as data on the rows it
+  belongs to — "1.673GB (100%)" and "10.69GB (100%)" are this
+  daemon's actual 2026-12-10 `docker system df` rendering,
+  "64.34GB (66%)" the recorded full-store day's scale behind
+  daemonFullBytes. The table-wide "live samples from this daemon"
+  claim is deleted; the other five rows carry no source.
+- P3s folded: the broken fragment above TestVerifyImageManifest
+  (registry_test.go) deleted; the anchor family's span — ~90
+  files, 63 of the increment's 65 changed files carrying one —
+  replaces "across 65 files" here and in PLAN (65 was the
+  changed-file count).
+
+### Why
+The increment-9 rework's one-liner promoted three rows' recorded
+capture into a claim about every literal; frozen-probe provenance
+stays as data, scoped to the rows it was recorded for.
+
+### How
+- Leading comments inside the table literal; values untouched, no
+  helper, no source attributed to the unsampled rows.
+
+### Testing / verification
+- `gofmt -l` empty; `go build ./...`; `go vet ./...` and
+  `go vet -tags integration ./test/...` clean; `go test -count=1
+  ./...` green (49 packages); TestCIContractHolds green.
+- Live Docker shards not run in-node, per the round's gate bar;
+  the changed test files compile under the integration tag.
+
+### Follow-ups
+- None; PR #51 stays draft, merge order last of the wave.
+
 ## 2026-12-21 — Increment 9 rework: the anchor family swept under the content rule (review, round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
 
 **Status:** implemented; gate cycle continues  **Commits:** this commit
@@ -579,7 +616,8 @@ shrank to the truth, per the review's instruction.
 - Review's P1 withdrew the venue call: the "TestX pins Y:" anchor
   prefix is not exempt from the round's binding restatement rule.
   The content rule now covers the whole parked family — 425
-  self-named Test docs (269 strict "pins" form) across 65 files:
+  self-named Test docs (269 strict "pins" form) spanning ~90
+  files, 63 of the increment's 65 changed files carrying one:
   150 pure restatements deleted, 80 trimmed to their surviving why
   (name-restating lead-ins cut, why-first), 195 kept as standing.
 - Review's named sites: the catalog determinism doc keeps only the
