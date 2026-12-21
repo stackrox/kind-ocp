@@ -1,8 +1,7 @@
 package main
 
 // The exporter's tests: its contract is the layer's assertion, and
-// the handler is exercised through the real net/http machinery — the
-// same path the cluster's scrape takes.
+// the handler is exercised through the real net/http machinery.
 
 import (
 	"errors"
@@ -16,7 +15,9 @@ import (
 	"time"
 )
 
-// handler is the mux main installs; the test drives the same routes.
+// handler builds a copy of runServe's mux: the production mux is
+// constructed inside runServe, so these tests exercise their own
+// registration, never main's.
 func handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {

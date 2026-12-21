@@ -571,6 +571,39 @@ shrank to the truth, per the review's instruction.
   lead-ins in driver, helm, and waits tests, stay parked for
   increment 9's dedup pass as the gates routed them.
 
+## 2026-12-21 — Increment 8 rework: the exporter's mux doc claims only its true coverage (review, round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** implemented; gate cycle continues  **Commits:** this commit
+
+### What
+- The file header's claim that the handler is exercised "through the
+  same path the cluster's scrape takes" is deleted: handler() builds
+  its own mux, and runServe constructs the production mux inline
+  (main.go:81–91), so removing main's /metrics registration would not
+  fail these tests. The helper doc now names handler's mux a copy of
+  runServe's routes exercised through the real net/http machinery —
+  never main's registration; the live scrape check is assertScrapeProof
+  (test/integration/monitoring_test.go). 48 → 49 comment lines in
+  main_test.go.
+
+### Why
+Review P1 on 0618f0f: a comment claiming coverage the test does not
+provide is the false-prose class the sweep exists to remove. No
+coverage change rides the fix — the doc shrank to the truth, per the
+review's instruction.
+
+### Testing / verification
+- `go build ./...`, `go vet ./assets/monitoring-exporter/`,
+  `gofmt -l assets/monitoring-exporter/` empty;
+  `go test -count=1 ./assets/monitoring-exporter/` green.
+- Token audit vs 0618f0f (go/scanner, comments dropped): identical
+  token streams — comments-only.
+
+### Follow-ups
+- Increment 9 per PLAN §7's round item, carrying review's loop_test
+  P3 (the next-pass narration at 979–980) with the rest of the
+  gate-routed list.
+
 ## 2026-12-21 — Increment 8: assets, config, layers (round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
 
 **Status:** Implemented; gate cycle pending  **Commits:** this commit
