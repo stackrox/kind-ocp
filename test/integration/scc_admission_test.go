@@ -74,7 +74,7 @@ func TestCreateWithSCCAdmissionLayer(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = client.Delete(ctx, kindocp.DeleteOptions{Recover: true}) })
 
-	// 1. Create with the layer applied: this run pays the docker
+	// Create with the layer applied: this run pays the docker
 	// build of the webhook image and the image load into the node.
 	records, err := client.Create(ctx)
 	if err != nil {
@@ -228,7 +228,7 @@ func TestCreateWithSCCAdmissionLayer(t *testing.T) {
 		t.Errorf("the pod in the default namespace was mutated to runAsUser %d; the webhook must be scoped to watched namespaces", *uid)
 	}
 
-	// 4. Re-running create reconciles: the TLS secret is kept (the
+	// Re-running create reconciles: the TLS secret is kept (the
 	// PoC's stale-certificate bug), and verify still passes.
 	caBefore := string(secret.Data["ca.crt"])
 	if _, err := client.Create(ctx); err != nil {
@@ -247,7 +247,7 @@ func TestCreateWithSCCAdmissionLayer(t *testing.T) {
 	}
 	requireAllPassAndLayerChecks(t, results, sccAdmissionLayers, "after reconcile")
 
-	// 5. The namespace-switch regression: changing watchedNamespaces
+	// The namespace-switch regression: changing watchedNamespaces
 	// re-scopes the webhook to the new list. Only the new namespace is
 	// mutated afterwards — the scope is the configuration, not a label
 	// to go stale — and a verify run against the old configuration
@@ -354,7 +354,7 @@ func TestCreateWithSCCAdmissionLayer(t *testing.T) {
 	}
 	requireAllPassAndLayerChecks(t, results, sccAdmissionLayers, "after the switch back")
 
-	// 6. The foreign-manager regression: a matchCondition another field
+	// The foreign-manager regression: a matchCondition another field
 	// manager owns survives the layer's server-side apply, so create
 	// must fail on the stored shape instead of trusting the probe. The
 	// condition is harmless on purpose — the probe would still pass,

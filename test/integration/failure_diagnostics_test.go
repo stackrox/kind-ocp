@@ -164,17 +164,16 @@ func (c *diagnosticsClient) captureFailureDiagnostics() {
 // container — kind's stable public contract, kept in kind's internal
 // packages. internal/provider/kind mirrors the label privately for its
 // own docker calls; this harness carries its own copy because the
-// capture inventory below queries the docker CLI directly (kind's List
-// ignores its context, so a bounded capture cannot use it) and the
+// capture inventory below queries the docker CLI directly and the
 // provider's copy is not for export.
 const kindClusterLabel = "io.x-k8s.kind.cluster"
 
 // liveClusters returns this prefix's live kind clusters through the
 // docker CLI under ctx: the same query kind's own List makes — docker
 // ps -a over the kind cluster label — but run through the preflight's
-// cancellable probe, because kind's library List ignores its context
-// and a wedged daemon would hold the capture past its budget. The
-// prefix check keeps other runs' clusters out of the capture.
+// cancellable probe, so a wedged daemon cannot hold the capture past
+// its budget. The prefix check keeps other runs' clusters out of the
+// capture.
 func (c *diagnosticsClient) liveClusters(ctx context.Context) (map[string]bool, error) {
 	out, err := dockerOutput(ctx,
 		"ps", "-a",
@@ -197,15 +196,10 @@ func (c *diagnosticsClient) liveClusters(ctx context.Context) (map[string]bool, 
 // and layers — against the create error in the log, this names the
 // layer the run died on), the Warning events, and the pods that are
 // not running or whose containers wait (image-pull failures carry the
-// image in their reason and message). The kubeconfig is the state
-// cache only: a cluster this run created always has one (create
-// exports it before any layer runs), a missing cache degrades to the
-// daemon-side state, and Kubeconfig()'s re-export would run through
-// kind's context-free path — the one bound this capture exists to
-// keep. The docker inventory proves presence, not liveness — a
-// stopped container is present, and its API queries then fail with
-// connection errors that degrade to log lines — so the state says
-// present/missing, never running.
+// image in their reason and message). The docker inventory proves
+// presence, not liveness — a stopped container is present, and its
+// API queries then fail with connection errors that degrade to log
+// lines — so the state says present/missing, never running.
 func (c *diagnosticsClient) captureClusterDiagnostics(ctx context.Context, name string, rec state.Record, present bool) {
 	r := c.t
 	stateStr := "missing"
@@ -322,9 +316,8 @@ var pullWaitReasons = map[string]bool{
 // line is bounded as a whole, so ordinary waits joined ahead of it
 // could push it past the cut. Within an entry the reason leads the
 // image and message: the entry has its own cut, and a long image
-// reference could bury the reason past it. Benign volume cannot hide
-// the pull status at any level. The overflow line counts the pods
-// actually held back, not the skipped ones.
+// reference could bury the reason past it. The overflow line counts
+// the pods actually held back, not the skipped ones.
 func summarizePods(pods []corev1.Pod) []string {
 	var pullFailures, rest []string
 	for _, pod := range pods {
@@ -343,9 +336,6 @@ func summarizePods(pods []corev1.Pod) []string {
 				if st.State.Waiting == nil || st.State.Waiting.Reason == "" {
 					continue
 				}
-				// The reason leads: the entry's own cut must
-				// not fall inside a long image reference and
-				// erase the one word that names the failure.
 				entry := truncate(fmt.Sprintf("%s %s waiting %s image %s: %s",
 					group.label, st.Name, st.State.Waiting.Reason, st.Image, st.State.Waiting.Message), diagnosticsMaxText)
 				if pullWaitReasons[st.State.Waiting.Reason] {
@@ -378,9 +368,9 @@ func summarizePods(pods []corev1.Pod) []string {
 		fmt.Sprintf("… %d more pods not shown", held))
 }
 
-// truncate caps a log line's length, marking the cut. Event and
-// container messages are cluster-side strings of unbounded length; the
-// diagnostics section must stay bounded whatever the cluster says.
+// Event and container messages are cluster-side strings of unbounded
+// length; the diagnostics section must stay bounded whatever the
+// cluster says.
 func truncate(s string, max int) string {
 	if len(s) <= max {
 		return s
@@ -389,9 +379,7 @@ func truncate(s string, max int) string {
 }
 
 // TestSummarizeEventsBoundsAndTruncates pins the event renderer's
-// bounds without a daemon: the count is kept, the message is cut at
-// the bound, and a flood of events is capped with a naming line —
-// never silently dropped.
+// bounds without a daemon.
 func TestSummarizeEventsBoundsAndTruncates(t *testing.T) {
 	var events []corev1.Event
 	for i := 0; i < diagnosticsMaxLines+5; i++ {
@@ -427,12 +415,7 @@ func TestSummarizeEventsBoundsAndTruncates(t *testing.T) {
 }
 
 // TestSummarizePodsNamesPullProblems pins the pod renderer's filter
-// without a daemon: a pod with a waiting container is rendered naming
-// the image and the waiting reason (the image-pull status), a waiting
-// init container is rendered as such, a healthy running pod is
-// skipped, a not-running pod is rendered even with no waiting
-// container, a flood is capped, and no rendered line — not even one
-// from a pod with many waiting containers — exceeds the line bound.
+// without a daemon.
 func TestSummarizePodsNamesPullProblems(t *testing.T) {
 	waitingPod := corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-compliance", Name: "puller"},
@@ -508,19 +491,11 @@ func TestSummarizePodsNamesPullProblems(t *testing.T) {
 	}
 }
 
-// TestSummarizePodsCannotHidePullFailures pins the cap's priority. The
-// review's probe: a red run's cluster held 30 Succeeded pods followed
-// by one pending ImagePullBackOff pod, and the renderer printed only
-// the 30 phase=Succeeded lines plus the overflow line — erasing the
-// one pull status that explained the failure. Succeeded pods are
-// skipped outright now, and a pull failure renders ahead of the cap
-// wherever it sits in the list. The review's second probe found the
-// same flaw one level down: within one pod, ordinary waits joined
-// ahead of the pull entry could push it past the line bound — the
-// pull wait leads its own pod's line too. The review's third probe
-// found it inside the entry itself: a long image reference pushed the
-// waiting reason past the entry's own 300-byte cut — the reason now
-// leads the image and message inside the entry.
+// TestSummarizePodsCannotHidePullFailures pins the cap's priority at
+// every level: Succeeded pods are skipped outright, a pull failure
+// renders ahead of the cap wherever it sits in the list, ahead of
+// every other wait inside its own pod's line, and its reason leads
+// the image inside the entry.
 func TestSummarizePodsCannotHidePullFailures(t *testing.T) {
 	pullFail := corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-compliance", Name: "puller"},
@@ -579,12 +554,11 @@ func TestSummarizePodsCannotHidePullFailures(t *testing.T) {
 	})
 
 	t.Run("a pull failure leads its own pod line even under the line bound", func(t *testing.T) {
-		// The review's same-pod probe: four sidecars waiting in
-		// CreateContainerConfigError followed by one app in
-		// ImagePullBackOff joined their entries in scan order, and
-		// the 1000-byte line bound cut the pull entry — the only
-		// wait that explained the failure — while the sidecar noise
-		// survived.
+		// Four sidecars waiting in CreateContainerConfigError
+		// followed by one app in ImagePullBackOff join their entries
+		// in scan order, so the 1000-byte line bound would cut the
+		// pull entry — the only wait that explains the failure —
+		// while the sidecar noise survives.
 		pod := corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "stackrox", Name: "admission"},
 			Status:     corev1.PodStatus{Phase: corev1.PodPending},
@@ -628,11 +602,10 @@ func TestSummarizePodsCannotHidePullFailures(t *testing.T) {
 	})
 
 	t.Run("a pull failure's reason survives a long image reference", func(t *testing.T) {
-		// The review's probe: a valid-length 287-byte digest
-		// reference put the entry's only waiting reason past the
-		// 300-byte entry cut — the rendered line named a clipped
-		// digest and no reason at all, erasing the one word that
-		// explained the failure.
+		// A valid-length 287-byte digest reference puts the entry's
+		// only waiting reason past the 300-byte entry cut: the
+		// rendered line would name a clipped digest and no reason at
+		// all.
 		longImage := "registry.example.test/stackrox/" +
 			strings.Repeat("abcd", 46) + "@sha256:" + strings.Repeat("f", 64)
 		pod := corev1.Pod{
@@ -669,8 +642,6 @@ func TestSummarizePodsCannotHidePullFailures(t *testing.T) {
 	})
 }
 
-// TestTruncateCutsAndMarks pins the truncation marker: a line under
-// the bound passes through untouched; one over is cut and marked.
 func TestTruncateCutsAndMarks(t *testing.T) {
 	if got := truncate("short", diagnosticsMaxText); got != "short" {
 		t.Errorf("truncate of a short line = %q", got)
@@ -704,8 +675,6 @@ func (l *eventLog) add(e string) {
 	l.events = append(l.events, e)
 }
 
-// firstWith returns the index of the first entry containing needle,
-// -1 when none does.
 func (l *eventLog) firstWith(needle string) int {
 	for i, e := range l.events {
 		if strings.Contains(e, needle) {
@@ -779,15 +748,10 @@ const diagPrefix = "kindocp-it-diag"
 // diagInstanceUID is the kube-system namespace UID the harness's
 // record is bound to — the identity a create records once the cluster
 // answers, and what an answering test API must serve for the delete's
-// ownership proof to pass (must-1). Subtests that premise an
+// ownership proof to pass. Subtests that premise an
 // unreachable or missing API get the proof's refusal instead.
 const diagInstanceUID = "0e556a01-2a04-4d6f-8f68-47cf0d5c7321"
 
-// serveDiagAPI answers the one query the ownership proof makes — the
-// kube-system namespace carrying diagInstanceUID. The capture never
-// reaches it in the subtests that plant this server (an unknown
-// inventory presence skips the API queries), so no event or pod
-// handlers are served.
 // newDiagTLS serves mux over TLS with a self-signed pair the planted
 // kubeconfigs embed — kind's export shape: https server, embedded CA
 // data, embedded client cert and key, never a token or the insecure
@@ -821,6 +785,11 @@ func newDiagTLS(mux *http.ServeMux) (*httptest.Server, []byte, []byte) {
 	return srv, certPEM, keyPEM
 }
 
+// serveDiagAPI answers the one query the ownership proof makes — the
+// kube-system namespace carrying diagInstanceUID. The capture never
+// reaches it in the subtests that plant this server (an unknown
+// inventory presence skips the API queries), so no event or pod
+// handlers are served.
 func serveDiagAPI(t *testing.T) (*httptest.Server, []byte, []byte) {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -890,19 +859,12 @@ func newDiagnosticsHarness(t *testing.T, prov *recProvisioner, report testReport
 	return &diagnosticsClient{Client: client, t: report, prefix: diagPrefix}
 }
 
-// plantKubeconfig writes the cached kubeconfig a real create would
-// have exported, pointing at serverURL: the capture reads the API
-// through the state cache only, so the regression plants exactly that
-// file instead of exporting through the provider. The TLS skip is for
-// the black-hole listener, which never completes a handshake; against
-// the plain-HTTP test server the flag is inert.
 // diagKubeconfig is the kubeconfig the regression plants and the fake
 // provisioner exports: one cluster pointed at serverURL, TLS skipped
-// (the black-hole listener never handshakes; the flag is inert
-// against the plain-HTTP test server).
-// diagKubeconfig is kind's export shape: embedded CA data, embedded
-// client cert and key, never a token or the insecure flag. The nil-cert
-// form (the black-hole cache plant) keeps the capture-only token
+// (the black-hole listener never handshakes; the flag is inert against
+// the plain-HTTP test server). The cert form is kind's export shape —
+// embedded CA data, embedded client cert and key, never a token or
+// the insecure flag; the nil-cert form keeps the capture-only token
 // shape the proof never reads.
 func diagKubeconfig(serverURL string, certPEM, keyPEM []byte) string {
 	cluster := "    server: " + serverURL + "\n    insecure-skip-tls-verify: true"
@@ -930,6 +892,10 @@ users:
 `, cluster, user)
 }
 
+// plantKubeconfig writes the cached kubeconfig a real create would
+// have exported, pointing at serverURL: the capture reads the API
+// through the state cache only, so the regression plants exactly that
+// file instead of exporting through the provider.
 func plantKubeconfig(t *testing.T, c *diagnosticsClient, serverURL string, certPEM, keyPEM []byte) {
 	t.Helper()
 	kcPath, err := state.Open(c.StateRoot()).KubeconfigPath(diagPrefix + "-1")
@@ -947,8 +913,6 @@ func plantKubeconfig(t *testing.T, c *diagnosticsClient, serverURL string, certP
 // the test report a recorder the assertions read back. No requireDocker
 // gate — nothing here needs a daemon.
 func TestFailureDiagnosticsBoundsAndOrder(t *testing.T) {
-	// The production budget is minutes; the regression's stalled probe
-	// must cost milliseconds.
 	withDiagnosticsBudget(t, 750*time.Millisecond)
 
 	t.Run("stalled inventory degrades within the budget and the delete still runs", func(t *testing.T) {
@@ -1036,7 +1000,7 @@ esac`)
 		// The shim answers with this run's cluster AND a foreign one:
 		// the capture must scope itself to the prefix. No kubeconfig is
 		// planted: the capture degrades in place, and the delete's
-		// ownership proof (must-1) then refuses — an unprovable cluster
+		// ownership proof then refuses — an unprovable cluster
 		// is never deleted by a plain delete.
 		fakeDocker(t, fmt.Sprintf(`#!/bin/sh
 case "$1" in
@@ -1096,8 +1060,6 @@ esac`, diagPrefix))
 			t.Fatal(err)
 		}
 		defer l.Close()
-		// A wedged API server: accept every connection, read nothing
-		// off it, answer nothing — the request never completes.
 		go func() {
 			for {
 				conn, err := l.Accept()

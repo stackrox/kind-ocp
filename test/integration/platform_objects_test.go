@@ -167,7 +167,7 @@ func TestCreateWithPlatformObjectsLayer(t *testing.T) {
 		t.Errorf("Network status.clusterNetworkMTU = %d, want 1400 (the status the main apply carries for the subresource-less kind)", mtu)
 	}
 
-	// 4. Re-running create reconciles, exercising the SCC delete+recreate
+	// Re-running create reconciles, exercising the SCC delete+recreate
 	// path live: the whole set exists, the creates report
 	// AlreadyExists, and the layer deletes and re-creates them.
 	retryRecords, err := client.Create(ctx)
@@ -193,7 +193,7 @@ func TestCreateWithPlatformObjectsLayer(t *testing.T) {
 		t.Error("the re-created restricted-v2 SCC carries no priority field; the delete+recreate did not preserve the nulls")
 	}
 
-	// 5. The tamper regressions: a deleted SCC and a cleared Network
+	// The tamper regressions: a deleted SCC and a cleared Network
 	// status FAIL verify naming both, and the next create converges
 	// them back.
 	if err := kubeClient.Dynamic.Resource(sccGVR).Delete(ctx, "privileged", metav1.DeleteOptions{}); err != nil {

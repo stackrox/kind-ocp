@@ -286,3 +286,81 @@ test corpus to the bar before test/integration's shards lean on it.
 
 ### Follow-ups
 - Increments 5–9 per PLAN §7's round item.
+
+## 2026-12-21 — Increment 5: test/integration (round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** Implemented; gate cycle pending  **Commits:** this commit
+
+### What
+- 20 of the 22 `test/integration/*_test.go` files swept to the
+  round's bar: 2,402 comment lines → 2,053 (558 deleted, 209
+  added; every changed line a comment or a moved comment's
+  blank). airgap_test.go and compliance_test.go were already at
+  the bar and are untouched. No Test renames, no case-label
+  folds, no Makefile change.
+- Four misanchored doc comments re-anchored: ci_contract's
+  goTestTargets doc sat on the goTestTargetSpec type and its
+  workerJobs doc on the logoutPreRun const;
+  failure_diagnostics' serveDiagAPI doc sat on newDiagTLS and
+  its plantKubeconfig doc on diagKubeconfig (plantKubeconfig
+  itself had no doc). olmdigestmapguard's FetchManifest doc
+  (a cross-reference to internal/kube) is qualified to
+  kube.FetchManifest so it cannot read as a doc anchor.
+- One stale claim fixed: ci_contract's mutationWorkers doc said
+  "three workers"; the fixture carries four.
+
+### Why
+test/integration is the round's fifth mass and the CI contract's
+own corpus — the shard partition, the deadline hierarchy, and the
+three untagged statics files every `make test` run executes — so
+sweeping it holds the suite that polices the repository's own
+gates to the bar before test/publicapi and examples lean on it.
+
+### How
+- Cut wholesale: the staging/git-mv provenance in the two
+  workflow-guard headers (the operative placed-file and
+  fail-closed facts kept, increment 4's review precedent), the
+  header indexes enumerating what each assert and mutation case
+  already carries (ci_contract's three-probe and job-set
+  paragraphs, selftest's contract and execution-test indexes),
+  helper docs unpacking their names or bodies, assert-message
+  rephrases and within-file repeats (the kind-List-ignores-context
+  triple kept once at captureFailureDiagnostics, the
+  only-a-NotFound-proves-absence pair once at the refusal table),
+  and history narration: review probes ("the review's probe"),
+  roadmap/increment provenance ("the MCO roadmap item's increment
+  2"), AC tags, "(must-1)", "the old two-grep assert", "before the
+  fix", "the flake's timing", stale step numbers (6/8, 1/4/5/6,
+  1/4/6/7 — all cut bare, text kept).
+- Trimmed, not cut, where narration and why shared a block: the
+  fixture-provenance constants and their re-pick rules, the
+  daemon-preflight calibration chain, the publication-posture
+  tests' dense contracts — each kept at its load-bearing site.
+- Kept: every pinned invariant (the probe-before-delete ordering,
+  the pull-status priority chain, the shard partition property),
+  frozen provenance (recorded run IDs, the 2026-12-14 refuted
+  diagnosis, fixture digest derivations), fake-fidelity notes
+  (kind's lock-file and List semantics, the sub-make environment
+  scrub), table-case whys, and the deliberate-absence markers.
+
+### Testing / verification
+- `go build ./...`, `go vet ./...`, `go vet -tags integration
+  ./test/...` clean; `go test -count=1 ./...` green (49
+  packages); `gofmt -l test/integration/` empty;
+  TestCIContractHolds and the whole untagged contract set green
+  (the shard partition needs no Makefile change — nothing was
+  renamed).
+- Token-level audit (go/scanner with comments dropped, directive
+  set compared) over all 20 changed files: identical token
+  streams. Doc-comment misanchor check (block-leading identifier
+  token vs declared name) over all 22 files: clean. The Docker-gated
+  22 files cannot run here; the audit plus both vet configurations
+  is the per-file evidence, per the round's triage guidance.
+- The audit caught one mid-pass editing slip (a const moved instead
+  of its doc, redeclaring logoutPreRun) — reverted and redone as a
+  comment-only move.
+
+### Follow-ups
+- Increments 6–9 per PLAN §7's round item. The increment-4 gates'
+  carried P2/P3 findings (all in tools/) still wait for increment
+  9's dedup pass or the next touch of their files.

@@ -116,9 +116,9 @@ func TestCreateWithMonitoringLayer(t *testing.T) {
 	// 2b. The wiring regression, live: the catalog Service's targetPort
 	// pointed elsewhere — front port and selector still match, but
 	// connections reach a port nothing listens on — must FAIL
-	// layer:monitoring through its CheckResult (the call itself returns
-	// no error), and restoring the wiring must PASS it again. The
-	// namespace and name are the layer's unexported catalog constants.
+	// layer:monitoring through its CheckResult, and restoring the
+	// wiring must PASS it again. The namespace and name are the
+	// layer's unexported catalog constants.
 	const catalogSvcNamespace = "olm"
 	const catalogSvcName = "prometheus-catalog"
 	catalogSvc, err := cs.CoreV1().Services(catalogSvcNamespace).Get(ctx, catalogSvcName, metav1.GetOptions{})
@@ -839,8 +839,8 @@ func fakeRulesServer(t *testing.T, handler http.HandlerFunc) kubernetes.Interfac
 	return cs
 }
 
-// TestAssertRuleGroupLoadedRetriesTransientFailure proves the fix's
-// own case: the first read fails transiently and the poll carries it
+// TestAssertRuleGroupLoadedRetriesTransientFailure proves the
+// transient-failure case: the first read fails and the poll carries it
 // into the next tick — success arrives on the second read, after one
 // full 5 s tick.
 func TestAssertRuleGroupLoadedRetriesTransientFailure(t *testing.T) {

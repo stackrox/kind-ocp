@@ -48,8 +48,8 @@ func latestPublishedTag(ctx context.Context) (string, error) {
 	})
 }
 
-// FetchManifest caps the compressed tarball; gzip expansion needs its
-// own bound (the scan's releasetags.go holds the same rule).
+// kube.FetchManifest caps the compressed tarball; gzip expansion needs
+// its own bound (the scan's releasetags.go holds the same rule).
 const tagTarballDecompressLimit = 256 << 20
 
 var (

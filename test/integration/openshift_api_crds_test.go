@@ -69,7 +69,6 @@ var openshiftAPICRDNames = []string{
 	"routes.route.openshift.io",
 }
 
-// crdGVR addresses CustomResourceDefinition objects for direct reads.
 var crdGVR = schema.GroupVersionResource{
 	Group:    "apiextensions.k8s.io",
 	Version:  "v1",
@@ -102,7 +101,7 @@ func TestCreateWithOpenshiftAPICRDsLayer(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = client.Delete(ctx, kindocp.DeleteOptions{Recover: true}) })
 
-	// 1. First run against a cold cache: the 33 manifests are fetched
+	// First run against a cold cache: the 33 manifests are fetched
 	// from the pinned commit over the network.
 	records, err := client.Create(ctx)
 	if err != nil {
@@ -200,7 +199,7 @@ func TestCreateWithOpenshiftAPICRDsLayer(t *testing.T) {
 		t.Fatalf("deleting the smoke Route: %v", err)
 	}
 
-	// 4. The cache holds what was fetched: the pinned commit's directory
+	// The cache holds what was fetched: the pinned commit's directory
 	// with all 33 manifests, each carrying exactly the bytes the pin
 	// expects, under the prefix's state root, inside kind-ocp's
 	// verified state tree.
@@ -223,7 +222,7 @@ func TestCreateWithOpenshiftAPICRDsLayer(t *testing.T) {
 	}
 	requireAllPassAndLayerChecks(t, results, crdProfileLayers, "after reconcile")
 
-	// 6. The downgrade regression: a real CRD replaced by its
+	// The downgrade regression: a real CRD replaced by its
 	// placeholder — the exact substitution an unrestrained
 	// config-openshift re-apply makes on a converged cluster — passes
 	// an Established-only check but must FAIL this layer's Verify,
@@ -265,7 +264,7 @@ func TestCreateWithOpenshiftAPICRDsLayer(t *testing.T) {
 	}
 	requireAllPassAndLayerChecks(t, results, crdProfileLayers, "after the downgrade recovery")
 
-	// 7. Delete removes the cache with the rest of the prefix's state
+	// Delete removes the cache with the rest of the prefix's state
 	// (the PoC's stale-state lesson).
 	if _, err := client.Delete(ctx); err != nil {
 		t.Fatalf("delete: %v", err)

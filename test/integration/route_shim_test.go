@@ -405,8 +405,8 @@ func TestCreateWithRouteShimLayer(t *testing.T) {
 			wantReason: "UnsupportedBackend",
 		},
 		{
-			// A UDP-only backend was once admitted behind a TCP
-			// NodePort. The transport is part of the contract now.
+			// A UDP-only backend served through a TCP NodePort: the
+			// transport is part of the contract.
 			name: "it-route-shim-udp",
 			spec: map[string]any{
 				"host": "udp.it-route-shim.example.com",
@@ -702,8 +702,8 @@ func TestRouteShimWithoutPlatformObjects(t *testing.T) {
 	}
 
 	// Verify passes in the no-domain profile: the probe Route carries
-	// its own host, and this is the flake's timing — Verify's probe
-	// right after Apply's released its nodePort.
+	// its own host, and Verify's probe runs right after Apply
+	// released its nodePort.
 	results, err := client.Verify(ctx, nil)
 	if err != nil {
 		t.Fatalf("verify: %v", err)
@@ -821,9 +821,6 @@ func TestRouteShimWithoutPlatformObjects(t *testing.T) {
 	if status := string(statusJSON); !strings.Contains(status, "NoDomainSource") || !strings.Contains(status, "openshift-ingress-operator") {
 		t.Errorf("the refusal status %s does not carry the reason and a message naming the missing domain source", status)
 	}
-	// The refusal left no owned Service — only a NotFound proves
-	// absence; any other read failure is reported, never mistaken for
-	// the Service being gone.
 	if _, err := cs.CoreV1().Services("stackrox").Get(ctx, hostless.GetName()+"-route-shim", metav1.GetOptions{}); err == nil {
 		t.Error("the no-domain refusal left an owned Service behind")
 	} else if !apierrors.IsNotFound(err) {
@@ -964,7 +961,6 @@ func podLogs(ctx context.Context, cs kubernetes.Interface, namespace, name strin
 	return string(body), nil
 }
 
-// sortedPairs renders a label map deterministically for comparison.
 func sortedPairs(m map[string]string) []string {
 	pairs := make([]string, 0, len(m))
 	for k, v := range m {

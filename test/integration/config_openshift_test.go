@@ -152,7 +152,7 @@ func TestCreateWithConfigOpenshiftAndNodeLabels(t *testing.T) {
 		}
 	}
 
-	// 4. Re-running create reconciles: the server-side applies are no-ops.
+	// Re-running create reconciles: the server-side applies are no-ops.
 	retryRecords, err := client.Create(ctx)
 	if err != nil {
 		t.Fatalf("reconcile create: %v", err)
@@ -171,7 +171,7 @@ func TestCreateWithConfigOpenshiftAndNodeLabels(t *testing.T) {
 	}
 	requireAllPassAndLayerChecks(t, results, configOpenshiftProfileLayers, "after reconcile")
 
-	// 6. The label-tamper regression: a non-empty master label (what a
+	// The label-tamper regression: a non-empty master label (what a
 	// stray `kubectl label node` produces) schedules master-selected
 	// Deployments nowhere while a presence-only check reports PASS.
 	// Verify must FAIL naming the node, and a re-run must converge it

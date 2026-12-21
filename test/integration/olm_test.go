@@ -96,7 +96,7 @@ func TestCreateWithOLMLayer(t *testing.T) {
 	}
 	requireAllPassAndOLMLayerCheck(t, results, "after reconcile")
 
-	// 6. A floating version is rejected at plan time when the layer
+	// A floating version is rejected at plan time when the layer
 	// decodes its settings — before reuse checks, state, or any cluster
 	// work. delete recovers regardless of status.
 	var layersCfg map[string]yaml.Node
