@@ -90,16 +90,8 @@ func routeStatusIngress(live *unstructured.Unstructured) (entry, cond map[string
 	return entry, nil, "no Admitted condition yet"
 }
 
-// TestCreateWithRouteShimLayer exercises the route-shim layer end to
-// end on a real Docker daemon: create with the three-layer profile,
-// verify passes, and the exposure path holds independently of the
-// layer's probe — a Route over a serving pod is admitted with a
-// domain-derived host, its owned NodePort Service carries the copied
-// selector and resolved port, and a client pod fetches the response
-// through the NodePort. The refusals are live too: edge-terminated,
-// selectorless, and UDP backends are not admitted and leave no owned
-// Service; deleting the Route collects the owned Service through the
-// apiserver's garbage collector.
+// Deleting the Route collects the owned Service through the apiserver's
+// garbage collector.
 func TestCreateWithRouteShimLayer(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -405,8 +397,8 @@ func TestCreateWithRouteShimLayer(t *testing.T) {
 			wantReason: "UnsupportedBackend",
 		},
 		{
-			// A UDP-only backend was once admitted behind a TCP
-			// NodePort. The transport is part of the contract now.
+			// A UDP-only backend served through a TCP NodePort: the
+			// transport is part of the contract.
 			name: "it-route-shim-udp",
 			spec: map[string]any{
 				"host": "udp.it-route-shim.example.com",
@@ -657,16 +649,9 @@ func oneNodeIP(ctx context.Context, cs kubernetes.Interface) (string, error) {
 	return "", errors.New("no node carries an InternalIP")
 }
 
-// TestRouteShimWithoutPlatformObjects proves the no-domain contract
-// live: route-shim over openshift-api-crds alone, so no
-// IngressController domain source. The layer's own probe passes (its
-// Route carries an explicit host), a hostless Route gets the defined
-// refusal — Admitted=False naming the missing domain source, no owned
-// NodePort left — and an explicit-host Route is admitted and served.
-// The fetch through the freshly programmed NodePort is the
-// programming-window regression: first connections through a fresh
-// NodePort can be refused for seconds, and the fetch mode retries that
-// window instead of failing the probe.
+// First connections through a freshly programmed NodePort can be refused
+// for seconds; the fetch mode retries that window instead of failing the
+// probe.
 func TestRouteShimWithoutPlatformObjects(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -702,8 +687,8 @@ func TestRouteShimWithoutPlatformObjects(t *testing.T) {
 	}
 
 	// Verify passes in the no-domain profile: the probe Route carries
-	// its own host, and this is the flake's timing — Verify's probe
-	// right after Apply's released its nodePort.
+	// its own host, and Verify's probe runs right after Apply
+	// released its nodePort.
 	results, err := client.Verify(ctx, nil)
 	if err != nil {
 		t.Fatalf("verify: %v", err)
@@ -821,9 +806,6 @@ func TestRouteShimWithoutPlatformObjects(t *testing.T) {
 	if status := string(statusJSON); !strings.Contains(status, "NoDomainSource") || !strings.Contains(status, "openshift-ingress-operator") {
 		t.Errorf("the refusal status %s does not carry the reason and a message naming the missing domain source", status)
 	}
-	// The refusal left no owned Service — only a NotFound proves
-	// absence; any other read failure is reported, never mistaken for
-	// the Service being gone.
 	if _, err := cs.CoreV1().Services("stackrox").Get(ctx, hostless.GetName()+"-route-shim", metav1.GetOptions{}); err == nil {
 		t.Error("the no-domain refusal left an owned Service behind")
 	} else if !apierrors.IsNotFound(err) {
@@ -964,7 +946,6 @@ func podLogs(ctx context.Context, cs kubernetes.Interface, namespace, name strin
 	return string(body), nil
 }
 
-// sortedPairs renders a label map deterministically for comparison.
 func sortedPairs(m map[string]string) []string {
 	pairs := make([]string, 0, len(m))
 	for k, v := range m {

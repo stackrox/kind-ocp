@@ -23,8 +23,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/centralapi"
 )
 
-// discardLogger keeps the wait functions' progress logging out of test
-// output.
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
@@ -153,7 +151,6 @@ func newCentralTestServer(t *testing.T, clustersJSON string) (*centralAPI, *auth
 	return newTestCentralAPI(t, base, "test-password", ca), rec
 }
 
-// authRecorder asserts the admin basic auth reached the server.
 type authRecorder struct {
 	user, password string
 }
@@ -321,8 +318,6 @@ func TestGenerateCRSFailsAfterTheCredentialWindowWithTheLastError(t *testing.T) 
 	}
 }
 
-// crsCalls records what a re-run test drove through Central's CRS
-// endpoints.
 type crsCalls struct {
 	posts        int
 	revokeBodies []string

@@ -54,11 +54,8 @@ func TestNothingImportsTheProofOutsideItsConsumers(t *testing.T) {
 			}
 			switch {
 			case strings.HasPrefix(rel, "internal"+string(filepath.Separator)+"verify"+string(filepath.Separator)+"stackrox"+string(filepath.Separator)):
-				// The proof itself.
 			case strings.HasPrefix(rel, "tools"+string(filepath.Separator)+"check-pins"+string(filepath.Separator)):
-				// The pins-staleness tool, reading the proof's pins.
 			case strings.HasSuffix(path, "_test.go") && strings.HasPrefix(rel, "test"+string(filepath.Separator)+"integration"+string(filepath.Separator)):
-				// The tagged integration test, the proof's consumer.
 			case strings.HasSuffix(path, "_test.go"):
 				violations = append(violations, rel+" (test file outside test/integration)")
 			default:

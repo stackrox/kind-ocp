@@ -29,14 +29,12 @@ import (
 // The image-overrides item's integration proof that a real override
 // reaches real workloads. Layer settings are global to a create run
 // (ClusterOverride carries only profile and workers), so each proof is
-// its own create: a green kubeRbacProxy override (functionally
-// identical sidecar build, digest-pinned, anonymously pullable), a red
+// its own create: a green kubeRbacProxy override, a red
 // machine-config operator override (the pinned-provenance bar refuses
 // any other commit's build forever, so no green fixture can exist),
-// and a green service-ca operator override — expected red on
-// version-coherence grounds, but the 5.2 fixture rolls out green here.
-// The default path is untouched: its suite and make check-pins keep
-// their own tests and fixtures.
+// and a green service-ca operator override. The default path is
+// untouched: its suite and make check-pins keep their own tests and
+// fixtures.
 
 // The three fixture digests, each anonymously pullable. They are
 // test fixtures only, deliberately
@@ -387,8 +385,7 @@ func TestImageOverridesRedMachineConfigOperatorCreate(t *testing.T) {
 }
 
 // TestImageOverridesGreenServiceCAOperatorCreate is the green-half
-// proof for service-ca's operator key: classified red by the parent
-// brief on version-coherence grounds, the 5.2 build rolls out green
+// proof for service-ca's operator key: the 5.2 build rolls out green
 // on this substrate, so the proof carries the green half's assertions
 // — the override drives a successful create, the live operator and
 // operand Deployments carry it (the operator binary chose the

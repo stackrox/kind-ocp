@@ -45,8 +45,6 @@ type fakeTransport struct {
 	auths    []string
 }
 
-// fakeResponse is one canned transport result: a response, or a
-// transport error.
 type fakeResponse struct {
 	status int
 	header http.Header
@@ -94,7 +92,6 @@ func (f *fakeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, fmt.Errorf("fakeTransport: no canned response for %s", req.URL)
 }
 
-// respond renders one canned result as an http.Response.
 func (r fakeResponse) respond(req *http.Request) *http.Response {
 	header := r.header
 	if header == nil {
@@ -113,11 +110,8 @@ func (r fakeResponse) respond(req *http.Request) *http.Response {
 	}
 }
 
-// failingReader delivers b and then err: some bytes arrive, then the
-// read fails — a mid-body transport failure after the headers. With
-// errWithBytes set, the Read that returns the last of b returns err
-// together with it — the io.Reader contract allows bytes and a
-// non-EOF error in the same call.
+// failingReader delivers b and then err — a mid-body transport
+// failure after the headers.
 type failingReader struct {
 	b            []byte
 	err          error
@@ -142,7 +136,6 @@ func (f *fakeTransport) requestCount() int {
 	return len(f.requests)
 }
 
-// requested reports whether one exact URL was consulted.
 func (f *fakeTransport) requested(url string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -212,8 +205,6 @@ type pinnedClock struct{ t time.Time }
 
 func (p *pinnedClock) now() time.Time { return p.t }
 
-// testClient builds a client over the fake transport with the recorded
-// sleeper and a pinned clock, returning all three.
 func testClient(queues map[string][]fakeResponse, allowedHosts ...string) (*boundedClient, *fakeTransport, *recordedSleeper, *pinnedClock) {
 	tr := &fakeTransport{queues: queues, files: map[string]fakeResponse{}}
 	sleeper := &recordedSleeper{}
@@ -230,10 +221,6 @@ func testClient(queues map[string][]fakeResponse, allowedHosts ...string) (*boun
 	return c, tr, sleeper, clock
 }
 
-// TestGetRefusesNonHttpsAndUnreviewedDestinations pins the destination
-// rule: the request URL must be absolute https on an allowed host, and
-// nothing is consulted when it is not — no request leaves the client
-// for a refused URL.
 func TestGetRefusesNonHttpsAndUnreviewedDestinations(t *testing.T) {
 	c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.example.test")
 	for name, url := range map[string]string{
@@ -270,9 +257,6 @@ func TestGetAcceptsWildcardHosts(t *testing.T) {
 	}
 }
 
-// TestGetRefusesUnreviewedRedirects pins the redirect half of the
-// destination rule: a redirect to a non-https URL or an unreviewed host
-// is refused before the redirected request is ever issued.
 func TestGetRefusesUnreviewedRedirects(t *testing.T) {
 	c, _, _, _ := testClient(map[string][]fakeResponse{
 		"https://api.example.test/redirect-http": {
@@ -295,7 +279,6 @@ func TestGetRefusesUnreviewedRedirects(t *testing.T) {
 	if _, err := c.get(context.Background(), "https://api.example.test/redirect-away"); err == nil {
 		t.Error("a redirect to an unreviewed host was followed, want a refusal")
 	}
-	// The same-host redirect stays allowed, and the target is fetched.
 	body, err := c.get(context.Background(), "https://api.example.test/redirect-home")
 	if err != nil {
 		t.Fatalf("the reviewed redirect was refused: %v", err)
@@ -338,8 +321,6 @@ func TestGetRefusedRedirectsNeverNameTheHost(t *testing.T) {
 	}
 }
 
-// TestGetTimesOutAgainstAStalledServer pins the per-request timeout
-// against a real server that accepts the connection and never answers.
 func TestGetTimesOutAgainstAStalledServer(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -372,9 +353,6 @@ func TestGetTimesOutAgainstAStalledServer(t *testing.T) {
 	}
 }
 
-// TestGetRetriesWithinItsBoundAndThenFails pins the retry bound: a
-// dead source is attempted exactly once per retry (four attempts for
-// three retries), each preceded by a backoff wait.
 func TestGetRetriesWithinItsBoundAndThenFails(t *testing.T) {
 	c, tr, sleeper, _ := testClient(map[string][]fakeResponse{
 		"https://api.example.test/graph": {
@@ -398,9 +376,6 @@ func TestGetRetriesWithinItsBoundAndThenFails(t *testing.T) {
 	}
 }
 
-// TestGetRecoversAfterTransientFailures pins the recovery path: a
-// source that fails twice then answers is fetched whole, with the
-// exponential fallback waits between attempts.
 func TestGetRecoversAfterTransientFailures(t *testing.T) {
 	c, tr, sleeper, _ := testClient(map[string][]fakeResponse{
 		"https://api.example.test/graph": {
@@ -533,10 +508,6 @@ func TestGetRetries403OnlyOnARateLimitSignal(t *testing.T) {
 	})
 }
 
-// TestGetRetriesTransientBodyReadFailures pins the read half of the
-// retry rule: a 200 whose body dies mid-read is a transient failure
-// and gets the same bounded budget, while a body past the size cap is
-// deterministic and never retried.
 func TestGetRetriesTransientBodyReadFailures(t *testing.T) {
 	t.Run("recovers after a mid-body failure", func(t *testing.T) {
 		c, tr, sleeper, _ := testClient(map[string][]fakeResponse{
@@ -560,9 +531,6 @@ func TestGetRetriesTransientBodyReadFailures(t *testing.T) {
 		}
 	})
 	t.Run("recovers when the failure arrives with the bytes", func(t *testing.T) {
-		// The io.Reader contract allows one Read to return bytes and
-		// a non-EOF error together; a failure below the cap keeps its
-		// retry budget whatever shape it arrives in.
 		c, tr, sleeper, _ := testClient(map[string][]fakeResponse{
 			"https://api.example.test/blob": {
 				{status: 200, body: `{"partial":`, readErr: io.ErrUnexpectedEOF, readErrTogether: true},
@@ -605,10 +573,6 @@ func TestGetRetriesTransientBodyReadFailures(t *testing.T) {
 	})
 }
 
-// TestGetBoundsRedirectLoops pins the redirect bound against a
-// self-redirecting source: the chain stops at maxRedirects, the error
-// is retried like any transport error, and the retry budget caps the
-// whole affair.
 func TestGetBoundsRedirectLoops(t *testing.T) {
 	c, tr, sleeper, _ := testClient(map[string][]fakeResponse{}, "api.example.test")
 	tr.files["https://api.example.test/loop"] = fakeResponse{
@@ -659,9 +623,6 @@ func TestGetRefusesUserinfo(t *testing.T) {
 	})
 }
 
-// TestGetHonorsRetryAfter pins the Retry-After half of the rate-limit
-// policy: delay-seconds and HTTP-date both replace the exponential
-// fallback, and the wait is clamped to the maximum.
 func TestGetHonorsRetryAfter(t *testing.T) {
 	t.Run("delay-seconds", func(t *testing.T) {
 		c, _, sleeper, _ := testClient(map[string][]fakeResponse{
@@ -694,9 +655,6 @@ func TestGetHonorsRetryAfter(t *testing.T) {
 	})
 }
 
-// TestGetHonorsRateLimitHeaders pins the GitHub-style X-RateLimit pair:
-// a remaining count of zero with a future reset epoch replaces the
-// exponential fallback; other remaining counts do not.
 func TestGetHonorsRateLimitHeaders(t *testing.T) {
 	t.Run("exhausted with a future reset", func(t *testing.T) {
 		c, _, sleeper, _ := testClient(map[string][]fakeResponse{
@@ -743,9 +701,6 @@ func header(pairs ...string) http.Header {
 	return h
 }
 
-// TestRetryWaitClamping pins the clamp directly: hostile or ancient
-// header values can only shrink or saturate a wait, never grow it past
-// the bound, and negative results clamp to zero (retry immediately).
 func TestRetryWaitClamping(t *testing.T) {
 	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	cases := []struct {
@@ -780,8 +735,6 @@ func TestRetryWaitClamping(t *testing.T) {
 	}
 }
 
-// TestGetCapsBodies pins the size cap: a body over the bound is an
-// error naming it, and a body at the bound passes whole.
 func TestGetCapsBodies(t *testing.T) {
 	t.Run("over the cap", func(t *testing.T) {
 		c, tr, sleeper, _ := testClient(map[string][]fakeResponse{
@@ -841,9 +794,6 @@ func TestGetCapsBodies(t *testing.T) {
 	})
 }
 
-// TestGetAbortsOnCancelledContext pins that a cancelled context ends
-// the retry loop immediately with the caller's error, not after
-// exhausting the budget.
 func TestGetAbortsOnCancelledContext(t *testing.T) {
 	c, tr, _, _ := testClient(map[string][]fakeResponse{
 		"https://api.example.test/graph": {
@@ -862,9 +812,6 @@ func TestGetAbortsOnCancelledContext(t *testing.T) {
 	}
 }
 
-// TestGetFollowsRelativeRedirects pins Location resolution: a relative
-// Location resolves against the URL that served it (the current hop,
-// not the original), and the followed request carries no Referer.
 func TestGetFollowsRelativeRedirects(t *testing.T) {
 	c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.example.test")
 	tr.files["https://api.example.test/dir/page"] = fakeResponse{
@@ -889,9 +836,6 @@ func TestGetFollowsRelativeRedirects(t *testing.T) {
 	}
 }
 
-// TestGetTreatsALocationlessRedirectAsFinal pins the 3xx edge: a
-// redirect status that names nowhere to go is a final response, the
-// same call net/http makes, and it is not retriable.
 func TestGetTreatsALocationlessRedirectAsFinal(t *testing.T) {
 	c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.example.test")
 	tr.files["https://api.example.test/r"] = fakeResponse{status: 302}
@@ -1104,10 +1048,6 @@ func platformRedirectTestClient(t *testing.T, tr *fakeTransport) *boundedClient 
 	return c
 }
 
-// TestGetTimesOutAcrossTheRedirectChain pins that the per-attempt
-// timeout spans the whole chain, not one hop: a first server that
-// redirects to a second server which never answers fails at the
-// attempt deadline, fast.
 func TestGetTimesOutAcrossTheRedirectChain(t *testing.T) {
 	release := make(chan struct{})
 	stalled := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1144,12 +1084,6 @@ func TestGetTimesOutAcrossTheRedirectChain(t *testing.T) {
 	}
 }
 
-// TestGitHubTokenInjection pins the GitHub API token contract: a
-// token from the environment (GITHUB_TOKEN, else GH_TOKEN; a
-// set-but-empty value reads as absent) is attached as a Bearer
-// header to api.github.com requests only, and no failure path ever
-// echoes it: every error the client returns is a fixed
-// classification, so the planted marker can never surface.
 func TestGitHubTokenInjection(t *testing.T) {
 	const marker = "ghp-INJECTION-TEST-MARKER-4d2f9a"
 

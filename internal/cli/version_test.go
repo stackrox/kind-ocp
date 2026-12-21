@@ -6,9 +6,8 @@ import (
 	"github.com/stackrox/kind-ocp/internal/version"
 )
 
-// TestVersionCommand pins the contract: one line, exit 0, and no
-// configuration, state, or Docker touch — a broken config that every
-// state-touching command must refuse does not fail it.
+// Version must succeed over a broken config that every state-touching
+// command refuses.
 func TestVersionCommand(t *testing.T) {
 	t.Run("prints the build's version and succeeds", func(t *testing.T) {
 		prov := &cliFakeProvisioner{clusters: map[string]bool{}}

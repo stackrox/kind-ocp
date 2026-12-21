@@ -8,12 +8,6 @@ import (
 	"testing"
 )
 
-// The existence gate's hermetic suite: the four resolution states over
-// a small fixture table spanning the three registries, the handshake
-// sequence, the run-level fail-loud exit semantics, and the
-// repo-side-pin refusals — each classification asserted against the
-// requests it actually made.
-
 // fixtureDigestA/B/C are fabricated digests: the existence gate reads
 // status and shape, never content hashes, so the digests only need to
 // be well-formed.
@@ -39,9 +33,8 @@ func fixtureTargets() []pinnedImage {
 // not existence, and the shape check must run on every 200.
 const fixtureManifestBody = "canned existence fixture body"
 
-// fixtureManifestURLs resolves the fixture table's manifest URLs,
-// repositories, and handshakes, failing the test on a malformed
-// fixture.
+// fixtureProbe is one target's resolved manifest URL, repository,
+// and handshake.
 type fixtureProbe struct {
 	url    string
 	repo   string
@@ -49,6 +42,9 @@ type fixtureProbe struct {
 	target pinnedImage
 }
 
+// fixtureManifestURLs resolves the fixture table's manifest URLs,
+// repositories, and handshakes, failing the test on a malformed
+// fixture.
 func fixtureManifestURLs(t *testing.T) []fixtureProbe {
 	t.Helper()
 	targets := fixtureTargets()
@@ -110,8 +106,6 @@ func TestCheckImageDigestsHandshakeSequence(t *testing.T) {
 			t.Errorf("a request carried a Referer: %q", referer)
 		}
 	}
-	// Every registry's token request went to its own endpoint with the
-	// repository's pull scope.
 	for _, p := range fixtureManifestURLs(t) {
 		if !tr.requested(digestcheck.AnonymousTokenURL(p.auth, p.repo)) {
 			t.Errorf("the %s read never requested its registry's anonymous token", p.target.what)
@@ -230,8 +224,7 @@ func TestCheckImageDigestsUnpullableAfterTheHandshake(t *testing.T) {
 // A throttled 403 that outlasts the client's retries is advisory, not
 // a denial: the target classifies unknown — a rate-limited registry
 // must not report a live pin as not-anonymously-pullable and fail the
-// run. The handshake shape is the security finding's: a successful
-// token request followed by a throttled 403.
+// run.
 func TestCheckImageDigestsThrottled403IsAdvisory(t *testing.T) {
 	urls := fixtureManifestURLs(t)
 	files := map[string]fakeResponse{}
@@ -300,7 +293,6 @@ func TestCheckImageDigestsUnknownIsAdvisory(t *testing.T) {
 			t.Errorf("the detail kind is %q, want unreachable", d.kind)
 		}
 	}
-	// The 5xx exhausted its bounded retries before classifying.
 	if waits := sleeper.recorded(); len(waits) != 3 {
 		t.Errorf("the 5xx target recorded %d backoff waits, want the 3 bounded retries", len(waits))
 	}
@@ -331,9 +323,6 @@ func TestCheckImageDigestsBrokenAuthEndpointIsUnknown(t *testing.T) {
 	}
 }
 
-// TestCheckImageDigestsRefusesBrokenPins pins the structural side:
-// a malformed pin, a pin on an unlisted registry, and an empty target
-// table fail the run before any request exists to issue.
 func TestCheckImageDigestsRefusesBrokenPins(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -398,11 +387,11 @@ func TestExistenceTargetsParse(t *testing.T) {
 	}
 }
 
-// The run-level fail-loud contract (review P1-1): a complete report
-// with one missing pinned digest still renders — the report is the
-// evidence — but run fails naming the pin, its layer, and the failure
-// mode. With every digest resolvable, run exits nil (the
-// TestRunProducesACompleteReport side of the contract).
+// The run-level fail-loud contract: a complete report with one
+// missing pinned digest still renders — the report is the evidence —
+// but run fails naming the pin, its layer, and the failure mode.
+// With every digest resolvable, run exits nil
+// (TestRunProducesACompleteReport).
 func TestRunFailsWhenAPinnedDigestIsMissing(t *testing.T) {
 	tr := cannedSourcesTransport(t)
 	// Flip one existence target to a refused 404 — the service-ca
@@ -437,8 +426,6 @@ func TestRunFailsWhenAPinnedDigestIsMissing(t *testing.T) {
 			t.Errorf("the refusal does not name %q:\n%s", want, err)
 		}
 	}
-	// The report still rendered, and the entry's status line carries
-	// the state and the counts.
 	got := b.String()
 	if !strings.Contains(got, "status:    missing — 21 of 22") {
 		t.Errorf("the report does not carry the missing entry's status line; got:\n%s", firstLines(got))

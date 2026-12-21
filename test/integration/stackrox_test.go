@@ -13,8 +13,7 @@ import (
 	"github.com/stackrox/kind-ocp/kindocp"
 )
 
-// TestStackRoxSensorRoleDiscovery is the MCO roadmap item's increment
-// 3b: the consumer proof. Two clusters through the example — Central
+// TestStackRoxSensorRoleDiscovery is the consumer proof. Two clusters through the example — Central
 // on 1, Sensor on 2 with one worker node and scc-admission watching
 // the Compliance Operator's namespace — with values overrides pointing
 // both charts' images at one pinned public master-build family (the

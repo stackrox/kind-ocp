@@ -10,4 +10,7 @@ dist/
 /check-pins
 # go build ./cmd/kind-ocp writes this executable into the repo root
 /kind-ocp
-.opencode/
+# the flowgraph workflows are tracked; the rest of .opencode (agent
+# prompts, plugin config) stays machine-local
+.opencode/*
+!.opencode/workflows/

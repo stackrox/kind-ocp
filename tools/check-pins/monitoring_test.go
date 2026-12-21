@@ -8,9 +8,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/layers/monitoring/monitoringpins"
 )
 
-// checkPrometheusResult runs checkPrometheusAgainst over one
-// transport, pinned reference, and tag, failing the test on a
-// structural error.
 func checkPrometheusResult(t *testing.T, tr *fakeTransport, image, tag string) result {
 	t.Helper()
 	res, err := checkPrometheusAgainst(context.Background(), strimziOPMTestClient(tr), image, tag)
@@ -42,10 +39,6 @@ func TestCheckMonitoringPrometheusComposesThePinnedReference(t *testing.T) {
 	}
 }
 
-// TestCheckMonitoringPrometheusRefusesATaglessImage pins the
-// composition's structural refusal: a pinned Prometheus image with no
-// @sha256 digest fails the run before any request is issued, the
-// broken-repo-pin rule every checker takes.
 func TestCheckMonitoringPrometheusRefusesATaglessImage(t *testing.T) {
 	tr := &fakeTransport{files: map[string]fakeResponse{}}
 	_, err := checkPrometheusAgainst(context.Background(), strimziOPMTestClient(tr), "quay.io/prometheus/prometheus:v2.48.0", monitoringpins.PrometheusImageTag)

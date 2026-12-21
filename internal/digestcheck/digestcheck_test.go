@@ -12,12 +12,6 @@ import (
 	"testing"
 )
 
-// The resolution's hermetic suite: the four states over fixture
-// references spanning the three pinned registries and a foreign-host
-// mirror, the handshake sequence, the malformed-refusal, and the
-// bounded fetcher's own discipline — each classification asserted
-// against the requests it actually made.
-
 // fixtureDigestA/B/C are fabricated digests: the resolution reads
 // status and shape, never content hashes, so the digests only need to
 // be well-formed.
@@ -50,7 +44,6 @@ func manifestWithLayers() string {
 	return string(b)
 }
 
-// tokenJSON renders one token endpoint answer.
 func tokenJSON(token string) string {
 	b, _ := json.Marshal(map[string]string{"token": token})
 	return string(b)
@@ -68,8 +61,6 @@ type fakeTransport struct {
 	auths    []string
 }
 
-// fakeResponse is one canned transport result: a response, or a
-// transport error.
 type fakeResponse struct {
 	status int
 	header http.Header
@@ -126,14 +117,12 @@ func (f *fakeTransport) requestCount() int {
 	return len(f.requests)
 }
 
-// requestsSnapshot returns every request URL the transport saw.
 func (f *fakeTransport) requestsSnapshot() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.requests...)
 }
 
-// fixtureRef builds one well-formed fixture reference on host.
 func fixtureRef(host, repo, digest string) string {
 	return host + "/" + repo + "@sha256:" + digest
 }

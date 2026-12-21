@@ -1,11 +1,8 @@
 package serviceca
 
-// The Verify check's unit suite: the health criterion (an explicit
-// Degraded=False, the absent and Unknown cases included), the
-// leftover sweep's decision table, and the whole check — read-only
-// gates, instance binding, live contract probe, and cleanup — driven
-// against a fake apiserver through the public Verify, kubeconfig load
-// and client construction included, the monitoring layer's pattern.
+// The Verify check's unit suite, driven against a fake apiserver
+// through the public Verify, kubeconfig load and client construction
+// included — the monitoring layer's pattern.
 
 import (
 	"context"
@@ -30,10 +27,6 @@ import (
 // b64 PEM-encodes the way Secret data carries it.
 func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 
-// TestClusterOperatorHealth pins the health criterion: Available=True
-// is not enough — Degraded must be explicitly False. An absent or
-// Unknown Degraded is not health, and neither is silence about
-// availability.
 func TestClusterOperatorHealth(t *testing.T) {
 	cond := func(name, status string) map[string]any {
 		return map[string]any{"type": name, "status": status, "reason": "Because", "message": "why"}
@@ -93,11 +86,6 @@ func TestClusterOperatorHealth(t *testing.T) {
 	}
 }
 
-// TestLeftoverNamespaceSweepDecision pins the sweep's reach: a
-// namespace is the sweep's to take only when it is provably stale,
-// carries a well-formed token, and sits at the reserved name that
-// token derives — the label alone, a fresh namespace, or a foreign
-// name under the label is never touched.
 func TestLeftoverNamespaceSweepDecision(t *testing.T) {
 	staleBefore := time.Now()
 	old := metav1.NewTime(time.Now().Add(-time.Hour))
@@ -149,12 +137,6 @@ func TestValidProbeToken(t *testing.T) {
 	}
 }
 
-// fakeAPIServer serves exactly the endpoints the layer's Verify
-// touches, with the operand's behavior modeled where the check waits
-// on it: the annotated Service's secret appears minted against the
-// fake's CA once the Service exists, and the annotated ConfigMap
-// carries the injected bundle once it exists. Namespaces delete under
-// the UID precondition the check sends.
 type fakeAPIServer struct {
 	mu     sync.Mutex
 	server *httptest.Server
@@ -196,15 +178,12 @@ func newFakeAPIServer(t *testing.T) *fakeAPIServer {
 	return api
 }
 
-// seed stores one object under its serving path.
 func (a *fakeAPIServer) seed(path string, obj map[string]any) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.store[path] = obj
 }
 
-// serve is the fake's whole routing: the layer's reads, the probe's
-// writes, and the operand's modeled mints.
 func (a *fakeAPIServer) serve(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -259,8 +238,6 @@ func (a *fakeAPIServer) serve(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		// The Deployments, the ClusterOperator, the published CA
-		// bundle, and the stored namespaces: plain reads.
 		if obj, ok := a.store[path]; ok {
 			writeJSON(http.StatusOK, obj)
 			return
@@ -367,9 +344,6 @@ func (a *fakeAPIServer) fixtureServiceExistsLocked(namespace string) bool {
 	return meta["name"] == probeService
 }
 
-// healthy seeds every object the read-only checks read: both
-// Deployments Available on the pinned image, the ClusterOperator's
-// full verdict, and the published CA bundle.
 // healthy seeds the healthy cluster at the compiled pin — the cluster
 // a default create leaves behind.
 func (a *fakeAPIServer) healthy(t *testing.T) {
@@ -421,8 +395,6 @@ func (a *fakeAPIServer) healthyAtImage(t *testing.T, image string) {
 	})
 }
 
-// seedLeftover stores one leftover fixture namespace with the given
-// name, token label, and age.
 func (a *fakeAPIServer) seedLeftover(name, token string, age time.Duration) {
 	a.seed("/api/v1/namespaces/"+name, map[string]any{
 		"apiVersion": "v1", "kind": "Namespace",
@@ -462,14 +434,11 @@ users:
 	return path
 }
 
-// envFor builds the Verify env against the fake.
 func (a *fakeAPIServer) envFor(t *testing.T) layers.Env {
 	t.Helper()
 	return layers.Env{KubeconfigPath: a.kubeconfig(t)}
 }
 
-// fixtureNamespacesLeft reports how many labeled fixture namespaces
-// remain stored — the "left no state behind" assertion.
 func (a *fakeAPIServer) fixtureNamespacesLeft() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -500,11 +469,7 @@ func TestVerifyPassesOnAHealthyClusterAndLeavesNoState(t *testing.T) {
 	}
 }
 
-// TestVerifyFollowsTheImageOverride proves the two-sided claim: Verify
-// derives the effective image from the Env's settings, so a cluster
-// created with an override passes Verify under the overriding
-// configuration and fails under the default one, naming the drift —
-// create and verify must run with the same configuration.
+// Create and verify must run with the same configuration.
 func TestVerifyFollowsTheImageOverride(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.healthyAtImage(t, operatorOverride)

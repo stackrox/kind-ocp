@@ -50,9 +50,6 @@ func bundleFixture(t *testing.T, files map[string][]byte) (ref string, runner cr
 	}
 }
 
-// TestExportBundleManifestsPullsThePinnedDigest pins the bundle path:
-// the manifest is hash-verified, must be a concrete image manifest,
-// and the image is pulled by the exact pinned reference.
 func TestExportBundleManifestsPullsThePinnedDigest(t *testing.T) {
 	files := map[string][]byte{
 		"a.clusterserviceversion.yaml": []byte("apiVersion: v1\nkind: ClusterServiceVersion\n"),
@@ -73,9 +70,6 @@ func TestExportBundleManifestsPullsThePinnedDigest(t *testing.T) {
 	}
 }
 
-// TestExportBundleManifestsRefusesUnverifiedBytes pins the hash rule
-// on the bundle path: a registry answer that does not hash to the pin
-// is refused before any pull.
 func TestExportBundleManifestsRefusesUnverifiedBytes(t *testing.T) {
 	manifest := cranetest.SingleManifestBody()
 	ref := cranetest.DigestRefFor(manifest)
@@ -99,9 +93,8 @@ func TestExportBundleManifestsRefusesUnverifiedBytes(t *testing.T) {
 	}
 }
 
-// TestExportBundleManifestsRefusesNonImageManifests pins the
-// media-type rule: the OperatorHub bundle feed's shape is a concrete
-// image manifest, and a nested index or schema-1 shape is refused.
+// The OperatorHub bundle feed's shape is a concrete image manifest;
+// a nested index or schema-1 shape is refused.
 func TestExportBundleManifestsRefusesNonImageManifests(t *testing.T) {
 	for _, mediaType := range []string{
 		"application/vnd.oci.image.index.v1+json",

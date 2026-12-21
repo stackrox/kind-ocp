@@ -147,9 +147,6 @@ func TestNewRestrictedClientsetRequiresPrivateKubeconfig(t *testing.T) {
 // duplicate-name conversion error prints them whole, credentials
 // included — so the untrusted file's content is never quoted back.
 func TestNewRestrictedClientsetLoadFailureQuotesNothing(t *testing.T) {
-	// duplicateUsers: two users entries sharing one name, one carrying
-	// a planted credential. client-go's list-to-map conversion fails on
-	// the collision and its error prints every colliding entry.
 	duplicateUsers := `apiVersion: v1
 kind: Config
 clusters:
@@ -361,15 +358,11 @@ func TestNewRestrictedClientsetRefusesForeignFields(t *testing.T) {
 					t.Errorf("error = %v, must not disclose the refused field's value (%q found)", err, secret)
 				}
 			}
-			// The refusal happened before any request: the apiserver
-			// double behind the good server URL saw nothing.
 			if n := hits.Load(); n != 0 {
 				t.Errorf("requests to the apiserver double = %d, want 0 (the refusal precedes any request)", n)
 			}
 		})
 	}
-	// The exec plugin's command never ran: refusal preceded any
-	// credential resolution.
 	if _, serr := os.Stat(sentinel); serr == nil {
 		t.Error("the exec credential plugin ran (its sentinel exists); the refusal must precede any credential resolution")
 	}

@@ -50,9 +50,6 @@ func bundleFixture(t *testing.T, files map[string][]byte) (ref string, runner cr
 	}
 }
 
-// TestExportBundleManifestsPullsThePinnedDigest pins the bundle path:
-// the manifest is hash-verified, must be a concrete image manifest,
-// and the image is pulled by the exact pinned reference.
 func TestExportBundleManifestsPullsThePinnedDigest(t *testing.T) {
 	files := map[string][]byte{
 		"prometheusoperator.clusterserviceversion.yaml": []byte("apiVersion: v1\nkind: ClusterServiceVersion\n"),
@@ -73,9 +70,6 @@ func TestExportBundleManifestsPullsThePinnedDigest(t *testing.T) {
 	}
 }
 
-// TestRewriteManifests closes every floating reference the table
-// records, wherever it appears, and refuses a pin whose floating
-// reference the bundle no longer carries.
 func TestRewriteManifests(t *testing.T) {
 	pin := monitoringpins.ImagePins[0]
 	files := map[string][]byte{
@@ -93,15 +87,11 @@ func TestRewriteManifests(t *testing.T) {
 		t.Errorf("a foreign reference was rewritten: %q", rewritten["b.yaml"])
 	}
 
-	// A pin that matches nothing is a refusal.
 	if _, err := rewriteManifests(map[string][]byte{"c.yaml": []byte("image: unrelated\n")}, monitoringpins.ImagePins[:1]); err == nil {
 		t.Error("rewriteManifests accepted a pin the bundle cannot reach")
 	}
 }
 
-// TestVerifyTagDigestRefusesAMovedTag pins the same-tag rule: a tag
-// that resolves to a different digest than the recorded one is a
-// respin, and the tool refuses to rewrite against it.
 func TestVerifyTagDigestRefusesAMovedTag(t *testing.T) {
 	pin := monitoringpins.ImagePins[0]
 	matching := func(_ context.Context, _ io.Reader, args ...string) ([]byte, error) {
@@ -129,13 +119,9 @@ func TestVerifyTagDigestRefusesAMovedTag(t *testing.T) {
 	}
 }
 
-// TestScopeOperatorWatch pins the watch-scope splice: the argument is
-// inserted as one new line beside the reloader argument line, at its
-// own indentation, everything else surviving byte-for-byte — and the
-// shapes the splice must not guess at (no anchor, the anchor twice)
-// are refusals. The structural questions — which manifest is the CSV,
-// the argument shape around the anchor — are the shared validator's,
-// pinned in internal/layers/monitoring/catalog.
+// The structural questions — which manifest is the CSV, the argument
+// shape around the anchor — are the shared validator's, pinned in
+// internal/layers/monitoring/catalog.
 func TestScopeOperatorWatch(t *testing.T) {
 	base := `apiVersion: operators.coreos.com/v1alpha1
 kind: ClusterServiceVersion
@@ -166,26 +152,21 @@ spec:
 	if err != nil {
 		t.Fatalf("scopeOperatorWatch: %v", err)
 	}
-	// The scope line sits right after the reloader argument line, at
-	// its own indentation, and everything else survives
-	// byte-for-byte.
 	want := strings.Replace(base, reloaderLine, reloaderLine+scopeLine, 1)
 	if out := string(got["prometheusoperator.clusterserviceversion.yaml"]); out != want {
 		t.Fatalf("the transformed CSV is not the bundle's bytes plus the one scope line:\n%s", out)
 	}
-	// The other manifests pass through untouched.
 	if !bytes.Equal(got["other.yaml"], []byte("unchanged")) {
 		t.Fatal("the splice touched a manifest that carries no reloader argument line")
 	}
 
-	// No reloader argument line leaves the splice no anchor.
 	if _, err := scopeOperatorWatch(map[string][]byte{"a.yaml": []byte("kind: ConfigMap\n")}); err == nil {
 		t.Error("scopeOperatorWatch accepted a manifest set with no reloader argument line")
 	}
 
-	// The anchor appearing twice — here one file, the shape of an
-	// upstream bundle that carries the argument in two places — is a
-	// shape the splice must not guess at.
+	// The anchor twice — the shape of an upstream bundle that carries
+	// the argument in two places — is a shape the splice must not
+	// guess at.
 	doubled := strings.Replace(base, "                    args:\n", "                    args:\n"+reloaderLine, 1)
 	if _, err := scopeOperatorWatch(map[string][]byte{"prometheusoperator.clusterserviceversion.yaml": []byte(doubled)}); err == nil {
 		t.Error("scopeOperatorWatch accepted a manifest set carrying the reloader argument line twice")

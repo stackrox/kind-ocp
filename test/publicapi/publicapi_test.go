@@ -1,7 +1,6 @@
 // Package publicapi holds a smoke test of kind-ocp's public API surface,
-// written the way an external Go program would use it: only the public
-// packages (config, kindocp, layers, provider), a custom layer, and a
-// custom provisioner. It needs no Docker.
+// written the way an embedding program would use it: only the public
+// packages, a custom layer, and a custom provisioner. It needs no Docker.
 package publicapi
 
 import (
@@ -31,13 +30,13 @@ import (
 	"github.com/stackrox/kind-ocp/provider"
 )
 
-// smokeProvisioner is a caller-supplied provisioner: an in-memory cluster
-// provider whose kubeconfig points at a fake API server (a real HTTP server
-// speaking enough of the nodes API for client-go).
+// smokeProvisioner is a caller-supplied provisioner; its kubeconfig
+// must reach a real HTTP server speaking enough of the nodes API for
+// client-go.
 type smokeProvisioner struct {
 	clusters     map[string]bool
 	api          *fakeAPIServer
-	loaded       []string // "cluster ref" per LoadImage call, in order
+	loaded       []string
 	containerIDs map[string]string
 }
 
@@ -98,33 +97,26 @@ func (p *smokeProvisioner) LoadImage(_ context.Context, cluster string, imageRef
 	return nil
 }
 
-// labeledLayer counts Apply and Verify calls and records the services
-// the framework hands it — the layer-bound cache directory, the
-// cluster-bound image loader.
 type labeledLayer struct {
 	name          string
 	applied       []string
 	cacheDir      string
 	loadedImage   string
 	verified      []string
-	verifyCacheFn bool // whether Verify's environment carried a cache service
-	verifyLoadFn  bool // whether Verify's environment carried an image loader
+	verifyCacheFn bool
+	verifyLoadFn  bool
 }
 
 func (l *labeledLayer) Name() string { return l.name }
 
 func (l *labeledLayer) Apply(ctx context.Context, env layers.Env) error {
 	l.applied = append(l.applied, env.ClusterName)
-	// No layer name and no path components: the callback is bound to
-	// this layer, and the empty pin is this layer's plain cache
-	// directory.
+	// The empty pin is this layer's plain cache directory.
 	dir, err := env.CacheDir("")
 	if err != nil {
 		return err
 	}
 	l.cacheDir = dir
-	// The loader is bound to the cluster being applied to: loading the
-	// same reference through it must reach that cluster.
 	if err := env.LoadImage(ctx, "smoke.example/image:v1"); err != nil {
 		return err
 	}
@@ -139,9 +131,8 @@ func (l *labeledLayer) Verify(_ context.Context, env layers.Env) error {
 	return nil
 }
 
-// lifecycleOnlySmoke implements exactly the required Provisioner
-// lifecycle around a capable inner provider — the embedding whose
-// runtime cannot import images, plugging in without stubbing anything.
+// lifecycleOnlySmoke models the embedding whose runtime cannot import
+// images: exactly the required Provisioner lifecycle.
 type lifecycleOnlySmoke struct {
 	inner *smokeProvisioner
 }
@@ -166,8 +157,6 @@ func (l *lifecycleOnlySmoke) ControlPlaneContainerID(ctx context.Context, cluste
 	return l.inner.ControlPlaneContainerID(ctx, cluster)
 }
 
-// imageObserverLayer records whether the framework handed it an
-// image-loading service, without needing one.
 type imageObserverLayer struct {
 	name            string
 	applySawLoader  bool
@@ -186,11 +175,6 @@ func (l *imageObserverLayer) Verify(_ context.Context, env layers.Env) error {
 	return nil
 }
 
-// TestPublicAPILifecycleOnlyProvisioner pins the pluggability contract:
-// an embedding whose provisioner implements only the required lifecycle
-// still creates, verifies, and deletes clusters. Layers that need no
-// images run unchanged — they simply see no image-loading service, in
-// Apply and Verify alike, and a layer that needs one refuses to run.
 func TestPublicAPILifecycleOnlyProvisioner(t *testing.T) {
 	ctx := context.Background()
 	prov := &smokeProvisioner{clusters: map[string]bool{}, api: newFakeAPIServer(t)}
@@ -237,8 +221,6 @@ func TestPublicAPILifecycleOnlyProvisioner(t *testing.T) {
 			t.Errorf("check %s/%s = %s (%s), want PASS", r.Cluster, r.Check, r.Status, r.Detail)
 		}
 	}
-	// The cross-cluster check skips on a single-cluster prefix — a
-	// reason, not a failure.
 	skip := findCheck(results, "kind-ocp-1", "cross-cluster-nodeport")
 	if skip == nil || skip.Status != kindocp.StatusSkipped ||
 		!strings.Contains(skip.Detail, "needs at least two clusters") {
@@ -249,7 +231,6 @@ func TestPublicAPILifecycleOnlyProvisioner(t *testing.T) {
 	}
 }
 
-// findCheck returns one cluster's check result, or nil when absent.
 func findCheck(results []kindocp.CheckResult, cluster, check string) *kindocp.CheckResult {
 	for i := range results {
 		if results[i].Cluster == cluster && results[i].Check == check {
@@ -259,8 +240,7 @@ func findCheck(results []kindocp.CheckResult, cluster, check string) *kindocp.Ch
 	return nil
 }
 
-// smokeConfig resolves configuration exactly as the CLI does, then points
-// the state root at a scratch directory.
+// smokeConfig resolves configuration exactly as the CLI does.
 func smokeConfig(t *testing.T) *config.Config {
 	t.Helper()
 	cfg, err := config.Resolve(config.Flags{}, config.Env{})
@@ -272,11 +252,11 @@ func smokeConfig(t *testing.T) *config.Config {
 	return cfg
 }
 
-// fakeAPIServer serves the endpoints the create path needs, over TLS,
-// and hands out the kubeconfig shape kind's export writes — an https
-// server, the embedded CA, and the embedded client pair — so the delete
-// proof's restricted reader accepts its export the way it accepts a
-// real kind cluster's.
+// fakeAPIServer serves the endpoints the create path needs and hands out
+// the kubeconfig shape kind's export writes — an https server, the
+// embedded CA, and the embedded client pair — so the delete proof's
+// restricted reader accepts its export the way it accepts a real kind
+// cluster's.
 type fakeAPIServer struct {
 	server  *httptest.Server
 	caPEM   []byte
@@ -348,9 +328,6 @@ users:
 `, a.server.URL, b64(a.caPEM), b64(a.certPEM), b64(a.keyPEM))
 }
 
-// TestPublicAPILifecycle drives create, list, verify, and delete through the
-// public API with caller-supplied extensions, the way an embedding program
-// would.
 func TestPublicAPILifecycle(t *testing.T) {
 	ctx := context.Background()
 	prov := &smokeProvisioner{clusters: map[string]bool{}, api: newFakeAPIServer(t)}
@@ -384,17 +361,14 @@ func TestPublicAPILifecycle(t *testing.T) {
 	if !slices.Equal(labeler.applied, []string{"kind-ocp-1"}) {
 		t.Errorf("layer applied to %v, want [kind-ocp-1]", labeler.applied)
 	}
-	// The cache directory is framework-bound to the layer (the resolved
-	// path may differ from the configured state root on symlinked-tmp
-	// platforms).
+	// Suffix, not equality: the resolved path may differ from the
+	// configured state root on symlinked-tmp platforms.
 	if !strings.HasSuffix(labeler.cacheDir, filepath.Join("cache", "acme-labels")) {
 		t.Errorf("layer cache dir = %q, want it under cache/acme-labels (framework-bound)", labeler.cacheDir)
 	}
 	if info, err := os.Stat(labeler.cacheDir); err != nil || !info.IsDir() {
 		t.Errorf("layer cache dir %s: %v", labeler.cacheDir, err)
 	}
-	// The image-loading service is bound to the cluster being applied
-	// to: the layer's load reached that cluster's provisioner.
 	if labeler.loadedImage == "" {
 		t.Error("the layer could not load its image; Apply gets an image-loading service")
 	}
@@ -416,22 +390,17 @@ func TestPublicAPILifecycle(t *testing.T) {
 	}
 	for _, r := range results {
 		if r.Check == "cross-cluster-nodeport" {
-			continue // asserted explicitly below: single cluster → SKIP
+			continue
 		}
 		if r.Status != kindocp.StatusPass {
 			t.Errorf("check %s/%s = %s (%s), want PASS", r.Cluster, r.Check, r.Status, r.Detail)
 		}
 	}
-	// The cross-cluster check skips on a single-cluster prefix — a
-	// reason, not a failure.
 	skip := findCheck(results, "kind-ocp-1", "cross-cluster-nodeport")
 	if skip == nil || skip.Status != kindocp.StatusSkipped ||
 		!strings.Contains(skip.Detail, "needs at least two clusters") {
 		t.Errorf("cross-cluster-nodeport = %+v, want SKIP with the single-cluster reason", skip)
 	}
-	// The custom layer's Verify ran, and its environment carried no
-	// cache-directory service: only Apply gets one, because calling it
-	// creates a directory and Verify leaves no state behind.
 	if !slices.Equal(labeler.verified, []string{"kind-ocp-1"}) {
 		t.Errorf("layer verified %v, want [kind-ocp-1]", labeler.verified)
 	}
@@ -508,7 +477,6 @@ func TestPublicAPIClientSnapshotsConfig(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	// The caller mutates its Config after construction.
 	cfg.Prefix = "hijack"
 	cfg.StateRoot = filepath.Join(t.TempDir(), "elsewhere")
 
@@ -531,8 +499,6 @@ func TestPublicAPIClientSnapshotsConfig(t *testing.T) {
 	}
 }
 
-// A config file with per-layer settings must reach the layer through
-// layers.Env.DecodeSettings.
 func TestPublicAPILayerSettings(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "cfg.yaml")
@@ -569,8 +535,8 @@ func TestPublicAPILayerSettings(t *testing.T) {
 	}
 }
 
-// settingsLayer decodes its own settings section, defaults first, the way
-// real layers consume configuration.
+// settingsLayer consumes its settings defaults-first, the way real
+// layers do.
 type settingsLayer struct {
 	name   string
 	region string
@@ -582,7 +548,7 @@ func (l *settingsLayer) Apply(_ context.Context, env layers.Env) error {
 	type settings struct {
 		Region string `yaml:"region"`
 	}
-	s := settings{Region: "us"} // the layer's default
+	s := settings{Region: "us"}
 	if err := env.DecodeSettings(l.name, &s); err != nil {
 		return err
 	}

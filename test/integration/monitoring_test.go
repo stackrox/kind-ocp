@@ -52,18 +52,6 @@ var (
 	itCRDGVR            = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
 )
 
-// TestCreateWithMonitoringLayer exercises the monitoring layer end to
-// end on a real Docker daemon: create with the three-layer profile
-// (the proof exporter image built and loaded at create, the operator
-// and Prometheus pulled from pinned digests), verify passes — read
-// from the CheckResults, where a layer's verdict lands — and the
-// layer's claims hold independently of its own proof: the CSV
-// Succeeded with the Deployment running the pinned digest, the ten
-// monitoring.coreos.com CRDs Established (the precondition the
-// StackRox charts' OpenShift mode fails on today), the exporter
-// scraped and the rule group loaded through the Prometheus HTTP API,
-// and the chart's exact ServiceMonitor and PrometheusRule shapes
-// accepted by the served CRDs.
 func TestCreateWithMonitoringLayer(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -116,9 +104,9 @@ func TestCreateWithMonitoringLayer(t *testing.T) {
 	// 2b. The wiring regression, live: the catalog Service's targetPort
 	// pointed elsewhere — front port and selector still match, but
 	// connections reach a port nothing listens on — must FAIL
-	// layer:monitoring through its CheckResult (the call itself returns
-	// no error), and restoring the wiring must PASS it again. The
-	// namespace and name are the layer's unexported catalog constants.
+	// layer:monitoring through its CheckResult, and restoring the
+	// wiring must PASS it again. The namespace and name are the
+	// layer's unexported catalog constants.
 	const catalogSvcNamespace = "olm"
 	const catalogSvcName = "prometheus-catalog"
 	catalogSvc, err := cs.CoreV1().Services(catalogSvcNamespace).Get(ctx, catalogSvcName, metav1.GetOptions{})
@@ -839,10 +827,6 @@ func fakeRulesServer(t *testing.T, handler http.HandlerFunc) kubernetes.Interfac
 	return cs
 }
 
-// TestAssertRuleGroupLoadedRetriesTransientFailure proves the fix's
-// own case: the first read fails transiently and the poll carries it
-// into the next tick — success arrives on the second read, after one
-// full 5 s tick.
 func TestAssertRuleGroupLoadedRetriesTransientFailure(t *testing.T) {
 	var calls atomic.Int32
 	cs := fakeRulesServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -897,8 +881,6 @@ func TestAssertRuleGroupLoadedBoundsStalledRead(t *testing.T) {
 	}
 }
 
-// TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups pins the
-// deadline's diagnostic when reads parse but never hold the group.
 func TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups(t *testing.T) {
 	cs := fakeRulesServer(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"data":{"groups":[{"name":"someone-elses-group"}]}}`)
@@ -909,8 +891,6 @@ func TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups(t *testing.T) {
 	}
 }
 
-// TestAssertRuleGroupLoadedDeadlineNamesReadError pins the deadline's
-// diagnostic when no read ever succeeds.
 func TestAssertRuleGroupLoadedDeadlineNamesReadError(t *testing.T) {
 	cs := fakeRulesServer(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "still regenerating", http.StatusInternalServerError)

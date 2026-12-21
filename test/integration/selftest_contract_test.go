@@ -7,72 +7,10 @@ package integration
 // in seconds, not the 04:41 nightly after two full-profile clusters.
 //
 // The workflow it guards is the placed file alone:
-// .github/workflows/action-self-test.yaml, the one GitHub runs. The
-// failure-cleanup content was authored at an unprotected staging
-// path, tools/ci/action-self-test-staging.yaml — never
-// tools/ci/workflow-staging.yaml, ci.yaml's reserved slot, which
-// the shared readPlacedWorkflow reader refuses any entry at — until
-// the owner session moved it into place with a git mv that removed
-// the staging copy. A staging copy that exists — left over or
-// reintroduced — is a readPlacedWorkflow refusal naming both paths:
-// never a silent shadow of the file GitHub runs.
-//
-// The contract itself, fail-closed. One ordered projection
-// (selfTestSteps) pins the step sequence — exact names, ids, action
-// references, conditions, continue-on-error, and with blocks — so it
-// alone rejects a renamed id, a changed condition, an extra step (an
-// artifact upload, a second action), a stray continue-on-error, and a
-// wrong action reference; no separate scans duplicate those cases.
-// Around that projection:
-//   - triggers are exactly workflow_dispatch and schedule — so
-//     pull_request and pull_request_target never reach this
-//     workflow — and the nightly cron itself is pinned;
-//   - the permission grant is exactly the workflow-level
-//     contents: read; a job-level if is banned (it can skip the
-//     whole job while the workflow stays green) and so are
-//     job-level continue-on-error (it lets the run pass while the
-//     job is red, hiding a failed diagnostics or teardown
-//     assertion) and a job-level permissions override (it replaces
-//     the grant wholesale);
-//   - one job, one pinned 30-minute budget, on ubuntu-latest — the
-//     hosted-Linux proof the local gate cannot provide;
-//   - no ${{ }} inside a run: script (values cross through env:
-//     mappings, never script language);
-//   - every run: script parses under bash -n, so a typo'd leg fails
-//     here, not at the nightly's first dispatch.
-// Three steps' actual scripts are executed, never pinned as text:
-// TestSelfTestVerifyConfinement runs the sabotage-verify step against
-// a stub kind-ocp — the tool's exit status must survive to the step,
-// the step's own output must stay empty, and both of the tool's
-// streams must land in the runner-local capture — so any shape that
-// leaks unchecked tool output (a tee, a failure-time replay of the
-// capture) fails the test where a fragment pin would pass.
-// TestSelfTestDiagnosticsScript runs the diagnostics assert against
-// synthetic logs: the evidence must bind to ONE FAIL row, and the
-// capture never crosses to the step log on any branch — only fixed
-// strings over the validated prefix and the known check and label
-// are printed, so unrelated free-form detail (a Kubernetes API error
-// quoted verbatim, carrying none of the three blocked markers) stays
-// private in the file. TestSelfTestFalseGreenRefusal runs the
-// fail-closed step's script and proves its exit status: a sabotage
-// that fails to fail verify must redden the job, and the hosted
-// proof never reaches that step. TestSelfTestLoadBalancerLegs runs
-// the three LoadBalancer leg scripts against stub kubectl and curl:
-// the pre-declared evidence ("ok") must gate each leg's exit status,
-// the assigned address must clear a whole-value IPv4 shape check
-// before any echo, and only a successful pending poll may retry — a
-// failed probe is a fixed refusal, never a pending poll. Free-form
-// stub content (the endpointslice JSON, a wrong answer, benign
-// stderr from a failing call) never reaches the step log. The stubs
-// record their argv and stdin, so the cases pin what each leg
-// actually passed the tools: the cluster context, the created
-// manifest (the pinned operand image, imagePullPolicy: Never, the
-// capped in-pod curl at the validated address), and the probed URL.
-// The legs' client image is
-// cross-checked against the machine-config layer's pin: the workflow
-// and internal/layers/machineconfig must carry the same OperatorImage
-// reference, or a bump that forgets the workflow reddens lint-unit
-// here, not a hosted ErrImageNeverPull.
+// .github/workflows/action-self-test.yaml, the one GitHub runs. A
+// staging copy that exists — leftover or reintroduced — is a
+// readPlacedWorkflow refusal naming both paths: never a silent
+// shadow of the file GitHub runs.
 
 import (
 	"errors"
@@ -108,20 +46,14 @@ const (
 
 	// selfTestNightlyCron pins the schedule entry: nightly at
 	// 04:41 UTC, the deliberate offset from ci.yaml's 04:17 so the
-	// two never collide on a runner burst. Retuning it is a contract
-	// change that moves this constant in the same commit.
+	// two never collide on a runner burst.
 	selfTestNightlyCron = "41 4 * * *"
 )
 
 // selfTestStepSpec is one pinned step of the self-test job: what the
 // step must declare for name, id, uses, if:, continue-on-error, and
 // with. The empty string pins absence; a nil with pins no with block
-// at all. Run bodies are not pinned as text — the hosted run proves
-// behavior — but they must parse (bash -n below), carry no ${{ }},
-// and the sabotage-verify and diagnostics steps' scripts are
-// executed against stubs (TestSelfTestVerifyConfinement,
-// TestSelfTestDiagnosticsScript) because publication safety cannot
-// wait for a nightly to prove it.
+// at all.
 type selfTestStepSpec struct {
 	name            string
 	id              string
@@ -136,8 +68,7 @@ type selfTestStepSpec struct {
 // the evidence: the diagnostics assert runs only on
 // steps.sabotage-verify.outcome == 'failure', the fail-closed step
 // only on the false-green shape, and the delete step under always() —
-// after the failed step, whatever it left behind. Changing any of it
-// means changing this table in the same commit, in the open.
+// after the failed step, whatever it left behind.
 var selfTestSteps = []selfTestStepSpec{
 	{
 		name: "Check out the repository",
@@ -246,11 +177,9 @@ type selfTestShape struct {
 	Jobs        map[string]selfTestJobShape `yaml:"jobs"`
 }
 
-// bashSyntaxError parses one run: script through `bash -n` and
-// returns "" when it parses. A missing bash is reported as an error —
-// fail closed, the stance requireMake takes for the Makefile
-// expansion: a run that skipped the check would be a green pass that
-// proved nothing.
+// A missing bash is reported as an error — fail closed, the stance
+// requireMake takes for the Makefile expansion: a run that skipped
+// the check would be a green pass that proved nothing.
 func bashSyntaxError(script string) string {
 	cmd := exec.Command("bash", "-n")
 	cmd.Stdin = strings.NewReader(script)
@@ -265,10 +194,8 @@ func bashSyntaxError(script string) string {
 	return fmt.Sprintf("could not run bash -n: %v", err)
 }
 
-// checkSelfTestContract asserts the whole contract and returns every
-// violation it finds. It takes the workflow's bytes so the mutation
-// test can feed deliberate breaks; the real-files test passes the
-// placed workflow readPlacedWorkflow resolves.
+// checkSelfTestContract asserts the whole contract, returning every
+// violation it finds.
 func checkSelfTestContract(body string) []string {
 	var violations []string
 	addf := func(format string, args ...any) {
@@ -415,9 +342,6 @@ func checkSelfTestContract(body string) []string {
 	return violations
 }
 
-// TestSelfTestContractHolds pins the self-test workflow — the placed
-// file readPlacedWorkflow resolves — to the failure-cleanup
-// contract.
 func TestSelfTestContractHolds(t *testing.T) {
 	body, err := readPlacedWorkflow(selfTestStagedPath, selfTestPlacedPath)
 	if err != nil {
@@ -432,9 +356,7 @@ func TestSelfTestContractHolds(t *testing.T) {
 // check asserts actually bites: each case is a deliberate break of
 // the workflow readPlacedWorkflow serves — the real file, not a
 // fixture, so the mutations cannot drift from what they guard — and
-// the check must refuse it naming the broken invariant. A case whose
-// anchors no longer match the file is caught too, so the table's
-// anchors cannot rot silently.
+// the check must refuse it naming the broken invariant.
 func TestSelfTestContractMutations(t *testing.T) {
 	body, err := readPlacedWorkflow(selfTestStagedPath, selfTestPlacedPath)
 	if err != nil {
@@ -615,16 +537,13 @@ func TestSelfTestVerifyConfinement(t *testing.T) {
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 
-	// The step fails with the tool's own exit status.
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) || ee.ExitCode() != stubStatus {
 		t.Errorf("the step must fail with the stub's own exit status %d (GitHub records it as the failed step outcome), err=%v, output:\n%s", stubStatus, err, out)
 	}
-	// Nothing from the tool reaches the step log.
 	if len(out) != 0 {
 		t.Errorf("the step log must stay empty — the tool's output is published before the diagnostics step has checked it; output:\n%s", out)
 	}
-	// Both output streams land in the runner-local capture.
 	capture, err := os.ReadFile(filepath.Join(dir, "sabotage-verify.log"))
 	if err != nil {
 		t.Fatalf("reading the capture the diagnostics step checks: %v", err)
@@ -701,10 +620,6 @@ func TestSelfTestDiagnosticsScript(t *testing.T) {
 				"listing nodes: " + apiError + "\n" +
 				"verification failed\n",
 			want: "failure diagnostics hold: one FAIL row binds cluster " + prefix + "-1",
-			// The success branch prints its fixed line alone: the
-			// matched row, the other rows, and the API error quoted
-			// from the cluster all stay in the runner-local file —
-			// none of it carries a blocked credential marker.
 			forbid: []string{
 				prefix + "-1-control-plane",
 				prefix + "-2  layer:node-labels",
@@ -713,12 +628,6 @@ func TestSelfTestDiagnosticsScript(t *testing.T) {
 			},
 		},
 		{
-			// The old two-grep assert accepted this: a FAIL row for
-			// the cluster with an unrelated detail, and the missing
-			// label on ANOTHER cluster's row. One row must carry all
-			// the evidence or the assert refuses — with a fixed
-			// reason; the old branch replayed the whole capture
-			// here, publishing the API error below unchecked.
 			name: "a split match does not satisfy the assert",
 			log: "CLUSTER  CHECK  STATUS  DETAIL\n" +
 				prefix + "-1  layer:node-labels  FAIL  listing nodes: " + apiError + "\n" +
@@ -895,9 +804,6 @@ exit "$(cat "$STUB_STATE/curl-rc")"
 		t.Fatal(err)
 	}
 
-	// runLeg runs one leg script with a fresh stub state and returns
-	// its combined output, the state dir (the stubs' records live
-	// there), and its exit error.
 	runLeg := func(t *testing.T, script string, state map[string]string) (string, string, error) {
 		t.Helper()
 		stateDir := t.TempDir()
@@ -948,11 +854,6 @@ exit "$(cat "$STUB_STATE/curl-rc")"
 		return state
 	}
 
-	// stubWant names a file the stubs recorded under the state dir
-	// and a substring it must carry: the records hold what the leg
-	// actually passed the tools (argv, and the created manifest on
-	// stdin), so a case pins the cluster context, the manifest
-	// fields, and the probed URL.
 	type stubWant struct {
 		record string
 		want   string
@@ -1055,10 +956,9 @@ exit "$(cat "$STUB_STATE/curl-rc")"
 			forbid:   []string{"junk; rm -rf"},
 		},
 		{
-			// The old grep -Eq accepted this: each line matched the
-			// IPv4 pattern, so the whole two-line value passed the
-			// check, was echoed, and would have been interpolated
-			// into the next leg's manifest.
+			// Each line matches the IPv4 pattern, so a per-line
+			// check passes the whole two-line value — which is then
+			// echoed and interpolated into the next leg's manifest.
 			name:     "a multi-line assigned address is refused unpublished",
 			script:   runnerScript,
 			state:    merge(map[string]string{"svc-ip": stubIP + "\n98.7.6.5"}),

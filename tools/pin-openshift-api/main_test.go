@@ -12,9 +12,8 @@ import (
 	"testing"
 )
 
-// fakeTransport answers the GitHub API request without dialing,
-// recording each request's URL and Authorization header. redirect,
-// when set, is served once as the first response's Location.
+// fakeTransport answers without dialing; redirect, when set, is
+// served once as the first response's Location.
 type fakeTransport struct {
 	status   int
 	body     string
@@ -50,10 +49,6 @@ func (f *fakeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// TestResolveCommitGitHubToken pins the commit lookup's token
-// contract: a token from the environment is attached as the
-// request's Bearer header, forwarded only to the exact https API
-// origin, and no failure path ever echoes it.
 func TestResolveCommitGitHubToken(t *testing.T) {
 	const marker = "ghp-RESOLVE-TEST-MARKER-7c1e44"
 	// A pseudo-version: the lookup resolves its 12-hex suffix, and the

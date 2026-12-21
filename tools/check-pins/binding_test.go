@@ -14,9 +14,7 @@ import (
 // payload's image-references map the components, and both layers'
 // deployed pins equal their components — current, naming the tracked
 // version, the payload digest, both layers, and the unbound
-// kube-rbac-proxy evidence. Exactly the three protocol requests run:
-// the OKD graph, the scos-release payload manifest, the
-// image-references layer.
+// kube-rbac-proxy evidence.
 func TestCheckDeployedPayloadBindingCurrent(t *testing.T) {
 	fixture := newOKDFixture(t, trackedPayloadLayer())
 	deployedSCA := fixtureDeployedPin(fixtureServiceCADigest)
@@ -50,10 +48,8 @@ func TestCheckDeployedPayloadBindingCurrent(t *testing.T) {
 // The re-pin-pending state: the layers deploy pins the tracked
 // payload does not carry (the fixture plays the origin-CI shape), so
 // the entry drifts advisively with one detail per layer naming both
-// digests. This is today's live state — origin CI 5.2 pins against
-// the OKD payload's components — and the drift must name each layer
-// separately so the coupled re-pin's review can see exactly which
-// layer is unbound.
+// digests — the drift must name each layer separately so the
+// coupled re-pin's review can see exactly which layer is unbound.
 func TestCheckDeployedPayloadBindingDriftsWhileTheLayersDeployOtherPins(t *testing.T) {
 	fixture := newOKDFixture(t, trackedPayloadLayer())
 	deployedSCA := fixtureDeployedPin(strings.Repeat("c", 64))
@@ -128,11 +124,6 @@ func TestCheckDeployedPayloadBindingNamesOnlyTheUnboundLayer(t *testing.T) {
 	}
 }
 
-// TestCheckDeployedPayloadBindingUnknownShapes pins the ambiguity
-// discipline: a tracked version absent from the graph, one version
-// string carrying two payloads, and a payload missing a component
-// are all unknown results naming the broken invariant — never a
-// guess, never drift.
 func TestCheckDeployedPayloadBindingUnknownShapes(t *testing.T) {
 	fixture := newOKDFixture(t, trackedPayloadLayer())
 	missingComponent := layerWithTags(
@@ -249,12 +240,6 @@ func TestCheckDeployedPayloadBindingRefusesAnUnrecordedPayload(t *testing.T) {
 	}
 }
 
-// TestCheckDeployedPayloadBindingRefusesBrokenConstants pins the
-// structural failures: a tracked channel that is not a stable-<minor>
-// name, a tracked version outside the OKD stable grammar, or a
-// deployed pin without a well-formed sha256 digest fails the run
-// before any request is issued — the binding never compares against
-// a shape it cannot parse, and never touches the network first.
 func TestCheckDeployedPayloadBindingRefusesBrokenConstants(t *testing.T) {
 	empty := bindingTestClient(&fakeTransport{})
 	if _, err := checkDeployedPayloadBindingAgainst(context.Background(), empty, "fast-5.0", payload.TrackedVersion, okdPayloadRefPrefix+"sha256:"+strings.Repeat("a", 64),

@@ -12,9 +12,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The shas the stubs report: the event commit the harness pins as
-// GITHUB_SHA (what the run built), the commit a moved tag is
-// re-pointed to, and the tag object an annotated tag's ref names.
 const (
 	eventSHA  = "2468ace013579bdf2468ace013579bdf2468ace0"
 	movedSHA  = "fedcba9876543210fedcba9876543210fedcba98"
@@ -24,54 +21,16 @@ const (
 // TestReleaseAttachStep executes the release job's attach step — the
 // step that authenticates gh with the ephemeral job token — against a
 // stub gh and a stub git, proving the draft discipline as behavior,
-// not text:
-//
-//   - a release that already exists for the tag, published or draft
-//     (a tag can carry both), is refused, and no write command is
-//     ever attempted against it — including when the listing is
-//     larger than the pipe buffer and the tag appears first, the
-//     shape under which a grep -q match SIGPIPEs its own printf
-//     and pipefail reads the match as a miss (the guard's grep has
-//     no -q, so it drains the pipe and its own exit status decides);
-//   - a failed listing of the repository's releases is refused with
-//     its error shown, not read as an empty list (which would paper
-//     over auth or upstream trouble with a create);
-//   - a listing that matches the tag exactly — including a tag
-//     containing a double quote, matched literally — is refused,
-//     while near-miss names and an empty list are a missing release;
-//   - before the create, the tag is resolved on the remote through
-//     one git ls-remote for the tag's exact ref pair — the direct
-//     ref and the peeled ref (^{}, the commit an annotated tag
-//     marks; a lightweight tag has no peeled ref and its direct ref
-//     names the commit) — and must still name the event commit the
-//     run built: a moved tag (lightweight, or annotated through its
-//     peel), a failed or missing lookup, and a lookup that matched
-//     no exact ref are all refused with nothing created, while a
-//     lightweight and an annotated tag naming the built commit both
-//     proceed. The resolution must ask for the tag's own name: "#"
-//     is legal in a tag name (check-ref-format allows it), and the
-//     stub answers the #-tag's own patterns with another commit but
-//     its prefix tag's patterns with the built one — a step that
-//     stripped or re-interpreted the name (a REST path would read
-//     the "#" as a URL fragment, resolving the prefix tag instead)
-//     would accept the wrong sha and create;
-//   - a missing release becomes exactly one gh release create call
-//     carrying --draft, --verify-tag, the five release files, and
-//     the built commit in its notes;
-//   - a create failure fails the step with gh's own error passing
-//     through.
-//
-// The stubs never touch the network; the step script is the real
-// one parsed out of the real workflow file, and the tag matching
+// not text. The stubs never touch the network; the step script is the
+// real one parsed out of the real workflow file, and the tag matching
 // the script performs is the script's own — the stubs only supply
-// data: the listing shape gh api --paginate --jq '.[].tag_name'
-// prints (one raw tag_name per line), and the "<sha>\t<ref>" lines
-// git ls-remote prints (verified read-only: cli/cli's v2.60.0 is a
-// lightweight tag whose single ref names its commit; git/git's
-// v2.45.0 is annotated, its direct ref naming the tag object and
-// its peeled ref the commit; a #-tag pattern matches nothing on
-// cli/cli and ls-remote exits 2 — while the same name through gh
-// api's REST path resolves the prefix tag's ref).
+// data shapes verified read-only: gh api --paginate --jq
+// '.[].tag_name' prints one raw tag_name per line (cli/cli's v2.60.0
+// is a lightweight tag; git/git's v2.45.0 is annotated, its direct
+// ref naming the tag object and its peeled ref the commit), git
+// ls-remote prints "<sha>\t<ref>" lines, and a #-tag pattern matches
+// nothing on cli/cli while the same name through gh api's REST path
+// resolves the prefix tag's ref.
 func TestReleaseAttachStep(t *testing.T) {
 	_, body := resolveWorkflow(t)
 	var wf workflowShape
@@ -251,12 +210,9 @@ func TestReleaseAttachStep(t *testing.T) {
 			if tag == "" {
 				tag = "v9.9.9"
 			}
-			// Every case that passes the listing resolves the tag
-			// exactly once, through git, asking for the tag's exact
-			// ref pair by its full name — special characters
-			// included. The env config that authenticates the real
-			// request is invisible here on purpose: it must never
-			// reach the arguments.
+			// The env config that authenticates the real request is
+			// invisible here on purpose: it must never reach the
+			// arguments.
 			gitLines := nonEmpty(strings.Split(strings.TrimSpace(gitLog), "\n"))
 			if tc.git == "" {
 				if len(gitLines) != 0 {
@@ -305,27 +261,17 @@ func TestReleaseAttachStep(t *testing.T) {
 	}
 }
 
-// attachCase is one attach-step scenario: the pushed tag, and the
-// stub gh's and stub git's behavior for each kind of call the step
-// makes.
 type attachCase struct {
-	name     string // the scenario's name
-	refName  string // the pushed tag; empty means v9.9.9
-	list     string // the stub gh's release-listing behavior
-	git      string // the stub git's tag-resolution behavior; empty means the step must not get that far
-	create   string // the stub gh's gh release create behavior
-	wantFail bool   // the step must exit non-zero
+	name     string
+	refName  string // empty means v9.9.9
+	list     string // the stub gh's listing behavior
+	git      string // empty means the step must not get that far
+	create   string // the stub gh's release create behavior
+	wantFail bool
 	wantErr  string // a substring of the step's stderr when it fails
 	calls    int    // the exact number of gh invocations allowed
 }
 
-// runAttachStep runs the attach step's script under bash in a scratch
-// directory that holds the five release files, with a stub gh and a
-// stub git first on PATH. The stubs record every invocation (argv on
-// one line) to the logs the test reads, and behave per the case's
-// list/git/create modes. It returns the step's stderr, the gh
-// invocation log, the git invocation log, and the step's error (nil
-// on success).
 func runAttachStep(t *testing.T, script string, tc attachCase) (string, string, string, error) {
 	t.Helper()
 	refName := tc.refName

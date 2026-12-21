@@ -11,9 +11,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/testscratch"
 )
 
-// TestMain keeps this suite hermetic against the ambient scratch
-// environment (umask 002, a policy-refused TMPDIR chain). See
-// internal/testscratch.
 func TestMain(m *testing.M) {
 	testscratch.Main(m)
 }
@@ -55,20 +52,18 @@ func TestParseFlagsCountPath(t *testing.T) {
 	}
 }
 
-// TestParseFlagsRejectsUnknownFlags pins the flag-set's own refusal:
-// an unknown flag is a parse error, not a silently ignored one.
 func TestParseFlagsRejectsUnknownFlags(t *testing.T) {
 	if _, err := parseFlags([]string{"--nope"}, io.Discard); err == nil {
 		t.Error("parseFlags accepted an unknown flag")
 	}
 }
 
-// TestParseFlagsHelpPrintsUsageAndReturnsHelp pins the restored help
-// path: -h prints the usage to the writer the caller chooses and
-// returns flag.ErrHelp — which main turns into a successful exit
-// before anything deploys. The regression it pins: a discarded
-// flag-set output turned the same request into "flag: help requested"
-// and exit 1.
+// TestParseFlagsHelpPrintsUsageAndReturnsHelp pins the help path:
+// -h prints the usage to the writer the caller chooses and returns
+// flag.ErrHelp — which main turns into a successful exit before
+// anything deploys. The regression it pins: a discarded flag-set
+// output turned the same request into "flag: help requested" and
+// exit 1.
 func TestParseFlagsHelpPrintsUsageAndReturnsHelp(t *testing.T) {
 	var usage bytes.Buffer
 	cfg, err := parseFlags([]string{"-h"}, &usage)

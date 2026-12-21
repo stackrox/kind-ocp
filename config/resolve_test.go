@@ -190,7 +190,6 @@ func TestLoadFileRejectsTrailingDocuments(t *testing.T) {
 	if _, err := Resolve(Flags{ConfigPath: strPtr(file)}, Env{}); err == nil {
 		t.Fatal("expected an error for a config file with two YAML documents")
 	}
-	// A single document, comments, and a trailing newline stay valid.
 	file = writeConfig(t, "# comment\ncount: 2\n\n")
 	if _, err := Resolve(Flags{ConfigPath: strPtr(file)}, Env{}); err != nil {
 		t.Fatalf("single-document file must load: %v", err)
@@ -279,8 +278,6 @@ clusters:
 	if got := cfg.WorkersFor("kind-ocp-1"); got != 1 {
 		t.Errorf("cluster 1 workers = %d, want 1 (the override)", got)
 	}
-	// An explicit workers: 0 is indistinguishable from an omitted
-	// entry — 0 IS the default, unlike count, where 0 is invalid.
 	if got := cfg.WorkersFor("kind-ocp-2"); got != 0 {
 		t.Errorf("cluster 2 workers = %d, want 0", got)
 	}
@@ -315,8 +312,6 @@ func TestValidateCreateWorkersBound(t *testing.T) {
 		}
 	}
 
-	// The bounds themselves are creatable: 0 is the default shape, the
-	// cap is the last accepted count.
 	for _, workers := range []int{0, maxWorkersPerCluster} {
 		cfg := base()
 		cfg.Clusters["p-1"] = ClusterOverride{Workers: workers}
@@ -327,8 +322,6 @@ func TestValidateCreateWorkersBound(t *testing.T) {
 }
 
 func TestResolveClusterOverrideScope(t *testing.T) {
-	// An override for a cluster outside the current count is a
-	// create-only problem: Resolve accepts it; ValidateCreate rejects it.
 	file := writeConfig(t, `
 count: 2
 clusters:
@@ -398,8 +391,6 @@ func TestValidatePrefix(t *testing.T) {
 	}
 }
 
-// A custom profile shadowing a built-in name is a create-only problem:
-// Resolve accepts it, ValidateCreate rejects it.
 func TestReservedProfileNameFailsCreateOnly(t *testing.T) {
 	file := writeConfig(t, `
 profiles:
@@ -429,8 +420,6 @@ func TestCloneIsIndependent(t *testing.T) {
 	cfg.Layers["nested"] = mustYAMLNode(t, "region: eu")
 
 	clone := cfg.Clone()
-	// Mutating the original after cloning must not affect the clone,
-	// including through the profile slices and YAML node trees.
 	cfg.Prefix = "other"
 	cfg.Count = 9
 	cfg.Clusters["p-1"] = ClusterOverride{Profile: "full"}
@@ -507,8 +496,6 @@ layers:
 		}
 	}
 
-	// Aliases in two layer entries share one target node, so their
-	// clones must share one new cloned target.
 	first, second := clone.Layers["alias-one"], clone.Layers["alias-two"]
 	if first.Alias == nil || first.Alias != second.Alias {
 		t.Fatalf("aliases in two layer entries must share one cloned target, got %p and %p", first.Alias, second.Alias)
@@ -517,7 +504,6 @@ layers:
 		t.Fatal("the shared cloned target is a node of the original")
 	}
 
-	// Ordinary aliases still resolve through the clone.
 	var shared struct {
 		First, Second, Third struct {
 			Version string `yaml:"version"`
@@ -531,7 +517,6 @@ layers:
 		t.Errorf("references decoded through the clone = %+v, want v1 at every reference", shared)
 	}
 
-	// The shared cloned target carries the anchor's content.
 	var viaAlias struct {
 		First struct {
 			Version string `yaml:"version"`

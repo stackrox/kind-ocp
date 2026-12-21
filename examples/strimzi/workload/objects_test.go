@@ -13,16 +13,6 @@ import (
 	"github.com/stackrox/kind-ocp/examples/strimzi/strimizipins"
 )
 
-// The rendering tests pin the workload layer's object contract: the
-// source's cross-cluster listener (PLAINTEXT nodeport advertising the
-// cluster-1 node's address), the targets' internal-only listeners, the
-// kind-scale node pools, MirrorMaker 2's single-replication shape, the
-// exposure invariants (no route, ingress, or loadbalancer listener and
-// no Route objects anywhere — the Route API is absent by design), and
-// the render invariant of the refused-spec-field table: no rendered
-// object carries a path the table refuses (§10). No cluster is
-// touched.
-
 // wireForm re-reads one rendered object through its JSON wire form,
 // decoded the way the dynamic client decodes the bytes the API server
 // returns (apimachinery's JSON: integral numbers arrive as int64, not
@@ -41,7 +31,6 @@ func wireForm(t *testing.T, obj *unstructured.Unstructured) *unstructured.Unstru
 	return &out
 }
 
-// sourceFixture is the source cluster's rendered workload in wire form.
 func sourceFixture(t *testing.T) (kafka, pool *unstructured.Unstructured) {
 	t.Helper()
 	objs := sourceObjects(netip.MustParseAddr("172.18.0.2"))
@@ -51,7 +40,6 @@ func sourceFixture(t *testing.T) (kafka, pool *unstructured.Unstructured) {
 	return wireForm(t, objs[0]), wireForm(t, objs[1])
 }
 
-// targetFixture is one target cluster's Kafka workload in wire form.
 func targetFixture(t *testing.T) (kafka, pool *unstructured.Unstructured) {
 	t.Helper()
 	objs := targetObjects()
@@ -61,10 +49,8 @@ func targetFixture(t *testing.T) (kafka, pool *unstructured.Unstructured) {
 	return wireForm(t, objs[0]), wireForm(t, objs[1])
 }
 
-// listener is one rendered Kafka listener in wire form.
 type listener map[string]any
 
-// renderedListeners reads a Kafka CR's listeners in wire form.
 func renderedListeners(t *testing.T, kafka *unstructured.Unstructured) []listener {
 	t.Helper()
 	raw, _, err := unstructured.NestedSlice(kafka.Object, "spec", "kafka", "listeners")
@@ -86,14 +72,11 @@ func renderedListeners(t *testing.T, kafka *unstructured.Unstructured) []listene
 }
 
 // TestSourceKafkaPinsTheCrossClusterListener pins the source's shape:
-// the pinned Kafka version, the internal PLAINTEXT listener every
-// on-cluster client dials, and the nodeport-type PLAINTEXT listener
-// whose single broker advertises the cluster-1 control-plane node's
-// address with pinned NodePorts — the address every target's
-// MirrorMaker 2 dials, so broker advertisement never depends on the
-// operator's own node-address selection (§10). The single-broker
-// config pins every replication factor to one and topic
-// auto-creation off, and no entity-operator stanza is rendered.
+// the nodeport-type PLAINTEXT listener whose single broker advertises
+// the cluster-1 control-plane node's address with pinned NodePorts —
+// the address every target's MirrorMaker 2 dials, so broker
+// advertisement never depends on the operator's own node-address
+// selection (§10).
 func TestSourceKafkaPinsTheCrossClusterListener(t *testing.T) {
 	kafka, _ := sourceFixture(t)
 	if kafka.GetKind() != "Kafka" || kafka.GetName() != SourceName || kafka.GetNamespace() != olm.OperatorNamespace {
@@ -168,11 +151,8 @@ func TestSourceKafkaPinsTheCrossClusterListener(t *testing.T) {
 	}
 }
 
-// TestNodePoolsRunKindScaleKRaftNodes pins the node pools' shape: KRaft
-// combined mode (one node holding both roles), ephemeral storage, one
-// replica, and the kind-scale requests and JVM heap — the pod-shaping
-// the 1.x API moved onto the pool. The strimzi.io/cluster label binds
-// each pool to its Kafka cluster.
+// TestNodePoolsRunKindScaleKRaftNodes pins the node pools' shape —
+// the pod-shaping the 1.x API moved onto the pool.
 func TestNodePoolsRunKindScaleKRaftNodes(t *testing.T) {
 	for _, tc := range []struct {
 		cluster string
@@ -239,13 +219,10 @@ func TestTargetKafkaIsInternalOnly(t *testing.T) {
 }
 
 // TestMirrorMaker2ReplicatesFromTheSource pins MirrorMaker 2's shape:
-// single replica, the pinned Kafka Connect version, its internal
-// topics on its own target cluster at single replication (one broker),
-// and its source connector reading the source's cross-cluster
-// bootstrap endpoint with the short topic refresh the readiness proof
-// needs (the run-unique topic is created after the workload is Ready)
-// and the offset-syncs topic pinned to its own target — never shared
-// on the source at N>2.
+// single replica, the pinned Kafka Connect version, and its source
+// connector reading the source's cross-cluster bootstrap endpoint with
+// the short topic refresh the readiness proof needs (the run-unique
+// topic is created after the workload is Ready).
 func TestMirrorMaker2ReplicatesFromTheSource(t *testing.T) {
 	const endpoint = "172.18.0.2:32100"
 	mirror := wireForm(t, mirrorMaker2(endpoint))
@@ -294,12 +271,6 @@ func TestMirrorMaker2ReplicatesFromTheSource(t *testing.T) {
 	}
 }
 
-// TestNoExternalExposureAnywhere pins the exposure invariants across
-// every object the workload layer renders, for every cluster role: no
-// listener of type route, ingress, or loadbalancer (the Route API is
-// absent by design on this substrate; a nodeport on the shared kind
-// network is the only cross-cluster transport), and no object of a
-// kind that exposes externally (Route, Ingress).
 func TestNoExternalExposureAnywhere(t *testing.T) {
 	source := sourceObjects(netip.MustParseAddr("172.18.0.2"))
 	target := targetObjects()
@@ -339,9 +310,6 @@ func TestNoExternalExposureAnywhere(t *testing.T) {
 // time; this assertion is the armor that keeps a future renderer
 // change honest.
 func TestRefusedSpecPathsCarryThePolicies(t *testing.T) {
-	// The rendered objects carry no refused field: the renders are
-	// this package's own content, so this is where the invariant
-	// lives, not in the deploy path.
 	for _, objs := range [][]*unstructured.Unstructured{
 		sourceObjects(netip.MustParseAddr("172.18.0.2")),
 		targetObjects(),
@@ -372,9 +340,8 @@ func TestRefusedSpecPathsCarryThePolicies(t *testing.T) {
 	}
 	internal := map[string]any{"listeners": []any{map[string]any{"name": "plain", "port": 9092, "type": "internal", "tls": false}}}
 
-	// The stanza's presence is the enabling — an empty map is refused
-	// like a filled one — and the live refusal, the table's one
-	// production face, carries §10's enabling note beside the remedy.
+	// The live refusal — the table's one production face — carries
+	// §10's enabling note beside the remedy.
 	enabling := kafka("future", map[string]any{
 		"kafka":          internal,
 		"entityOperator": map[string]any{},

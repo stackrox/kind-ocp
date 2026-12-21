@@ -117,8 +117,6 @@ func TestAssembleWithMirrorOverrides(t *testing.T) {
 	}
 }
 
-// inlineCSV decodes the stream's inline bundle objects and returns the
-// one ClusterServiceVersion.
 func inlineCSV(t *testing.T, stream string) map[string]any {
 	t.Helper()
 	dec := json.NewDecoder(strings.NewReader(stream))

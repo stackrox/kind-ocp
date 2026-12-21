@@ -129,8 +129,6 @@ func TestMutateReview(t *testing.T) {
 		if err := json.Unmarshal(patch, &ops); err != nil {
 			t.Fatalf("the patch is not a JSON Patch: %v", err)
 		}
-		// The pod carries no securityContext: the patch creates it,
-		// then assigns the three fields.
 		if len(ops) != 4 || ops[0].Path != "/spec/securityContext" {
 			t.Fatalf("patch ops = %+v, want the securityContext created then three fields assigned", ops)
 		}
@@ -172,9 +170,6 @@ func TestMutateReview(t *testing.T) {
 	})
 }
 
-// The HTTP layer is thin; these pin its contract: health for the
-// probe, POST-only mutation, and 400 — never a silent allow — for a
-// bad body.
 func TestServeMutation(t *testing.T) {
 	server := httptest.NewServer(webhookHandler(1001))
 	defer server.Close()

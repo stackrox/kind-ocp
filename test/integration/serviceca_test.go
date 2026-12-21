@@ -13,15 +13,14 @@ import (
 	"github.com/stackrox/kind-ocp/kindocp"
 )
 
-// TestServiceCALayer is the service-serving-cert roadmap item's
-// increment 2: the service-ca layer on a default full-profile cluster,
-// wiring the real origin service-ca-operator CVO-less (everything
-// beyond its own manifests applied by the layer, no
-// cluster-version-operator). Its Verify check proves the annotation
-// contract live: an annotated Service's minted secret chaining to the
-// published CA, and an annotated ConfigMap's injected bundle anchoring
-// it, both cryptographically, from a fixture namespace removed before
-// returning.
+// TestServiceCALayer runs the service-ca layer on a default
+// full-profile cluster, wiring the real origin service-ca-operator
+// CVO-less (everything beyond its own manifests applied by the
+// layer, no cluster-version-operator). Its Verify check proves the
+// annotation contract live: an annotated Service's minted secret
+// chaining to the published CA, and an annotated ConfigMap's injected
+// bundle anchoring it, both cryptographically, from a fixture
+// namespace removed before returning.
 //
 // No layer settings are set — the cluster is created exactly as a
 // consumer's `create --profile full` would be: scc-admission's default
@@ -54,17 +53,15 @@ func TestServiceCALayer(t *testing.T) {
 	}
 
 	// Every check passes and every registered layer's check ran —
-	// presence, not just absence of failures. layer:service-ca is the
-	// increment's own proof, run by the same code `verify` runs.
+	// presence, not just absence of failures.
 	results, err := client.Verify(ctx, []string{records[0].Name})
 	if err != nil {
 		t.Fatalf("verify (profile %s): %v", cfg.Profile, err)
 	}
 	requireAllPassAndLayerChecks(t, results, reg.Names(), "after the service-ca layer")
 
-	// The increment's record, read directly: the operator's own verdict
-	// on its CVO-less run — Available=True and Degraded=False, both
-	// explicit.
+	// The operator's own verdict on its CVO-less run, read directly:
+	// Available=True and Degraded=False, both explicit.
 	kubeconfig, err := client.Kubeconfig(ctx, records[0].Name)
 	if err != nil {
 		t.Fatalf("kubeconfig for %s: %v", records[0].Name, err)

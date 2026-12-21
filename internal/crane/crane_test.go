@@ -8,10 +8,6 @@ import (
 	"testing"
 )
 
-// The workspace and writer tests are hermetic: no crane is built, no
-// network is touched, and the environment fixtures carry hostile
-// credentials the subprocess boundary must not pass through.
-
 // leakingDockerConfig is a Docker config carrying a usable credential
 // for quay.io and a custom HTTP header, the material the crane
 // subprocess must never see.
@@ -119,10 +115,6 @@ func TestChildEnvBlocksInheritedCredentials(t *testing.T) {
 	}
 }
 
-// TestNewCmdRunsCraneInTheIsolatedEnvironment pins the wiring: the
-// command carries the isolated credential environment — not the
-// process's own, which would inherit the hostile variables this test
-// sets.
 func TestNewCmdRunsCraneInTheIsolatedEnvironment(t *testing.T) {
 	for _, entry := range hostileParentEnv(t) {
 		name, value, _ := strings.Cut(entry, "=")
@@ -158,9 +150,6 @@ func TestNewCmdRunsCraneInTheIsolatedEnvironment(t *testing.T) {
 	}
 }
 
-// TestWriteManifestsWritesAndCleans pins the writer's happy path: a
-// re-run with unchanged content is a no-op, and a file the new set no
-// longer carries is removed.
 func TestWriteManifestsWritesAndCleans(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "manifests")
 	summary, err := WriteManifests(dir, map[string][]byte{"a.yaml": []byte("a: 1\n")})
@@ -174,12 +163,10 @@ func TestWriteManifestsWritesAndCleans(t *testing.T) {
 		t.Errorf("a.yaml = %q %v, want the written content", got, err)
 	}
 
-	// Unchanged content: a no-op that still counts.
 	if summary, err = WriteManifests(dir, map[string][]byte{"a.yaml": []byte("a: 1\n")}); err != nil || summary.Files != 1 {
 		t.Errorf("rewriting unchanged content = %d files, %v; want the no-op", summary.Files, err)
 	}
 
-	// A stale file is removed; a non-YAML file is not.
 	if err := os.WriteFile(filepath.Join(dir, "b.yaml"), []byte("b: 2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -197,9 +184,6 @@ func TestWriteManifestsWritesAndCleans(t *testing.T) {
 	}
 }
 
-// TestWriteManifestsRefusesUnsafeNames pins the write gate: the
-// refusal must come before anything is written — not even the
-// directory may appear.
 func TestWriteManifestsRefusesUnsafeNames(t *testing.T) {
 	for _, name := range []string{
 		"sub/dir.yaml",   // a subdirectory the embed would drop
@@ -218,8 +202,7 @@ func TestWriteManifestsRefusesUnsafeNames(t *testing.T) {
 	}
 }
 
-// TestDedupe pins the helper the effective-reference verification
-// depends on: first-occurrence order without duplicates.
+// Dedupe backs the effective-reference verification.
 func TestDedupe(t *testing.T) {
 	deduped := Dedupe([]string{"a", "b", "a", "c", "b"})
 	if strings.Join(deduped, ",") != "a,b,c" {

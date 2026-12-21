@@ -28,20 +28,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/testscratch"
 )
 
-// The proof tests sit over one fake execer and, separately, over real
-// HTTP servers for the two boundaries the execer abstracts. The
-// scenario tests build the cluster face directly and swap in the fake
-// execer, pinning everything above the exec boundary: the argv each
-// tool call passes, the stdin the producer sends, the retry and
-// comparison semantics of the consume wait. The discovery and exec
-// transport tests then drive the real client paths against HTTP
-// servers — the fake apiserver for the broker-pod discovery, and
-// stalling and redirecting servers for the exec subresource's SPDY
-// upgrade, which no fake apiserver can speak. No Docker, no network.
-
-// TestMain keeps this suite hermetic against the ambient scratch
-// environment (umask 002, a policy-refused TMPDIR chain). See
-// internal/testscratch.
 func TestMain(m *testing.M) {
 	testscratch.Main(m)
 }
@@ -71,8 +57,6 @@ func testCluster(pod string, fake *fakeExecer) *cluster {
 	return &cluster{pod: pod, exec: fake.exec}
 }
 
-// execCall is one recorded exec: the pod it ran in, the argv it
-// passed, and the stdin it sent.
 type execCall struct {
 	pod   string
 	argv  []string
@@ -113,7 +97,6 @@ func (f *fakeExecer) recorded() []execCall {
 	return append([]execCall(nil), f.calls...)
 }
 
-// quietLog drops the proof's progress lines.
 func quietLog() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
@@ -128,10 +111,9 @@ func boundedCtx(t *testing.T) context.Context {
 }
 
 // TestNewRunMintsRunUniqueWellFormedIdentity pins the proof's
-// identity: every run's topic and messages are unique to it, the
-// message set is the bounded count, and every payload is printable
-// single-line synthetic bytes — the line framing the producer's stdin
-// and the consumer's stdout share depends on it.
+// identity: every run's payload is printable single-line synthetic
+// bytes — the line framing the producer's stdin and the consumer's
+// stdout share depends on it.
 func TestNewRunMintsRunUniqueWellFormedIdentity(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 8; i++ {
@@ -167,11 +149,9 @@ func TestNewRunMintsRunUniqueWellFormedIdentity(t *testing.T) {
 }
 
 // TestProduceCreatesTopicExplicitlyThenProduces pins the source half
-// of the gate: the run-unique topic is created explicitly (with
-// auto-creation off, a producer alone cannot bring a topic into
-// being), then the bounded message set is produced through the
-// source's internal listener, both as a direct argv with the messages
-// on stdin — no shell anywhere.
+// of the gate: with auto-creation off, a producer alone cannot bring
+// a topic into being, so the run-unique topic is created explicitly
+// before the bounded message set is produced.
 func TestProduceCreatesTopicExplicitlyThenProduces(t *testing.T) {
 	fake := &fakeExecer{}
 	c := testCluster("source-kafka-0", fake)
@@ -218,9 +198,6 @@ func TestProduceCreatesTopicExplicitlyThenProduces(t *testing.T) {
 	}
 }
 
-// TestProduceFailureCarriesTheToolsOutput pins the produce failure
-// path: a tool call that fails names the phase and carries the tool's
-// own output, so the error is diagnosable without a re-run.
 func TestProduceFailureCarriesTheToolsOutput(t *testing.T) {
 	fake := &fakeExecer{respond: func(_ context.Context, _ int, _ execCall, _, stderr io.Writer) error {
 		_, _ = io.WriteString(stderr, "Connection to broker timed out")
@@ -239,11 +216,6 @@ func TestProduceFailureCarriesTheToolsOutput(t *testing.T) {
 	}
 }
 
-// TestConsumeReadsExactlyThisRunFromTheTargetsOwnKafka pins the
-// target half of the gate: the consumer reads the mirrored topic name
-// from the target's own bootstrap service, from the beginning, with
-// the idle exit the budgets carry, and the proof passes only on
-// exactly this run's messages.
 func TestConsumeReadsExactlyThisRunFromTheTargetsOwnKafka(t *testing.T) {
 	run, err := newRun()
 	if err != nil {
@@ -280,10 +252,6 @@ func TestConsumeReadsExactlyThisRunFromTheTargetsOwnKafka(t *testing.T) {
 	}
 }
 
-// TestConsumeRetriesUntilComplete pins the bounded wait's retry
-// shape: a partial read holds the wait and a fresh consumer exec
-// re-reads the topic from the beginning, so the attempt that completes
-// the set is the one that passes the proof.
 func TestConsumeRetriesUntilComplete(t *testing.T) {
 	run, err := newRun()
 	if err != nil {
@@ -330,11 +298,6 @@ func TestConsumeToleratesDuplicateLines(t *testing.T) {
 	}
 }
 
-// TestConsumeRefusesForeignMessages pins the exactness rule's foreign
-// half: a message this run never produced, read from the target's own
-// Kafka under this run's topic, fails the proof counting the foreign
-// messages — never echoing their contents, which are arbitrary
-// foreign data.
 func TestConsumeRefusesForeignMessages(t *testing.T) {
 	run, err := newRun()
 	if err != nil {
@@ -361,9 +324,6 @@ func TestConsumeRefusesForeignMessages(t *testing.T) {
 	}
 }
 
-// TestConsumeNamesMissingMessagesAtTimeout pins the exactness rule's
-// missing half: a target cluster that never serves this run's
-// messages fails the bounded wait naming the messages it is missing.
 func TestConsumeNamesMissingMessagesAtTimeout(t *testing.T) {
 	run, err := newRun()
 	if err != nil {
@@ -410,9 +370,6 @@ func TestConsumeRefusesOutputFromAFailedCall(t *testing.T) {
 	}
 }
 
-// TestConsumeBoundsEveryAttempt pins the per-call bound: a consumer
-// that never exits on its own is cut at the call budget, and the wait
-// still ends at its own.
 func TestConsumeBoundsEveryAttempt(t *testing.T) {
 	run, err := newRun()
 	if err != nil {
@@ -460,10 +417,6 @@ func TestConsumeRequiresThisRunsResult(t *testing.T) {
 	}
 }
 
-// TestCompareMessages pins the comparison the proof's exactness rule
-// rests on: met only when every expected message is present and
-// nothing foreign arrived, with the gap named otherwise — this run's
-// own missing messages quoted, foreign messages counted only.
 func TestCompareMessages(t *testing.T) {
 	expected := []string{"m1", "m2", "m3"}
 	for _, tc := range []struct {
@@ -526,9 +479,6 @@ func TestMessageLinesPreservesPayloads(t *testing.T) {
 	}
 }
 
-// TestToolOutputClipsAndPrefersStderr pins the failure-output helper:
-// stderr is the evidence, stdout stands in when stderr is empty, and
-// a long output is clipped to an error message's size.
 func TestToolOutputClipsAndPrefersStderr(t *testing.T) {
 	empty := &syncBuffer{}
 	if got := toolOutput(empty, empty); got != "" {
@@ -610,8 +560,7 @@ func TestConsumeRefusesACutRead(t *testing.T) {
 // fakeAPIServer is an in-memory apiserver carrying the two read
 // surfaces the proof's cluster discovery touches: the node pool's
 // object (its status carries the label selector) and the pod
-// collection that selector lists, filtered the way the real apiserver
-// filters it.
+// collection that selector lists.
 type fakeAPIServer struct {
 	server *httptest.Server
 
@@ -631,7 +580,6 @@ func newFakeAPIServer(t *testing.T) *fakeAPIServer {
 	return api
 }
 
-// servePool answers the pool read the broker-pod discovery makes.
 func (a *fakeAPIServer) servePool(w http.ResponseWriter, _ *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -697,7 +645,6 @@ func (a *fakeAPIServer) serveWorld(kafka, podName string) {
 	}}
 }
 
-// serveNoPods stages a pool whose selector lists nothing.
 func (a *fakeAPIServer) serveNoPods() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -729,8 +676,8 @@ func rawJSON(obj any) string {
 	return string(b)
 }
 
-// writeKubeconfig writes a kubeconfig pointing at serverURL, the same
-// shape the state store exports.
+// writeKubeconfig writes a kubeconfig in the shape the state store
+// exports.
 func writeKubeconfig(t *testing.T, serverURL string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kubeconfig")
@@ -756,10 +703,6 @@ users:
 	return path
 }
 
-// TestOpenClusterDiscoversTheBrokerPodThroughThePoolsSelector pins
-// the discovery against a real client path: the node pool's own
-// status selector lists the broker pod the proof's tools run in, and
-// a selector the pool never reported finds no pod.
 func TestOpenClusterDiscoversTheBrokerPodThroughThePoolsSelector(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.serveWorld(workload.SourceName, "source-kafka-0")
@@ -785,9 +728,6 @@ func TestOpenClusterDiscoversTheBrokerPodThroughThePoolsSelector(t *testing.T) {
 	}
 }
 
-// TestOpenClusterRefusesClusterWithoutWorkload pins the discovery's
-// refusal: a cluster without the workload layer's pool is refused
-// naming the layer, in seconds — not at a wait's timeout.
 func TestOpenClusterRefusesClusterWithoutWorkload(t *testing.T) {
 	api := newFakeAPIServer(t)
 	ctx := boundedCtx(t)
@@ -837,7 +777,7 @@ func TestOpenClusterBoundsDiscoveryOnAStalledAPIServer(t *testing.T) {
 // execTransportExecer builds the real pod execer against serverURL —
 // the same kubeconfig load and client construction openCluster does,
 // without the workload-layer discovery — so the exec transport tests
-// drive the real SPDY upgrade path.
+// drive the real SPDY upgrade path, which no fake apiserver speaks.
 func execTransportExecer(t *testing.T, serverURL string) execer {
 	t.Helper()
 	cfg, err := kube.RESTConfig(writeKubeconfig(t, serverURL))
@@ -942,9 +882,6 @@ func TestPodExecerSendsTheRealRequestAndBoundsTheUpgrade(t *testing.T) {
 	}
 }
 
-// TestPodExecerRefusesRedirects pins the exec transport's redirect
-// posture: an API server that answers the exec POST with a redirect
-// is refused — the upgrade never follows one.
 func TestPodExecerRefusesRedirects(t *testing.T) {
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Location", "/elsewhere")

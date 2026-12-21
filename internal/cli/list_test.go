@@ -51,9 +51,6 @@ func newListFixture(t *testing.T) (*cliFakeProvisioner, string) {
 			t.Fatalf("writing record %s: %v", rec.Name, err)
 		}
 	}
-	// t-2's create got far enough to cache its kubeconfig, and t-6's was
-	// left by the kubeconfig command's export; t-4's and t-5's copies
-	// stay absent.
 	kc, err := store.KubeconfigPath("t-2")
 	if err != nil {
 		t.Fatal(err)
@@ -75,10 +72,8 @@ func newListFixture(t *testing.T) (*cliFakeProvisioner, string) {
 	return prov, stateRoot
 }
 
-// TestListJSONGolden pins the JSON output's field set — a consumer
-// contract from the first release that ships it — across every cluster
-// class: key order, the RECORD column's values, layers in apply order
-// ([] never null), and the kubeconfig path (null when no state copy).
+// A consumer contract from the first release that ships it: the JSON field
+// set, key order, and [] never null hold across every cluster class.
 func TestListJSONGolden(t *testing.T) {
 	prov, stateRoot := newListFixture(t)
 	out, errOut, err := runCommand(t, prov, "list", "--prefix", "t",
@@ -234,7 +229,6 @@ func TestListRejectsInvalidOutputFormat(t *testing.T) {
 			t.Errorf("list -o %q contacted the provisioner %d times, want none (parsing failed first)", bad, prov.lists)
 		}
 	}
-	// The long spelling carries the same rejection.
 	prov, stateRoot := newListFixture(t)
 	if out, _, err := runCommand(t, prov, "list", "--prefix", "t",
 		"--state-root", stateRoot, "--output", "bogus"); err == nil || out != "" {
@@ -311,8 +305,6 @@ func TestListJSONRefusesKubeconfigPathJSONCannotCarry(t *testing.T) {
 		t.Fatalf("fixture create failed: %v", err)
 	}
 
-	// The kubeconfig command still hands out the copy, bytes and all:
-	// its stdout is not JSON, so the raw path needs no encoding.
 	kcOut, _, err := runCommand(t, prov, "kubeconfig", "t-1",
 		"--prefix", "t", "--state-root", stateRoot)
 	if err != nil {
@@ -323,7 +315,6 @@ func TestListJSONRefusesKubeconfigPathJSONCannotCarry(t *testing.T) {
 		t.Errorf("kubeconfig t-1 = %q, want the resolved path %q", got, want)
 	}
 
-	// The table never reads the kubeconfig.
 	out, _, err := runCommand(t, prov, "list", "--prefix", "t", "--state-root", stateRoot)
 	if err != nil {
 		t.Fatalf("the table must not read the kubeconfig: %v", err)

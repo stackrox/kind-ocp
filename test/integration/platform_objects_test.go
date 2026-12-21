@@ -54,18 +54,10 @@ var wantConfigMaps = []struct {
 	{"openshift-etcd", "etcd-pod", "pod.yaml"},
 }
 
-// TestCreateWithPlatformObjectsLayer exercises the platform-objects
-// layer end to end on a real Docker daemon: create with the
-// five-layer profile, verify passes, and the postconditions hold
-// independently of the layer's own Verify — both SCCs with every
-// field the CRD requires, nullable ones still null (an apply path
-// would strip them), the four control-plane ConfigMaps with their
-// data, and the status-bearing singletons carrying the statuses the
-// PoC's inline applies lost (infrastructures, clusteroperators,
-// images serve a status subresource; networks carries status in the
-// main resource). A re-run reconciles — the SCC delete+recreate path
-// included — and a deleted SCC plus a cleared Network status FAIL
-// verify naming both, converging on the next create.
+// Nullable SCC fields must survive null — an apply path would strip them —
+// and the status-bearing singletons carry the statuses inline applies
+// lose: infrastructures, clusteroperators, and images serve a status
+// subresource; networks carries status in the main resource.
 func TestCreateWithPlatformObjectsLayer(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -167,7 +159,7 @@ func TestCreateWithPlatformObjectsLayer(t *testing.T) {
 		t.Errorf("Network status.clusterNetworkMTU = %d, want 1400 (the status the main apply carries for the subresource-less kind)", mtu)
 	}
 
-	// 4. Re-running create reconciles, exercising the SCC delete+recreate
+	// Re-running create reconciles, exercising the SCC delete+recreate
 	// path live: the whole set exists, the creates report
 	// AlreadyExists, and the layer deletes and re-creates them.
 	retryRecords, err := client.Create(ctx)
@@ -193,7 +185,7 @@ func TestCreateWithPlatformObjectsLayer(t *testing.T) {
 		t.Error("the re-created restricted-v2 SCC carries no priority field; the delete+recreate did not preserve the nulls")
 	}
 
-	// 5. The tamper regressions: a deleted SCC and a cleared Network
+	// The tamper regressions: a deleted SCC and a cleared Network
 	// status FAIL verify naming both, and the next create converges
 	// them back.
 	if err := kubeClient.Dynamic.Resource(sccGVR).Delete(ctx, "privileged", metav1.DeleteOptions{}); err != nil {

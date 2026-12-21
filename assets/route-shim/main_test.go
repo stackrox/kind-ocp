@@ -4,8 +4,7 @@ package main
 // contract is the probe's — the served body on stdout and exit 0 on a
 // 2xx answer, tolerance for a connection the cluster has not finished
 // programming (a fresh NodePort refuses the first connections for
-// seconds), and no tolerance for anything else: an HTTP answer is a
-// verdict, and the retry is bounded.
+// seconds), and no tolerance for anything else.
 
 import (
 	"io"
@@ -19,8 +18,6 @@ import (
 	"time"
 )
 
-// captureStdout runs fn with os.Stdout replaced by a pipe and returns
-// what fn printed.
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -41,8 +38,8 @@ func captureStdout(t *testing.T, fn func()) string {
 	return string(out)
 }
 
-// refusedPort reserves one loopback port and closes it, so dials to it
-// are refused the way an unprogrammed NodePort refuses.
+// refusedPort leaves a loopback port closed, so dials to it are
+// refused the way an unprogrammed NodePort refuses.
 func refusedPort(t *testing.T) string {
 	t.Helper()
 	reserved, err := net.Listen("tcp", "127.0.0.1:0")
@@ -56,15 +53,9 @@ func refusedPort(t *testing.T) string {
 	return addr
 }
 
-// The regression this test pins: the first connections
-// through a fresh NodePort are refused while the cluster programs it,
-// and the fetch retries through that window instead of failing the
-// probe — then delivers the served body.
 func TestFetchModeRetriesThroughARefusedConnection(t *testing.T) {
 	addr := refusedPort(t)
 
-	// The programming window: the port serves only after the fetch's
-	// first attempts have been refused.
 	servingErr := make(chan error, 1)
 	go func() {
 		time.Sleep(500 * time.Millisecond)
@@ -117,8 +108,6 @@ func TestFetchModeFailsAnHTTPAnswerWithoutRetrying(t *testing.T) {
 	}
 }
 
-// A connection that never establishes fails at the bounded window,
-// naming the fetch — the retry cannot outlive its budget.
 func TestFetchModeGivesUpAtItsBoundedWindow(t *testing.T) {
 	addr := refusedPort(t)
 
@@ -148,9 +137,6 @@ func TestFetchModeDoesNotOutliveItsWindow(t *testing.T) {
 	fetchRetryWindow = 300 * time.Millisecond
 	t.Cleanup(func() { fetchRetryWindow = oldWindow })
 
-	// At 100ms the port starts accepting connections and never
-	// answers them: the dials before that are refused (retried), the
-	// one after it connects and hangs.
 	go func() {
 		time.Sleep(100 * time.Millisecond)
 		l, err := net.Listen("tcp", addr)
