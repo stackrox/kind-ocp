@@ -52,8 +52,6 @@ var (
 	itCRDGVR            = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
 )
 
-// The ten monitoring.coreos.com CRDs Established is the precondition the
-// StackRox charts' OpenShift mode fails on today.
 func TestCreateWithMonitoringLayer(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)

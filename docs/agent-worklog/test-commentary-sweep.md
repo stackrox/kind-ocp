@@ -571,6 +571,52 @@ shrank to the truth, per the review's instruction.
   lead-ins in driver, helm, and waits tests, stay parked for
   increment 9's dedup pass as the gates routed them.
 
+## 2026-12-21 — Increment 9 rework, round 4: the unproven timing claim cut (review, round run_00mxxhaol7_8281f597b0c5, branch test-commentary-sweep)
+
+**Status:** implemented; gate cycle continues  **Commits:** this commit
+
+### What
+- Review P1: TestOpenClusterRefusesClusterWithoutWorkload's doc
+  claimed the refusal lands in seconds, never at a wait's timeout.
+  The test asserts only that the error names the workload layer, and
+  BrokerPods appends that diagnostic to every node-pool GET error —
+  a deadline error included: openCluster passes its discover bound
+  into the GET's context (proof/exec.go), and the wrap carries the
+  workload-layer phrase regardless of cause (workload/waits.go). The
+  doc is deleted; the test logic is untouched.
+- Review P3: TestCreateWithMonitoringLayer's doc repeated the
+  CRD-Established precondition its numbered step 4 already states —
+  doc cut, in-test copy kept.
+- Review P3: PLAN §7's round item states the operative merge order
+  (first of the wave, ahead of the reshard round) where it read
+  "last".
+- Counts re-measured at the new head, the round's uniform go/scanner
+  method: examples 720, test/integration 1,933 — 8,726 across all
+  159 test files, from 12,454 at the branch base. PLAN §7 and PR
+  #51's body carry the new totals.
+
+### Why
+A doc claiming coverage its test does not provide is the false-prose
+class the sweep exists to remove; review traced the timeout path
+that falsifies this one.
+
+### Decisions & trade-offs
+- The two review P3s ride the P1's forced rework — the gates' rule
+  is fold-in only when a rework lands anyway, and one landed.
+
+### Testing / verification
+- Comments-only .go deltas: go/scanner audit (comments dropped) over
+  both changed files vs 31ec0e1 — identical token streams; no Test
+  rename, no shard move.
+- AC3 bar green at the new head: `go build ./...`; `go vet ./...`;
+  `go vet -tags integration ./test/...`; `gofmt -l` empty;
+  `go test -count=1 ./...` green (49 packages, 0 fail/skip/cached);
+  TestCIContractHolds green via the shard-1 invocation shape.
+- PR #51 stays draft at the new head; no rebase onto main.
+
+### Follow-ups
+- Security on this head, then the chait kind-ocp close-out.
+
 ## 2026-12-21 — Increment 9 rework, round 3: the PLAN increment entries state present fact (concise gate, round run_00mxxhaol7_8281f597b0c5, branch test-commentary-sweep)
 
 **Status:** implemented; gate cycle continues  **Commits:** this commit

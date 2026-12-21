@@ -728,8 +728,6 @@ func TestOpenClusterDiscoversTheBrokerPodThroughThePoolsSelector(t *testing.T) {
 	}
 }
 
-// A cluster without the workload layer's pool is refused in seconds, not
-// at a wait's timeout.
 func TestOpenClusterRefusesClusterWithoutWorkload(t *testing.T) {
 	api := newFakeAPIServer(t)
 	ctx := boundedCtx(t)
