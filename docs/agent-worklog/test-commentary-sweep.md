@@ -364,3 +364,61 @@ gates to the bar before test/publicapi and examples lean on it.
 - Increments 6–9 per PLAN §7's round item. The increment-4 gates'
   carried P2/P3 findings (all in tools/) still wait for increment
   9's dedup pass or the next touch of their files.
+
+## 2026-12-21 — Increment 6: test/publicapi (round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** Implemented; gate cycle pending  **Commits:** this commit
+
+### What
+- Both test/publicapi/*_test.go files swept to the round's bar: 72
+  comment lines → 35 (every changed line a comment, a blank, or a
+  trailing-comment strip's code line). No Test renames, no case-label
+  folds, no Makefile change.
+
+### Why
+test/publicapi is the public API surface's own smoke suite — the
+package whose discipline is importing only the public packages — so
+it is swept before the examples/ fixtures that lean on the same
+embedding patterns.
+
+### How
+- Cut: main_test.go's TestMain comment (internal/testscratch's
+  package doc is canonical and lists this package among its callers,
+  the increment-1/3 precedent); helper docs unpacking their names
+  (labeledLayer, imageObserverLayer, findCheck) and their fields
+  (verifyCacheFn/verifyLoadFn, loaded's format note); Test docs
+  restating their names, bodies, or assert messages
+  (TestPublicAPILifecycle's whole doc, TestPublicAPILayerSettings's,
+  the verify-environment block whose error messages already say "only
+  Apply gets one (Verify leaves no state behind)", the mutation
+  marker under TestPublicAPIClientSnapshotsConfig); within-file
+  repeats kept once at the load-bearing site (the cross-cluster SKIP
+  block comments cut at both sites — the `continue` pointers and the
+  asserts carry them; the loader-binding why kept at
+  labeledLayer.Apply, cut at its assert).
+- Trimmed: the package doc (the import list carries the four public
+  packages), smokeProvisioner's and fakeAPIServer's fidelity notes
+  (their visible halves dropped), lifecycleOnlySmoke to its scenario
+  why, TestPublicAPILifecycleOnlyProvisioner to the pluggability pin
+  (the "a layer that needs one refuses to run" clause dropped: the
+  canonical home is layers/layer.go's LoadImage field doc, and this
+  test registers only the observer, which needs no loader),
+  smokeConfig to its CLI-resolution why, settingsLayer to its
+  defaults-first fidelity note (the `// the layer's default` repeat
+  cut).
+- Kept: the delete path's verified-removal contract, the
+  symlinked-tmp HasSuffix hazard, the caller-supplied-registry why,
+  the empty-pin and cluster-bound-loader markers at labeledLayer.Apply,
+  the `continue` pointers, and the snapshot and unsafe-prefix hazards
+  on their Test docs.
+
+### Testing / verification
+- `go build ./...`, `go vet ./...`, `go vet -tags integration
+  ./test/...` clean; `go test -count=1 ./...` green (49 packages);
+  `gofmt -l test/publicapi/` empty; TestCIContractHolds green.
+- Token-level audit (go/scanner with comments dropped) over both
+  changed files: identical token streams — no directive, assertion,
+  literal, or coverage change. Doc-comment misanchor check: clean.
+
+### Follow-ups
+- Increments 7–9 per PLAN §7's round item.
