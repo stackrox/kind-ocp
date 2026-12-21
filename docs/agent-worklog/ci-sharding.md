@@ -3,6 +3,105 @@
 Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 (§19). This file records the change events.
 
+## 2026-12-21 — integration-core rebalance: 4 → 7 shards (run_00mxxd725k, branch ci-core-reshard)
+
+**Status:** Committed on the round branch. The workflow change is
+staged at `ci.yaml.staged` in the repo root (untracked, never
+committed); the orchestrator places it byte-identical into
+`.github/workflows/`, and TestCIContractHolds stays red against the
+placed four-shard matrix until then. Draft PR after the gates; lands
+after the commentary-sweep PR (run_00mxx0wej2), with a main fold and
+a contract re-verify expected.
+
+### What
+- Makefile: `SHARD_1..7_TESTS` (LPT over nightly 50727352225's 60
+  per-test durations, 57.2 m of content), `integration-core-1..7`
+  targets, `.PHONY`, and the header re-derived (worst-shard content
+  8.5 m cross-run, cold-start costs, the 13 m floor, the
+  least-loaded rule for new tests).
+- test/integration/ci_contract_test.go: `shardTargets` 4 → 7,
+  `shardContentFloorMinutes` 21 → 13 (cross-run worst 8.48 m plus the
+  4 m cold-start allowance), the `verdictStepRun` echo "all seven
+  core shards", the matrix diagnostic re-anchored, and the mutation
+  fixtures rebuilt (`SHARD_5..7` patterns, TestShardFive/Six/Seven,
+  "an eighth matrix value"). Comment blocks the commentary sweep
+  already rewrites are taken at the sweep's wording, so the main fold
+  stays trivial.
+- `ci.yaml.staged` (repo root, untracked): matrix [1..7], the
+  count-worded comments, and the verdict echo — byte-identical
+  otherwise to the placed workflow (diff is exactly those five
+  spots).
+- Stale count claims: docs/PLAN.md CI-cadence row plus the new §7
+  round item; docs/design/ci-sharding.md (measurement, balance,
+  budgets, concurrency/wall clock, staged placement, per-test
+  assignment table); docs/design/ci-failure-diagnostics.md;
+  lifecycle_test.go's package comment.
+
+### Why
+The 4-shard balance was shaped around a 961 s test that now refuses
+at plan time (0.4 s), leaving shard 1 at 9.4 m of wall while shards
+2–4 ran 16–19 m (nightly 50727352225: 563/1038/952/1132 s). Seven is
+the smallest count whose worst shard meets the ~10 m per-shard wall
+bar with margin: six balances at 9.67 m of content ≈ 10.9 m of wall
+before pull variance adds minutes; eight buys 0.6 m for one more
+runner per PR.
+
+### How
+LPT (sort descending, fill the least-loaded; ties to the lowest
+shard) over run 50727352225's durations, cross-checked by evaluating
+the same partition on run 50580021703's durations for the 54 tests
+the two runs share. TestOLMDigestMapCoversLatestReleasedTag (PR #49,
+landed after the measured run) has no duration — a network-bound
+release-side guard, no Docker — and lands in the least-loaded shard
+(4). The deadline hierarchy keeps `-timeout 30m` under
+`timeout-minutes` 35; the floor constant moves to 13 m, above the
+re-derived content bound and far under the Go deadline.
+
+Per-shard content (seconds; run-A = 50727352225, run-B view =
+50580021703 durations where present, run-A for the six it predates):
+
+| shard | tests | run-A | run-B view |
+|---|---:|---:|---:|
+| 1 | 2 | 490.62 | 490.62 |
+| 2 | 4 | 495.65 | 508.52 |
+| 3 | 5 | 496.21 | 468.42 |
+| 4 | 31 | 487.80 | 485.28 |
+| 5 | 5 | 488.68 | 487.00 |
+| 6 | 8 | 488.01 | 494.01 |
+| 7 | 6 | 488.02 | 481.34 |
+
+Caps: max 496.21 s run-A (≤ 510), max 508.52 s run-B view (≤ 525).
+
+### Testing / verification
+- Pre-placement: TestCIContractMutations green (every case refuses
+  its break); TestSelfTestContractHolds/Mutations and
+  TestPlacedWorkflowResolutionPaths green; TestCIContractHolds red
+  with exactly the four placement-pending violations (matrix values,
+  verdict echo × 3) and no Makefile-side violation — the partition
+  (union of shards plus proofs = all 63 package tests, pairwise
+  disjoint, no shard empty) passes against the real Makefile.
+- A scratch probe ran the full contract check against the staged
+  bytes: the only violation was the probe's own phantom test name,
+  so the staged workflow satisfies every invariant and placement
+  will go green (probe preserved at
+  /tmp/opencode/staged-scratch-verify_test.go).
+- `make -n integration-core-N` expands to the pinned one-line recipe
+  for all seven shards; gofmt clean; `go vet` untagged and
+  `-tags integration` clean; `go build ./...` green.
+- Balance recomputed independently from the measurement files
+  (/tmp/opencode/lpt.py cross-check): same partition, same sums.
+
+### Follow-ups
+- Orchestrator: place ci.yaml.staged byte-identical; the
+  continuation run re-verifies (`make test` green) — never claim
+  green before the placement.
+- Fold main after the commentary-sweep PR lands, then re-verify the
+  contract (the sweep touches this file's comment blocks; the
+  overlapping regions already carry the sweep's wording).
+- Push, DRAFT PR (never ready), PR number to the chait kind-ocp
+  room; hosted green proof with per-shard walls ~10 m and all seven
+  legs started within ~1 m of each other, recorded here.
+
 ## 2026-12-16 — force-cancel probe: the wrappers never report, merging blocked by the unsatisfied ruleset (run_00mxq4lkp9_69590fc958de, branch ci-parallel)
 
 **Status:** Committed on the round branch. Review P1 on the prior

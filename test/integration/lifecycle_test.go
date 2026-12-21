@@ -2,7 +2,7 @@
 
 // Package integration holds kind-ocp's Docker-gated integration tests
 // (build tag "integration"), run via `make integration` — or the split
-// targets `make integration-core-1` … `-4` / `make integration-proofs`
+// targets `make integration-core-1` … `-7` / `make integration-proofs`
 // that CI runs — plus one untagged contract test (ci_contract_test.go)
 // that guards the CI configuration itself and runs in `make test` with
 // no Docker.
