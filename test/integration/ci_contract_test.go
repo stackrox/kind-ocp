@@ -124,22 +124,15 @@ var shardTargets = []string{"integration-core-1", "integration-core-2", "integra
 // feed it; the partition check below validates their contents.
 var shardSpec = []string{"go", "test", "-tags", "integration", "-count=1", "-v", "-timeout", specTimeout, "-run", specFilter, "./test/integration/..."}
 
-// goTestTargets pins every Makefile target that runs go test: not
-// just that it expands, but the exact command it must expand to.
-// Everything but the free slots is a literal token — the tag that
-// makes the integration tests exist, `-count=1` (a cached "ok" is not
-// evidence of a passing environment), `-v`, the package pattern,
-// which filter flag the target carries, and the proofs' filter value
-// itself, single-quoted (unquoted, the shell reads the alternation's
-// | as a pipe and runs different commands than the guard validated).
-// Any deviation — a dropped tag, an extra filter, a shell tail, a
-// reordered flag, a filter that is not the shape the guard pins — is
-// a refusal naming the target and both shapes.
 type goTestTargetSpec struct {
 	target string
 	spec   []string
 }
 
+// goTestTargets pins every Makefile target that runs go test: not
+// just that it expands, but the exact command it must expand to —
+// every token a literal except the free slots. `-count=1` among
+// them: a cached "ok" is not evidence of a passing environment.
 var goTestTargets = []goTestTargetSpec{
 	{"test", []string{"go", "test", "-timeout", specTimeout, "./..."}},
 	{"integration", []string{"go", "test", "-tags", "integration", "-count=1", "-v", "-timeout", specTimeout, "./test/integration/..."}},
@@ -291,7 +284,6 @@ type ciShape struct {
 // does not pin as a go-test target expands to the zero value.
 type expandedTarget struct {
 	hasGoTest bool
-	// goTimeout is the pinned target's explicit -timeout.
 	goTimeout time.Duration
 	// filterNames are the names a shard target's -run alternation
 	// selects, in written order. Empty for every other target.
@@ -341,8 +333,6 @@ func expandMakeTarget(mkPath, target string) (*expandedTarget, error) {
 	return validateExpandedRecipe(target, lines, spec)
 }
 
-// goTestSpec returns the pinned shape for target and whether the
-// guard knows it as a go-test target at all.
 func goTestSpec(target string) ([]string, bool) {
 	for _, gt := range goTestTargets {
 		if gt.target == target {
@@ -355,8 +345,7 @@ func goTestSpec(target string) ([]string, bool) {
 // validateExpandedRecipe checks one pinned target's expansion against
 // its exact token sequence: same length, same tokens, the -timeout
 // slot a positive unit-ful duration, the shard-filter slot a
-// single-quoted anchored alternation. Anything else — the three probe
-// shapes included — is a refusal naming the target and both shapes.
+// single-quoted anchored alternation.
 func validateExpandedRecipe(target string, lines []string, spec []string) (*expandedTarget, error) {
 	if len(lines) != 1 {
 		return nil, fmt.Errorf("target %s must expand to exactly one recipe line, got %d — the guard pins one command per go-test target", target, len(lines))
@@ -452,8 +441,6 @@ func parseGoDuration(s string) (time.Duration, error) {
 	return 0, fmt.Errorf("not a duration with a unit (s/m/h) — a bare integer is seconds and reads like a typo")
 }
 
-// firstStderrLine renders the first line of make's stderr: enough to
-// name the failure without the whole make dump.
 func firstStderrLine(b []byte) string {
 	for _, l := range strings.Split(string(b), "\n") {
 		if l = strings.TrimSpace(l); l != "" {
@@ -463,12 +450,10 @@ func firstStderrLine(b []byte) string {
 	return "no diagnostic output"
 }
 
-// checkCIContract asserts the whole contract and returns every
-// violation it finds. It takes the workflow's bytes and the Makefile's
-// path (the mutation test points that at scratch Makefiles) plus the
-// set of test names that exist in this package, so the mutation test
-// can feed deliberate breaks; the real-files test passes the
-// repository's own.
+// checkCIContract asserts the whole contract, returning every
+// violation it finds. knownTests is the test-name oracle the
+// partition is checked against: the real-files test passes the
+// package's own tests, the mutation test the fixture's names.
 func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []string {
 	var violations []string
 	addf := func(format string, args ...any) {
@@ -790,8 +775,6 @@ func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []
 	return violations
 }
 
-// sameMembers reports whether a and b hold the same set of strings,
-// order aside.
 func sameMembers(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -985,10 +968,8 @@ func TestPlacedWorkflowResolutionPaths(t *testing.T) {
 // mutationMakefile is the smallest Makefile in the real file's shape:
 // every go-test target the guard pins, with the pinned proof pattern
 // and seven synthetic shard patterns (make-escaped: $$ expands to $),
-// and the build target a lint job runs. The mutation table below
-// breaks it — or the workflow fixture — one invariant at a time and
-// requires the check to refuse each break naming it. The shard names
-// are fixture-local on purpose: the partition check runs against
+// and the build target a lint job runs. The shard names are
+// fixture-local on purpose: the partition check runs against
 // whatever known-tests oracle the caller passes, so this fixture
 // never goes stale when the real package gains a test — only
 // mutationKnown below must list what it names.
@@ -1113,8 +1094,6 @@ func wrapperFixture(job, context string) string {
 `, job, context, indentLines(verdictStepRun, "          "))
 }
 
-// indentLines indents every line of s (one trailing newline dropped)
-// with indent, for embedding verdictStepRun in a YAML literal block.
 func indentLines(s, indent string) string {
 	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
 	for i, l := range lines {
@@ -1189,12 +1168,9 @@ func TestCIContractMutations(t *testing.T) {
 		{name: "zero go timeout with a unit disables the deadline", mk: strings.Replace(mutationMakefile, "-timeout 10m", "-timeout 0s", 1), want: "not a positive duration"},
 		{name: "zero go timeout without a unit", mk: strings.Replace(mutationMakefile, "-timeout 10m", "-timeout 0", 1), want: "not a positive duration"},
 		{name: "-timeout without a unit on a job's target", mk: strings.Replace(mutationMakefile, "-timeout 30m", "-timeout 30", 1), want: "reads like a typo"},
-		// The three review probes: each was green against the
-		// flag-scanning guard, and each must be a shape refusal now.
 		{name: "proofs recipe without the integration tag", mk: strings.Replace(mutationMakefile, "integration-proofs:\n\t$(GO) test -tags integration", "integration-proofs:\n\t$(GO) test", 1), want: "target integration-proofs: the recipe must expand to exactly"},
 		{name: "proofs recipe carries -skip beside -run", mk: strings.Replace(mutationMakefile, "-run '$(PROOF_TESTS)' ./test/integration/...", "-run '$(PROOF_TESTS)' -skip '$(PROOF_TESTS)' ./test/integration/...", 1), want: "target integration-proofs: the recipe must expand to exactly"},
 		{name: "shell tail on a shard recipe", mk: strings.Replace(mutationMakefile, "-run '$(SHARD_1_TESTS)' ./test/integration/...", "-run '$(SHARD_1_TESTS)' ./test/integration/... && go test ./test/integration/...", 1), want: "target integration-core-1: the recipe must expand to exactly"},
-		// Older traps, refused by the same anchor.
 		{name: "second -timeout on the line", mk: strings.Replace(mutationMakefile, "-timeout 10m", "-timeout 10m -timeout 0", 1), want: "target test: the recipe must expand to exactly"},
 		{name: "unknown go test flag in the recipe", mk: strings.Replace(mutationMakefile, "-timeout 10m", "-timeout 10m -json", 1), want: "target test: the recipe must expand to exactly"},
 		{name: "recipe without a package pattern", mk: strings.Replace(mutationMakefile, "-timeout 10m ./...", "-timeout 10m", 1), want: "target test: the recipe must expand to exactly"},
@@ -1213,20 +1189,13 @@ func TestCIContractMutations(t *testing.T) {
 		{name: "shard deadline under the content floor, headroom intact", mk: strings.Replace(mutationMakefile, "-timeout 30m -run '$(SHARD_2_TESTS)'", "-timeout 10m -run '$(SHARD_2_TESTS)'", 1), want: "shard content floor"},
 		{name: "a proof the guard pins is no real test", known: lostProof, want: "the guard's proofNames and the package's tests must move together"},
 		{name: "split target renamed in the Makefile", mk: strings.Replace(mutationMakefile, "integration-core-2:", "integration-lite:", 1), want: "shard 2 is missing its target"},
-		// The matrix shape: pinned whole, so a leg cannot vanish or
-		// duplicate behind an unchanged values list.
 		{name: "dropped matrix value", ci: strings.Replace(mutationCI, "shard: [1, 2, 3, 4, 5, 6, 7]", "shard: [1, 2, 3, 4, 5, 6]", 1), mk: mutationMakefile, want: "the matrix must be exactly one key"},
 		{name: "an eighth matrix value", ci: strings.Replace(mutationCI, "shard: [1, 2, 3, 4, 5, 6, 7]", "shard: [1, 2, 3, 4, 5, 6, 7, 8]", 1), mk: mutationMakefile, want: "the matrix must be exactly one key"},
 		{name: "a matrix exclusion removes a leg", ci: strings.Replace(mutationCI, "shard: [1, 2, 3, 4, 5, 6, 7]", "shard: [1, 2, 3, 4, 5, 6, 7]\n        exclude:\n          - shard: 7", 1), mk: mutationMakefile, want: "the matrix must be exactly one key"},
 		{name: "fail-fast flips to true", ci: strings.Replace(mutationCI, "fail-fast: false", "fail-fast: true", 1), mk: mutationMakefile, want: "strategy.fail-fast must be `false`"},
 		{name: "a shard leg gains a step-level if:", ci: strings.Replace(mutationCI, "      - run: make integration-core-${{ matrix.shard }}", "      - if: github.event_name != 'schedule'\n        run: make integration-core-${{ matrix.shard }}", 1), mk: mutationMakefile, want: "the nightly must keep covering the full suite"},
-		// Worker independence: the wrappers alone aggregate, and only
-		// the shard job is a matrix. Both probes passed the guard
-		// before these pins existed.
 		{name: "a worker needs another worker", ci: strings.Replace(mutationCI, "  lint-unit:\n    runs-on: ubuntu-latest", "  lint-unit:\n    needs: [core-shard]\n    runs-on: ubuntu-latest", 1), mk: mutationMakefile, want: "a worker must carry no `needs:`"},
 		{name: "a plain worker behind a matrix", ci: strings.Replace(mutationCI, "  integration-proofs:\n    runs-on: ubuntu-latest", "  integration-proofs:\n    strategy:\n      matrix:\n        copy: [1, 2]\n    runs-on: ubuntu-latest", 1), mk: mutationMakefile, want: "a plain worker must carry no `strategy:`"},
-		// The wrapper verdict: each false-green shape is its own
-		// refusal.
 		{name: "a wrapper's job-level always() removed", ci: strings.Replace(mutationCI, "    if: always()\n    runs-on: ubuntu-latest\n    timeout-minutes: 5", "    runs-on: ubuntu-latest\n    timeout-minutes: 5", 1), mk: mutationMakefile, want: "GitHub accepts a conditionally skipped required job"},
 		{name: "the verdict step replaced with an unconditional exit 0", ci: strings.Replace(mutationCI, "if: always()\n        run: |\n", "if: always()\n        run: |\n          exit 0\n", 1), mk: mutationMakefile, want: "the verdict step must be the pinned battery verdict"},
 		{name: "a wrapper's needs reduced below the three workers", ci: strings.Replace(mutationCI, "needs: [lint-unit, core-shard, integration-proofs]", "needs: [lint-unit, integration-proofs]", 1), mk: mutationMakefile, want: "needs must be exactly the three workers"},
@@ -1235,7 +1204,6 @@ func TestCIContractMutations(t *testing.T) {
 		{name: "a worker regains a display name that collides with a required context", ci: strings.Replace(mutationCI, "  lint-unit:\n    runs-on: ubuntu-latest", "  lint-unit:\n    name: integration core (Docker)\n    runs-on: ubuntu-latest", 1), mk: mutationMakefile, want: "a worker must carry no display"},
 		{name: "the shard matrix job's display name changed", ci: strings.Replace(mutationCI, "    name: integration core shard ${{ matrix.shard }} (Docker)\n", "    name: core ${{ matrix.shard }}\n", 1), mk: mutationMakefile, want: "so each leg's check name carries its shard number"},
 		{name: "continue-on-error added to a job", ci: strings.Replace(mutationCI, "  core-shard:\n    name:", "  core-shard:\n    continue-on-error: true\n    name:", 1), mk: mutationMakefile, want: "nothing may mask a worker failure"},
-		// The workflow wiring, as before.
 		{name: "artifact upload step appears", ci: strings.Replace(mutationCI, "      - run: make integration-core-${{ matrix.shard }}", "      - uses: actions/upload-artifact@ffff # v9\n      - run: make integration-core-${{ matrix.shard }}", 1), mk: mutationMakefile, want: "cluster-admin kubeconfigs"},
 		{name: "lint-unit's run step replaced by a bare go test", ci: strings.Replace(mutationCI, "run: make build test", "run: go test ./...", 1), mk: mutationMakefile, want: "run step 1 must be `make build test`"},
 		{name: "shard step no longer runs the shard target", ci: strings.Replace(mutationCI, "run: make integration-core-${{ matrix.shard }}", "run: make integration", 1), mk: mutationMakefile, want: "run step 2 must be `make integration-core-${{ matrix.shard }}`"},
