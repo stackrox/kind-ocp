@@ -4,12 +4,15 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stackrox/kind-ocp/internal/digestcheck"
 	"github.com/stackrox/kind-ocp/internal/layers/olm"
+	"github.com/stackrox/kind-ocp/internal/releaselisting"
 )
 
 // The release-tag coverage's hermetic suite: tag discovery and its
@@ -168,11 +171,14 @@ func TestExtractPinnedRefs(t *testing.T) {
 // published weekly-drift tag name can never win by shape.
 func TestDiscoverLatestReleaseTag(t *testing.T) {
 	// Page one carries a full page of 100 published releases (99
-	// numbered plus v0.1.0 — the API never returns more than
-	// per_page), so the walk requests page two; the short page ends
-	// it.
-	full := make([]githubRelease, 0, releasesPerPage)
-	for i := 0; i < releasesPerPage-1; i++ {
+	// numbered plus v0.1.0), so the walk requests page two; the short
+	// page ends it. The URLs and the 100-row size are pinned, not
+	// derived from the walk's own spelling: a PageURL that dropped
+	// per_page would leave these fixtures serving a full page while
+	// GitHub serves its short default and discovery ends early — this
+	// test must redden, not follow.
+	full := make([]githubRelease, 0, 100)
+	for i := 0; i < 99; i++ {
 		full = append(full, stableRelease(fmt.Sprintf("v0.0.%d", i)))
 	}
 	full = append(full, stableRelease("v0.1.0"))
@@ -183,22 +189,26 @@ func TestDiscoverLatestReleaseTag(t *testing.T) {
 		draftRelease("v0.99.0"),
 		stableRelease("weekly-drift"),
 	}
+	const (
+		listingPage1 = "https://api.github.com/repos/stackrox/kind-ocp/releases?per_page=100&page=1"
+		listingPage2 = "https://api.github.com/repos/stackrox/kind-ocp/releases?per_page=100&page=2"
+	)
 	files := map[string]fakeResponse{
-		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(full...)},
-		releasesListingURL(kindOCPReleasesAPI, 2): {status: 200, body: releaseListingJSON(short...)},
+		listingPage1: {status: 200, body: releaseListingJSON(full...)},
+		listingPage2: {status: 200, body: releaseListingJSON(short...)},
 	}
 	tr := &fakeTransport{queues: map[string][]fakeResponse{}, files: files}
-	got, err := discoverLatestReleaseTag(context.Background(), releaseTagTestClient(tr))
+	got, err := releaselisting.LatestPublishedTag(context.Background(), releaseTagTestClient(tr).get)
 	if err != nil {
-		t.Fatalf("discoverLatestReleaseTag: %v", err)
+		t.Fatalf("the listing walk: %v", err)
 	}
 	if got != "v0.10.0" {
 		t.Errorf("the latest tag is %q, want v0.10.0 — the walk must reach page two, compare numerically (v0.10.0 outranks v0.9.0), and keep the unpublished v0.99.0 and the rc out", got)
 	}
-	if !tr.requested(releasesListingURL(kindOCPReleasesAPI, 2)) {
+	if !tr.requested(listingPage2) {
 		t.Error("a full page did not continue the walk to page two")
 	}
-	if tr.requested(releasesListingURL(kindOCPReleasesAPI, 3)) {
+	if tr.requested("https://api.github.com/repos/stackrox/kind-ocp/releases?per_page=100&page=3") {
 		t.Error("a short page did not end the walk; page 3 was requested")
 	}
 }
@@ -235,9 +245,9 @@ func TestDiscoverLatestReleaseTagComparison(t *testing.T) {
 			published = append(published, stableRelease(name))
 		}
 		tr := &fakeTransport{queues: map[string][]fakeResponse{}, files: map[string]fakeResponse{
-			releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(published...)},
+			releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(published...)},
 		}}
-		got, err := discoverLatestReleaseTag(context.Background(), releaseTagTestClient(tr))
+		got, err := releaselisting.LatestPublishedTag(context.Background(), releaseTagTestClient(tr).get)
 		if err != nil {
 			t.Fatalf("listed %v: %v", tc.listed, err)
 		}
@@ -258,7 +268,7 @@ func TestDiscoverLatestReleaseTagComparison(t *testing.T) {
 // zero-padded release, or an empty listing — the coverage reports
 // the advisory unknown entry and reads no tarball.
 func TestCheckReleaseTagPinsSelectsCanonicalLatest(t *testing.T) {
-	listingURL := releasesListingURL(kindOCPReleasesAPI, 1)
+	listingURL := releaselisting.PageURL(1)
 	for _, tc := range []struct {
 		listed []string
 		scan   string // the tag whose tarball the scan must read alone
@@ -334,7 +344,7 @@ func TestCheckReleaseTagPinsScansOnlyTheLatestTag(t *testing.T) {
 		t.Fatalf("the fixture ref does not parse: %v", err)
 	}
 	files := map[string]fakeResponse{
-		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.9.9"), stableRelease("v9.8.7"))},
+		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(stableRelease("v9.9.9"), stableRelease("v9.8.7"))},
 		// The v9.8.7 tarball is deliberately absent: any request for
 		// it fails the fake transport, so the older tag cannot be
 		// scanned silently.
@@ -412,7 +422,7 @@ func TestCheckReleaseTagPinsUnpullableTag(t *testing.T) {
 		manifestURL: {{status: 401, body: `{"errors":[{"code":"UNAUTHORIZED"}]}`}, {status: 401, body: `{"errors":[{"code":"UNAUTHORIZED"}]}`}},
 	}
 	files := map[string]fakeResponse{
-		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
+		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
 		kindOCPTarballURL + "v9.8.7": {status: 200, body: tagTarball("v9.8.7", map[string]string{
 			"internal/layers/machineconfig/pins.go": tagGoSource(releaseTagFixtureRefA, ""),
 		})},
@@ -437,7 +447,7 @@ func TestCheckReleaseTagPinsUnpullableTag(t *testing.T) {
 // the released tag all report unknown with the reason — never a run
 // failure, and never a request to an unreviewed host.
 func TestCheckReleaseTagPinsUncheckableAdvisory(t *testing.T) {
-	tagsURL := releasesListingURL(kindOCPReleasesAPI, 1)
+	tagsURL := releaselisting.PageURL(1)
 	rateLimited := http.Header{"X-RateLimit-Remaining": {"0"}, "X-RateLimit-Reset": {"1795780830"}}
 	throttled := &fakeTransport{
 		queues: map[string][]fakeResponse{
@@ -581,7 +591,7 @@ func TestRunFailsWhenAnUnpublishedTagCannotDisplaceThePublishedRelease(t *testin
 	// unpublished. The canned v9.9.9 tarball still serves below, so a
 	// regressed selector scans it silently unless the request is
 	// asserted; v9.9.8's tarball is absent and fails the transport.
-	tr.files[releasesListingURL(kindOCPReleasesAPI, 1)] = fakeResponse{status: 200, body: releaseListingJSON(
+	tr.files[releaselisting.PageURL(1)] = fakeResponse{status: 200, body: releaseListingJSON(
 		stableRelease("v9.8.7"),
 		prereleaseTag("v9.9.8"),
 		draftRelease("v9.9.9"),
@@ -629,7 +639,7 @@ func TestRunFailLoudSanitizesUpstreamDetailText(t *testing.T) {
 		t.Fatalf("the fixture ref does not parse: %v", err)
 	}
 	tr.files[manifestURL] = fakeResponse{status: 404, body: `{"errors":[{"code":"MANIFEST_UNKNOWN"}]}`}
-	tr.files[releasesListingURL(kindOCPReleasesAPI, 1)] = fakeResponse{status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))}
+	tr.files[releaselisting.PageURL(1)] = fakeResponse{status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))}
 	tr.files[kindOCPTarballURL+"v9.8.7"] = fakeResponse{status: 200, body: tagTarball("v9.8.7", map[string]string{
 		forgedFile: tagGoSource(releaseTagFixtureRefA, ""),
 	})}
@@ -678,7 +688,7 @@ func TestRunFailsWhenAReleasedTagPairDigestIsMissing(t *testing.T) {
 		t.Fatalf("the rendered pair ref does not parse: %v", err)
 	}
 	tr.files[manifestURL] = fakeResponse{status: 404, body: `{"errors":[{"code":"MANIFEST_UNKNOWN"}]}`}
-	tr.files[releasesListingURL(kindOCPReleasesAPI, 1)] = fakeResponse{status: 200, body: releaseListingJSON(stableRelease("v9.9.9"))}
+	tr.files[releaselisting.PageURL(1)] = fakeResponse{status: 200, body: releaseListingJSON(stableRelease("v9.9.9"))}
 	tr.files[kindOCPTarballURL+"v9.9.9"] = fakeResponse{status: 200, body: tagTarball("v9.9.9", map[string]string{
 		"internal/layers/monitoring/monitoringpins/pins.go": "package monitoringpins\n\n" +
 			"type ImagePin struct{ Floating, Digest string }\n\n" +
@@ -712,24 +722,20 @@ func TestRunFailsWhenAReleasedTagPairDigestIsMissing(t *testing.T) {
 	}
 }
 
-// TestCheckReleaseTagPinsOLMOperatorImage pins the OLM mapping (the
-// review's P1): a released tag pins its OLM release by reviewed
-// manifest digests alone — the operator image the release's olm.yaml
-// deploys never appears as a string literal — so the scan maps the
-// reviewed digest it recognizes in the tag's source to the image the
-// current tree verified against those bytes. A dead operator digest
-// fails the tag's entry naming the tag and the OLM layer's own file,
-// and no URL the tag's source names is ever fetched.
+// TestCheckReleaseTagPinsOLMOperatorImage pins the OLM mapping: a
+// released tag freezes its OLM release's reviewed digest as a bare hex
+// literal, and the scan maps it through the compiled table to the
+// operator image the current tree verified against those bytes. A dead
+// operator image fails the tag's entry naming the tag and the OLM
+// layer's own file.
 func TestCheckReleaseTagPinsOLMOperatorImage(t *testing.T) {
 	operatorURL, _, _, err := digestcheck.PinnedDigestURL(olm.DefaultOperatorImage)
 	if err != nil {
 		t.Fatalf("the operator image pin does not parse: %v", err)
 	}
 	files := map[string]fakeResponse{
-		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
+		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
 		kindOCPTarballURL + "v9.8.7": {status: 200, body: tagTarball("v9.8.7", map[string]string{
-			// The tags' own spelling: the reviewed olm.yaml digest
-			// as a bare hex literal in the olm layer's table.
 			"internal/layers/olm/olm.go": "package olm\n\n" +
 				"var reviewedReleaseDigests = map[string]string{\n" +
 				fmt.Sprintf("\tolmManifest: %q,\n", olm.ReviewedReleaseDigests()[olmOlmFile]) +
@@ -763,6 +769,122 @@ func TestCheckReleaseTagPinsOLMOperatorImage(t *testing.T) {
 	}
 }
 
+// TestCheckReleaseTagPinsOLMCarriedDigest pins the mapping mechanism
+// the live coverage guard stands on: a digest the map holds — a
+// superseded release's pair carried beside the compiled one, here a
+// fixture pair — maps the tag's frozen digest to its operator pin,
+// while a digest the map does not hold yields no operator pin at all:
+// the coverage loses the image silently, which is why the guard, not
+// a red scan, must catch a missing carry.
+func TestCheckReleaseTagPinsOLMCarriedDigest(t *testing.T) {
+	carriedDigest := strings.Repeat("3", 64)
+	carriedImage := "quay.io/fixture/olm-carried@sha256:" + strings.Repeat("4", 64)
+	olmManifestImagePins[carriedDigest] = carriedImage
+	defer delete(olmManifestImagePins, carriedDigest)
+	operatorURL, _, _, err := digestcheck.PinnedDigestURL(carriedImage)
+	if err != nil {
+		t.Fatalf("the carried fixture image does not parse: %v", err)
+	}
+	tagFiles := func(digest string) map[string]fakeResponse {
+		return map[string]fakeResponse{
+			releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
+			kindOCPTarballURL + "v9.8.7": {status: 200, body: tagTarball("v9.8.7", map[string]string{
+				"internal/layers/olm/olm.go": "package olm\n\n" +
+					"var reviewedReleaseDigests = map[string]string{\n" +
+					fmt.Sprintf("\tolmManifest: %q,\n", digest) +
+					"}\n",
+			})},
+			operatorURL: {status: 200, body: manifestWithLayers("canned carried-digest fixture body")},
+		}
+	}
+
+	entries := checkReleaseTagPins(context.Background(), &fakeTransport{queues: map[string][]fakeResponse{}, files: tagFiles(carriedDigest)})
+	if len(entries) != 1 {
+		t.Fatalf("the phase returned %d entries, want one", len(entries))
+	}
+	if got, want := entries[0].pins[0], carriedImage+" (internal/layers/olm/olm.go)"; got != want {
+		t.Errorf("the carried digest's pin line is %q, want %q", got, want)
+	}
+	if entries[0].outcome.state != stateCurrent {
+		t.Errorf("the carried digest's tag is %v (%s), want current", entries[0].outcome.state, entries[0].outcome.reason)
+	}
+
+	unmapped := &fakeTransport{queues: map[string][]fakeResponse{}, files: tagFiles(strings.Repeat("5", 64))}
+	entries = checkReleaseTagPins(context.Background(), unmapped)
+	if len(entries) != 1 {
+		t.Fatalf("the phase returned %d entries, want one", len(entries))
+	}
+	if got, want := entries[0].pins[0], "none found — the scan covers full host/repo@sha256:<64hex> string literals, Floating/Digest pin-table pairs, and the reviewed OLM manifest digest in the tag's non-test Go source"; got != want {
+		t.Errorf("the unmapped digest's pin line is %q, want the none-found line", got)
+	}
+	if entries[0].outcome.state != stateCurrent {
+		t.Errorf("the unmapped digest's tag is %v, want current — a dropped mapping is silent, never a failure", entries[0].outcome.state)
+	}
+	if unmapped.requested(operatorURL) {
+		t.Error("the unmapped digest's operator image was resolved, want no pin derived from it")
+	}
+}
+
+// TestCheckReleaseTagPinsOLMLookupFileExcluded pins the bump's other
+// side: a tag cut after a DefaultVersion move holds the digest→image
+// table — with its superseded pair — in its source, but the table is
+// lookup data, so the newer tag never probes the old image it does not
+// deploy. The previous tag's side is the carried leg of
+// TestCheckReleaseTagPinsOLMCarriedDigest: its frozen digest resolves
+// through the carried pair.
+func TestCheckReleaseTagPinsOLMLookupFileExcluded(t *testing.T) {
+	// The exclusion names the real file's path — a rename that misses
+	// the constant would put the table back in the scan with nothing
+	// else red.
+	if _, err := os.Stat(filepath.Join("..", "..", olmManifestImagePinsFile)); err != nil {
+		t.Fatalf("the tag scan's exclusion names no real file: %v", err)
+	}
+	carriedDigest := strings.Repeat("3", 64)
+	carriedImage := "quay.io/fixture/olm-carried@sha256:" + strings.Repeat("4", 64)
+	olmManifestImagePins[carriedDigest] = carriedImage
+	defer delete(olmManifestImagePins, carriedDigest)
+	carriedURL, _, _, err := digestcheck.PinnedDigestURL(carriedImage)
+	if err != nil {
+		t.Fatalf("the carried fixture image does not parse: %v", err)
+	}
+	operatorURL, _, _, err := digestcheck.PinnedDigestURL(olm.DefaultOperatorImage)
+	if err != nil {
+		t.Fatalf("the operator image pin does not parse: %v", err)
+	}
+	// The newer tag's tree: olm.go freezes the new (compiled) digest,
+	// and the lookup file carries the superseded pair as its literals.
+	lookupFile := "package olm\n\n" +
+		"var olmManifestImagePins = map[string]string{\n" +
+		"\treviewedReleaseDigests[olmManifest]: DefaultOperatorImage,\n" +
+		fmt.Sprintf("\t%q: %q,\n", carriedDigest, carriedImage) +
+		"}\n"
+	tr := &fakeTransport{queues: map[string][]fakeResponse{}, files: map[string]fakeResponse{
+		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
+		kindOCPTarballURL + "v9.8.7": {status: 200, body: tagTarball("v9.8.7", map[string]string{
+			"internal/layers/olm/olm.go": "package olm\n\n" +
+				"var reviewedReleaseDigests = map[string]string{\n" +
+				fmt.Sprintf("\tolmManifest: %q,\n", olm.ReviewedReleaseDigests()[olmOlmFile]) +
+				"}\n",
+			olmManifestImagePinsFile: lookupFile,
+		})},
+		operatorURL: {status: 200, body: manifestWithLayers("canned lookup-file fixture body")},
+	}}
+	entries := checkReleaseTagPins(context.Background(), tr)
+	if len(entries) != 1 {
+		t.Fatalf("the phase returned %d entries, want one", len(entries))
+	}
+	e := entries[0]
+	if len(e.pins) != 1 || e.pins[0] != olm.DefaultOperatorImage+" (internal/layers/olm/olm.go)" {
+		t.Errorf("the pin lines are %v, want the new operator image alone", e.pins)
+	}
+	if e.outcome.state != stateCurrent {
+		t.Errorf("the tag is %v (%s), want current", e.outcome.state, e.outcome.reason)
+	}
+	if tr.requested(carriedURL) {
+		t.Error("the carried pair's old image was requested, want the lookup file out of the scan")
+	}
+}
+
 // releaseTagCannedFiles serves the release-tag coverage's reads for
 // the run-level report: a listing whose drafts, prereleases, and
 // non-release names stay out — the prerelease v9.9.10 and the draft
@@ -776,7 +898,7 @@ func TestCheckReleaseTagPinsOLMOperatorImage(t *testing.T) {
 func releaseTagCannedFiles(t *testing.T) map[string]fakeResponse {
 	t.Helper()
 	files := map[string]fakeResponse{
-		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(
+		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(
 			stableRelease("v9.9.9"),
 			prereleaseTag("v9.9.10"),
 			draftRelease("v9.9.11"),

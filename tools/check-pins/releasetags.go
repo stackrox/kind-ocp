@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"encoding/json"
 	"fmt"
 	"go/scanner"
 	"go/token"
@@ -16,10 +15,9 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/mod/semver"
-
 	"github.com/stackrox/kind-ocp/internal/digestcheck"
 	"github.com/stackrox/kind-ocp/internal/layers/olm"
+	"github.com/stackrox/kind-ocp/internal/releaselisting"
 )
 
 // The release-tag digest coverage: consumers pin released versions
@@ -27,10 +25,12 @@ import (
 // reads only the checked-out tree, so a dead digest in a published tag
 // would surface as consumer create failures with no warning. This
 // phase discovers the PUBLISHED releases from the GitHub API at run
-// time (the daily job's checkout is shallow and tagless) and scans
-// ONLY the latest — the highest MAJOR.MINOR.PATCH among published
-// tags, drafts and prereleases excluded (a tag is pushed before its
-// release is published, docs/maintenance.md "Release binaries").
+// time (the daily job's checkout is shallow and tagless) — through
+// internal/releaselisting, the one selection walk the OLM digest-map
+// guard shares — and scans ONLY the latest — the highest
+// MAJOR.MINOR.PATCH among published tags, drafts and prereleases
+// excluded (a tag is pushed before its release is published,
+// docs/maintenance.md "Release binaries").
 // Latest-only is an owner decision: an old tag's only reaction to a
 // dead digest is retiring the release, which breaks pipelines that may
 // still work; every old-tag remedy (upgrade, override a dead pin with
@@ -45,9 +45,9 @@ import (
 // literal; the pin tables' floating/digest pair, whose tag and digest
 // split across two literals the literal pattern cannot see, rendered
 // exactly the way the pin table's own DigestRef renders it; and the
-// reviewed olm.yaml digest, which the tag's source freezes without
-// naming the image its bytes deploy — mapped to that image as
-// olmManifestImagePins records it.
+// reviewed olm.yaml digest — a bare hex literal in the tag's source —
+// mapped to the operator image those bytes deploy through the
+// compiled olm.ManifestImagePins table.
 //
 // Missing and not-anonymously-pullable in the scanned tag fail the run
 // (main.go's fail-loud pass), exactly like the checked-out tree's
@@ -58,18 +58,8 @@ import (
 // GitHub endpoints address the canonical stackrox/kind-ocp home, so a
 // renamed origin cannot move the coverage.
 
-const (
-	// The listing names the PUBLISHED releases, never the Git tags,
-	// which exist before their release is published.
-	kindOCPReleasesAPI = "https://api.github.com/repos/stackrox/kind-ocp/releases"
-	kindOCPTarballURL  = "https://codeload.github.com/stackrox/kind-ocp/tar.gz/refs/tags/"
-)
-
-// releaseTagName matches one published release's tag: v-prefixed
-// plain semver, the form the repository's VERSION file carries.
-// Drafts and prereleases are already excluded by flag; a pre-release or
-// build-suffixed tag_name stays out besides.
-var releaseTagName = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+// The tag scan's tarball endpoint.
+const kindOCPTarballURL = "https://codeload.github.com/stackrox/kind-ocp/tar.gz/refs/tags/"
 
 // The host's dot keeps bare names and library images out; the digest's
 // shape keeps provenance digests and shorter hashes out.
@@ -97,7 +87,7 @@ type pinnedRefLocation struct {
 // reads the missing and not-anonymously-pullable details.
 func checkReleaseTagPins(ctx context.Context, transport http.RoundTripper) []entry {
 	c := newBoundedClient(transport, releaseTagHosts...)
-	tag, err := discoverLatestReleaseTag(ctx, c)
+	tag, err := releaselisting.LatestPublishedTag(ctx, c.get)
 	if err != nil {
 		return []entry{releaseTagUncheckable("the published releases could not be listed from the GitHub API: " + err.Error())}
 	}
@@ -209,58 +199,6 @@ func releaseTagUncheckable(reason string) entry {
 	}
 }
 
-// The tag of the repository's LATEST PUBLISHED release, or "" when
-// the published releases carry no canonical-semver tag. The walk
-// assumes nothing about the listing's order: the best tag is tracked
-// by version and returned after the final page. The published listing
-// — never the Git tags and never the latest-release endpoint, whose
-// order proves nothing about the semantic maximum — is the record,
-// because a tag is pushed before its release is published.
-//
-// Comparison is golang.org/x/mod/semver: numeric per component, never
-// lexicographic (v0.10.0 outranks v0.9.0) and never through int (a
-// component past int's range still compares). A candidate needs the
-// plain tag shape and canonical semver both: the listing regex admits
-// zero-padded names like v00.4.4, which semver.IsValid skips, so the
-// same version cannot win by spelling. A listing still full at the
-// page bound is an error: a truncated listing cannot prove the latest.
-func discoverLatestReleaseTag(ctx context.Context, c *boundedClient) (string, error) {
-	latest := ""
-	for page := 1; page <= maxListingPages; page++ {
-		body, err := c.get(ctx, releasesListingURL(kindOCPReleasesAPI, page))
-		if err != nil {
-			return "", err
-		}
-		// The JSON literal null decodes into a nil slice without an
-		// error and would end the walk early, so a nil slice is refused
-		// too; an entry omitting a flag is not the reviewed shape
-		// either — reading the omission as false would fabricate a
-		// published release.
-		var listed []githubRelease
-		if err := json.Unmarshal(body, &listed); err != nil || listed == nil {
-			return "", fmt.Errorf("the release listing page is not a JSON array")
-		}
-		for _, release := range listed {
-			if release.TagName == "" || release.Draft == nil || release.Prerelease == nil {
-				return "", fmt.Errorf("the release listing carries an entry without the fields the latest-release selection reads (tag_name, draft, prerelease)")
-			}
-			if *release.Draft || *release.Prerelease {
-				continue
-			}
-			if !releaseTagName.MatchString(release.TagName) || !semver.IsValid(release.TagName) {
-				continue
-			}
-			if latest == "" || semver.Compare(release.TagName, latest) > 0 {
-				latest = release.TagName
-			}
-		}
-		if len(listed) < releasesPerPage {
-			return latest, nil
-		}
-	}
-	return "", fmt.Errorf("the release listing is longer than %d pages of %d releases: a truncated listing cannot prove the latest", maxListingPages, releasesPerPage)
-}
-
 // A download or tarball failure is an error the caller turns into the
 // tag's unknown reason.
 func extractTagPins(ctx context.Context, c *boundedClient, tag string) ([]pinnedRefLocation, error) {
@@ -309,15 +247,18 @@ func extractPinnedRefs(ctx context.Context, tarball []byte) ([]pinnedRefLocation
 		if hdr.Typeflag != tar.TypeReg || !strings.HasSuffix(hdr.Name, ".go") || strings.HasSuffix(hdr.Name, "_test.go") {
 			continue
 		}
-		src, err := io.ReadAll(tr)
-		if err != nil {
-			return nil, fmt.Errorf("reading %s from the tarball: %w", hdr.Name, err)
-		}
 		// The tarball's entries carry the "<repo>-<version>/" prefix;
 		// the report names the repository-relative path.
 		file := hdr.Name
 		if i := strings.IndexByte(file, '/'); i >= 0 {
 			file = file[i+1:]
+		}
+		if file == olmManifestImagePinsFile {
+			continue
+		}
+		src, err := io.ReadAll(tr)
+		if err != nil {
+			return nil, fmt.Errorf("reading %s from the tarball: %w", hdr.Name, err)
 		}
 		for _, ref := range pinnedRefsInSource(src) {
 			found[pinnedRefLocation{file: file, ref: ref}] = true
@@ -338,19 +279,18 @@ func extractPinnedRefs(ctx context.Context, tarball []byte) ([]pinnedRefLocation
 
 var pairDigestValue = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
-// Maps the reviewed olm.yaml digest a released tag's olm layer freezes
-// to the operator image those verified bytes deploy: the tag's source
-// pins the release by manifest digest alone — the image its
-// Deployments run never appears as a literal — and the OLM source
-// check verifies the manifest still hashes to that digest in the same
-// run, so a tag freezing the same digest deploys the same image.
-//
-// shortcut: only the default release's olm.yaml digest is mapped; when
-// DefaultVersion moves, carry the superseded digest→image pair here so
-// tags pinning the old release keep their coverage.
-var olmManifestImagePins = map[string]string{
-	olm.ReviewedReleaseDigests()[olmOlmFile]: olm.DefaultOperatorImage,
-}
+// olmManifestImagePinsFile is the one source file the tag scan does
+// not read: its superseded rows are lookup data, and scanned as pins
+// they would make a newer tag probe — and nightly-fail on — an
+// operator image it does not deploy. A rename must leave the old path
+// excluded too while any tag that carries it can still be selected.
+const olmManifestImagePinsFile = "internal/layers/olm/manifestimagepins.go"
+
+// olm.ManifestImagePins holds the reviewed olm.yaml digests'
+// operator-image pins — the table and its carry rule live in
+// internal/layers/olm/manifestimagepins.go; the package-level copy is
+// the seam the tests inject fixture pairs into.
+var olmManifestImagePins = olm.ManifestImagePins()
 
 // Extracts every digest-pinned image reference from one Go source
 // file: full host/repo@sha256:<64hex> literals, pin-table
