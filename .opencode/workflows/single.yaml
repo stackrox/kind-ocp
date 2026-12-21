@@ -1,0 +1,62 @@
+version: 1
+name: single
+description: >-
+  Deliver exactly one roadmap item in a gated pass, for rounds that run in
+  parallel with a longer in-flight round. po turns the objective into
+  acceptance criteria for the one named item. dev implements it, checks its
+  roadmap box off, and commits. The pass is gated by acceptance testing, a
+  conciseness pass, code
+  review, and security review. There is no conductor: the round ends when
+  security approves, and it never routes to any other roadmap item — the
+  other unchecked items belong to other rounds.
+
+entry: scope
+
+limits:
+  max_steps: 30
+  timeout_seconds: 28800
+  node_timeout_seconds: 10800
+  max_result_retries: 2
+  max_recovery_attempts: 3
+  max_repeat_transitions: 8
+
+nodes:
+  scope:
+    agent: po
+    routes:
+      ready: implement
+      blocked: pause
+
+  implement:
+    agent: dev
+    routes:
+      ready: verify
+      blocked: pause
+
+  verify:
+    agent: tester
+    routes:
+      passed: concise
+      failed: implement
+      blocked: pause
+
+  concise:
+    agent: concise
+    routes:
+      approved: review
+      changes_requested: implement
+      blocked: pause
+
+  review:
+    agent: reviewer
+    routes:
+      approved: security
+      changes_requested: implement
+      blocked: pause
+
+  security:
+    agent: security
+    routes:
+      approved: complete
+      changes_requested: implement
+      blocked: pause

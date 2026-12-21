@@ -101,4 +101,8 @@ Examples: [Strimzi](examples/strimzi) (Kafka operators with
 cross-cluster replication) and [StackRox](examples/stackrox) (Central
 on one cluster, Sensors on the others).
 
+Development runs on [Flowgraph](https://github.com/alvarolorentedev/opencode-flowgraph)
+multi-agent workflows in [OpenCode](https://opencode.ai) — see
+[.opencode/workflows/](.opencode/workflows/README.md).
+
 License: [Apache-2.0](LICENSE).

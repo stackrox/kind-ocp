@@ -1,0 +1,31 @@
+version: 1
+name: docs
+description: >-
+  Rework documentation in gated passes. writer reworks README.md and docs/
+  against the information-density bar; docs-reviewer gates the output on
+  factual correctness, absence of useless verbiage, and essential-info-only
+  structure. The loop repeats until docs-reviewer approves.
+
+entry: write
+
+limits:
+  max_steps: 20
+  timeout_seconds: 14400
+  node_timeout_seconds: 5400
+  max_result_retries: 2
+  max_recovery_attempts: 3
+  max_repeat_transitions: 10
+
+nodes:
+  write:
+    agent: writer
+    routes:
+      ready: review
+      blocked: pause
+
+  review:
+    agent: docs-reviewer
+    routes:
+      approved: complete
+      changes_requested: write
+      blocked: pause
