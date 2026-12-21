@@ -30,8 +30,8 @@ import (
 	"github.com/stackrox/kind-ocp/provider"
 )
 
-// smokeProvisioner is a caller-supplied provisioner whose kubeconfig
-// points at a real HTTP server speaking enough of the nodes API for
+// smokeProvisioner is a caller-supplied provisioner; its kubeconfig
+// must reach a real HTTP server speaking enough of the nodes API for
 // client-go.
 type smokeProvisioner struct {
 	clusters     map[string]bool
@@ -117,7 +117,6 @@ func (l *labeledLayer) Apply(ctx context.Context, env layers.Env) error {
 		return err
 	}
 	l.cacheDir = dir
-	// The loader is bound to the cluster being applied to.
 	if err := env.LoadImage(ctx, "smoke.example/image:v1"); err != nil {
 		return err
 	}
@@ -178,7 +177,7 @@ func (l *imageObserverLayer) Verify(_ context.Context, env layers.Env) error {
 
 // TestPublicAPILifecycleOnlyProvisioner pins the pluggability contract:
 // an embedding whose provisioner implements only the required lifecycle
-// still creates, verifies, and deletes clusters.
+// creates and verifies clusters when its layers need no image loader.
 func TestPublicAPILifecycleOnlyProvisioner(t *testing.T) {
 	ctx := context.Background()
 	prov := &smokeProvisioner{clusters: map[string]bool{}, api: newFakeAPIServer(t)}

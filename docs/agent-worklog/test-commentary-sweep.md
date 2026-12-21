@@ -422,3 +422,39 @@ embedding patterns.
 
 ### Follow-ups
 - Increments 7–9 per PLAN §7's round item.
+
+## 2026-12-21 — Increment 6 rework: the lifecycle-only test's true coverage (review, round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** implemented; gate cycle continues  **Commits:** this commit
+
+### What
+- TestPublicAPILifecycleOnlyProvisioner's doc claimed the embedding
+  "still creates, verifies, and deletes clusters". The test ends
+  after Create and Verify; every Delete in the file runs against the
+  image-capable smokeProvisioner. The doc now states only the
+  invariant the test guards: a lifecycle-only provisioner creates
+  and verifies clusters when its layers need no image loader.
+- The two P3s the gates routed to this file's next touch folded in:
+  smokeProvisioner's doc keeps only the fidelity why (its kubeconfig
+  must reach a real HTTP server speaking enough of the nodes API for
+  client-go — the wiring is visible at Create and the kubeconfig
+  renderer), and labeledLayer.Apply's loader-bound comment is cut
+  (the prov.loaded assertion already pins the binding). 34 comment
+  lines remain.
+
+### Why
+Review P1 on b5479d5: a comment claiming coverage the test does not
+provide is the false-prose class the sweep exists to remove. No
+coverage change rides the fix — the doc shrank to the truth, per the
+review's instruction.
+
+### Testing / verification
+- `go build ./...`, `go vet ./test/publicapi/`, `gofmt -l` empty;
+  `go test -count=1 ./test/publicapi/` green.
+- Token audit vs b5479d5 (go/scanner, comments dropped): identical
+  token streams — comments-only.
+
+### Follow-ups
+- Increments 7–9 per PLAN §7's round item; the remaining carried P3s
+  (the doc-anchor family, the repeated `continue` pointers) stay
+  parked for increment 9.
