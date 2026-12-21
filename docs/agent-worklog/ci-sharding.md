@@ -27,10 +27,11 @@ tree. Draft PR after the gates.
   "an eighth matrix value"). Comment blocks the commentary sweep
   already rewrites are taken at the sweep's wording, so the main fold
   stays trivial.
-- `ci.yaml.staged` (repo root, untracked): matrix [1..7], the
-  count-worded comments, and the verdict echo — byte-identical
-  otherwise to the placed workflow (diff is exactly those five
-  spots).
+- `ci.yaml.staged` (repo root, untracked): byte-identical to the
+  placed `.github/workflows/ci.yaml`. Against the old four-shard
+  workflow its five changed spots are the matrix [1..7], the three
+  count-worded comments (header, core-shard, integration-proofs),
+  and the verdict echo.
 - Stale count claims: docs/PLAN.md CI-cadence row plus the new §7
   round item; docs/design/ci-sharding.md (measurement, balance,
   budgets, concurrency/wall clock, staged placement, per-test
@@ -47,8 +48,9 @@ before pull variance adds minutes; eight buys 0.6 m for one more
 runner per PR.
 
 ### How
-LPT (sort descending, fill the least-loaded; ties to the lowest
-shard) over run 50727352225's durations, cross-checked by evaluating
+LPT (sort descending, equal-duration tests keeping measurement
+order; fill the least-loaded, ties to the lowest shard) over run
+50727352225's durations, cross-checked by evaluating
 the same partition on run 50580021703's durations for the 54 tests
 the two runs share. TestOLMDigestMapCoversLatestReleasedTag (PR #49,
 landed after the measured run) has no duration — a network-bound

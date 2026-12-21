@@ -203,19 +203,24 @@ floor for a zero-Go-deadline job.
 
 ## Concurrency and wall clock
 
-One battery is 13 job instances but never more than 10 concurrent
-workers (lint, seven shard legs, proofs, the TLS lane): the wrappers
-need all workers and run seconds each. Two overlapping batteries peak
-at 20 — the hosted standard-job concurrency — and a third queues.
-The nightly (04:17 UTC) rarely overlaps a human's PR.
+One battery is 13 job instances — nine battery workers (lint, seven
+shard legs, proofs) plus the TLS lane and the three wrappers — never
+more than 10 concurrent: the wrappers need the battery's three
+workers, never the TLS lane (a non-required lane), and run seconds
+each. Two overlapping batteries peak at 20 — the hosted
+standard-job concurrency — and a third queues. The nightly (04:17
+UTC) rarely overlaps a human's PR.
 
 The slowest shard carries ~8.3 m of content (8.5 m cross-run view)
 plus ~1.2 m of job overhead (checkout, setup-go, compile, teardown)
 and the cold-start allowance: expected ~10 m, upper ~14 m of wall.
 The proofs (15.5 m) finish above every shard, so they bound the
-battery: expected ~16 m, upper ~19 m. The three contexts report
-together at battery end, so PR merge latency is unchanged: the proofs
-are the long pole a faster core cannot move.
+battery: expected ~16 m, upper ~19 m, against the four-shard
+battery's expected ~19 m. These are estimates over measured content;
+the release guard's unmeasured duration sits outside them. The three
+contexts report together at battery end, so merge latency drops with
+the battery; the proofs cap further gains — the long pole a faster
+core cannot move.
 
 ## Nightly and determinism
 
@@ -263,7 +268,8 @@ checkout are re-reviewed explicitly.
   removes a leg without changing the list; each shard leg runs exactly
   `make integration-core-${{ matrix.shard }}`; `fail-fast: false`
   pinned; the fixed job set is {lint-unit, core-shard,
-  integration-proofs, lint-verdict, core-verdict, proofs-verdict};
+  integration-proofs, integration-tls, lint-verdict, core-verdict,
+  proofs-verdict};
   `lint-unit` and `integration-proofs` carry no display `name:`, no
   `if:`, and no `strategy:` (a worker name can collide with a
   required context; a matrix on a plain worker runs its steps once
