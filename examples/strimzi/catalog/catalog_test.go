@@ -48,9 +48,8 @@ func TestPinsAreWellFormed(t *testing.T) {
 // envs — one resolved through valueFrom (the committed CSV's
 // STRIMZI_NAMESPACE shape), one with a plain value — sit outside the
 // image-env recognition, and the pod template carries the runtime
-// inputs beside env (one envFrom source, one volume, one volume
-// mount) the declared-deployment test compares against the live
-// operator.
+// inputs beside env: one envFrom source, one volume, one volume
+// mount.
 func fixtureCSV() string {
 	return `apiVersion: operators.coreos.com/v1alpha1
 kind: ClusterServiceVersion
@@ -166,10 +165,11 @@ func TestValidateManifestsAcceptsPinnedManifests(t *testing.T) {
 	}
 }
 
-// TestValidateManifestsCarriesTheDeclaredDeployments pins the typed
-// deployment declarations the rollout proof compares against the live
-// operator Deployment exactly as it compares env — every declared
-// field carried whole, in the API's own types.
+// TestValidateManifestsCarriesTheDeclaredDeployments pins the pod's
+// runtime inputs — container names, the env entries and their
+// valueFrom-vs-literal split, envFrom, volumes, volume mounts — in
+// the corev1 types the rollout wait compares against the live
+// operator Deployment (examples/strimzi/olm/waits.go).
 func TestValidateManifestsCarriesTheDeclaredDeployments(t *testing.T) {
 	validated, err := ValidateManifests(fixtureManifests())
 	if err != nil {
@@ -433,8 +433,6 @@ func TestValidateManifestsRefusesAVersionPairInASingleImageEnv(t *testing.T) {
 	}
 }
 
-// TestValidateManifestsRefusesDriftedPins pins the coherence
-// refusals between the CSV and the pins package.
 func TestValidateManifestsRefusesDriftedPins(t *testing.T) {
 	if _, err := ValidateManifests(fixtureManifests()); err != nil {
 		t.Fatalf("ValidateManifests refused the fixture: %v", err)

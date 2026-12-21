@@ -470,12 +470,11 @@ review's instruction.
   Makefile change.
 
 ### Why
-examples/ is the round's last large mass and the only suite whose
-commentary had never been trimmed — the StackRox recipe's security
-posture notes, the Strimzi driver's regression provenance, and the
-workload gate's refusal rationale — so it closes the biggest block
-left before the assets/config/layers remainder and increment 9's
-dedup.
+examples/ is the round's last large mass — the StackRox recipe's
+security posture notes, the Strimzi driver's regression provenance,
+and the workload gate's refusal rationale — so it closes the biggest
+block left before the assets/config/layers remainder and
+increment 9's dedup.
 
 ### How
 - Cut wholesale: the file-header indexes (catalog's and the workload
@@ -491,8 +490,9 @@ dedup.
   convergedWorld), the "The P1's own shape" gate-provenance case
   comment, and the "restored" dating in strimzi's help-path doc (the
   regression it introduced stays).
-- Both TestMain comments cut on the increment-1/3/6 precedent
-  (internal/testscratch's package doc lists both packages among its
+- The three TestMain comments cut (examples/stackrox, examples/strimzi,
+  examples/strimzi/proof) on the increment-1/3/6 precedent
+  (internal/testscratch's package doc lists all three packages among its
   callers).
 - Trimmed, not cut, where narration and why shared a block:
   fakeDeployment's blind-spot doc, the binding-gate matrix's respin
@@ -527,3 +527,46 @@ dedup.
 - Increments 8–9 per PLAN §7's round item; the carried P2/P3s from
   the earlier increments' gates still wait for increment 9 or the
   next touch of their files.
+
+## 2026-12-21 — Increment 7 rework: the declared-deployment doc's true coverage (review, round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** implemented; gate cycle continues  **Commits:** this commit
+
+### What
+- fixtureCSV's doc claimed the declared-deployment test compares the
+  fixture's runtime inputs against the live operator. The test checks
+  the typed result of ValidateManifests against fixture values; the
+  live comparison is the rollout wait's, in
+  examples/strimzi/olm/waits.go. The comparison clause now lives
+  once, on TestValidateManifestsCarriesTheDeclaredDeployments's doc,
+  which lists the typed runtime inputs the test checks — container
+  names, the env entries and their valueFrom-vs-literal split,
+  envFrom, volumes, volume mounts — never "every declared field". No
+  coverage change rides the fix.
+- TestValidateManifestsRefusesDriftedPins's doc is cut: pure name
+  restatement, with each refusal's why already carried by
+  ValidateManifests's own doc and the assert messages (the concise
+  gate's next-touch finding for this file, folded in).
+- Records corrected with this commit: PLAN §7's increment-7 line and
+  the increment-7 entry above say three TestMain comments were cut
+  (proof's is the third); the increment-6 rework clause takes the
+  end-state form; the increment-7 Why drops its false "only suite
+  never trimmed" claim.
+
+### Why
+Review P1 on a91c5d8: a comment claiming coverage the test does not
+provide is the false-prose class the sweep exists to remove. The doc
+shrank to the truth, per the review's instruction.
+
+### Testing / verification
+- `go build ./...`, `go vet ./...`, `go vet -tags integration
+  ./test/...` clean; `go test -count=1 ./...` green (49 packages);
+  `gofmt -l examples/` empty; TestCIContractHolds green.
+- Token audit vs a91c5d8 (go/scanner, comments dropped) over
+  catalog_test.go: identical token streams — comments-only.
+
+### Follow-ups
+- Increments 8–9 per PLAN §7's round item. gate_test.go's "no
+  network" phrase and within-file repeats, and the name-restatement
+  lead-ins in driver, helm, and waits tests, stay parked for
+  increment 9's dedup pass as the gates routed them.
