@@ -213,9 +213,9 @@ func findStep(job jobShape, prefix string) *stepShape {
 func checkReleaseWorkflowContract(body []byte, ci ciFacts) error {
 	s := string(body)
 
-	// The attach test executes the attach step's script; these bans
-	// keep the rest of the file — any other step, any other job —
-	// from publishing or mutating a release or reaching for a secret.
+	// Literal text bans over the whole file, unlike the attach
+	// test, which executes the attach step's script: any match,
+	// in any step or job, refuses the file.
 	if strings.Contains(s, "secrets.") {
 		return fmt.Errorf("the workflow must not reference secrets — the jobs need no credential beyond the ephemeral job token")
 	}

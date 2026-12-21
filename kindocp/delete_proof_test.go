@@ -199,8 +199,8 @@ func TestDeleteProofLoadsTheExportAsUntrustedData(t *testing.T) {
 
 	t.Run("a malformed export refuses without quoting its content", func(t *testing.T) {
 		// client-go's conversion error prints every colliding entry,
-		// credentials included, and the CLI surfaces this error
-		// verbatim.
+		// credentials included, so the restricted reader suppresses
+		// the raw error and emits a fixed diagnostic.
 		cfg := testConfig(t, 1, "minimal")
 		prov := newFakeProvisioner("p-1")
 		prov.exportContent = strings.Replace(good, "users:\n- name: kind-p-1\n", "users:\n- name: kind-p-1\n- name: kind-p-1\n  user:\n    token: candidate-secret-token-value\n", 1)

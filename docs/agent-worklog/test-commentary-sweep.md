@@ -571,6 +571,47 @@ shrank to the truth, per the review's instruction.
   lead-ins in driver, helm, and waits tests, stay parked for
   increment 9's dedup pass as the gates routed them.
 
+## 2026-12-21 — Increment 9 rework, round 5: the two security-comment corrections (security, round run_00mxxhaol7_8281f597b0c5, branch test-commentary-sweep)
+
+**Status:** implemented; gate cycle continues  **Commits:** this commit
+
+### What
+- Security finding 1: delete_proof_test.go's malformed-export
+  subtest doc said the CLI surfaces client-go's decode error
+  verbatim. The production reader does the opposite —
+  restricted.go suppresses the raw error and emits the fixed
+  "does not parse as a kubeconfig" diagnostic, which the
+  subtest's assertions check. The doc now states the suppression
+  and keeps its reason (client-go's conversion error prints
+  every colliding entry, credentials included).
+- Security finding 2: workflow_contract_test.go's ban block doc
+  presented the strings.Contains bans as enforcement over the
+  rest of the workflow. They are literal text checks over the
+  whole file body; the attach step's script is the only part
+  executed as behavior, by attach_step_test.go. The doc now
+  states both facts in the file's own vocabulary ("refuses the
+  file", per its header).
+- No test logic, directive, or workflow file changed.
+
+### Why
+A comment that misstates what the code does is the same
+false-prose class the sweep removes; security traced both
+claims to the behavior their tests actually assert.
+
+### Testing / verification
+- Comments-only .go deltas: go/scanner audit (comments dropped)
+  over both changed files vs 76c2455 — identical token streams.
+- `gofmt -l` empty; `go test ./kindocp -run
+  TestDeleteProofLoadsTheExportAsUntrustedData -count=1` and
+  `go test ./tools/release -run 'TestReleaseWorkflowContract|
+  TestReleaseWorkflowContractMutations|TestCIContractHolds'
+  -count=1` green.
+- PR #51 stays draft at the new head; no rebase onto main.
+
+### Follow-ups
+- Review and security rerun on this head, then the chait
+  kind-ocp close-out (AC5).
+
 ## 2026-12-21 — Increment 9 rework, round 4: the unproven timing claim cut (review, round run_00mxxhaol7_8281f597b0c5, branch test-commentary-sweep)
 
 **Status:** implemented; gate cycle continues  **Commits:** this commit
