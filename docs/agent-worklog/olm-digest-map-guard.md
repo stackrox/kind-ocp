@@ -6,10 +6,92 @@ records the round that gave that table a canonical home, a carry rule,
 and the coverage guard. Standing behavior lives in PLAN §7's round
 item and the table's own comment (internal/layers/olm).
 
+## 2026-12-21 — Increment 2 rework: the shared walk and the token-safe listing read (review, round run_00mxwpyq7f_8e3bde5c90ea, branch olm-digest-map-guard)
+
+**Status:** implemented; gate cycle continues
+**Commits:** this commit (the next entry that touches this file cites its sha)
+
+### What
+- internal/releaselisting: the latest-published-tag selection walk,
+  one home for the rule the released-tag scan and the OLM digest-map
+  guard select through. It owns the listing's shape alone — URL
+  spelling, page size and bound, the decode struct, the null-slice
+  and missing-flag refusals, numeric semver selection, the page-bound
+  error. The fetch is one URL-serving function, so the scan passes
+  its `boundedClient.get` unchanged; retry, token injection, and
+  advisory-versus-fail stay where they were.
+- tools/check-pins/releasetags.go: `discoverLatestReleaseTag` is
+  deleted; `checkReleaseTagPins` calls
+  `releaselisting.LatestPublishedTag`. releasetags_test.go re-keys its
+  fixture URLs to `releaselisting.PageURL` and its two direct walk
+  calls to the shared function. The matrix itself is unchanged in
+  meaning; no second fixture matrix exists.
+- test/integration/olmdigestmapguard_test.go: the guard's ~70-line
+  copy of the walk is gone. The listing read moves from
+  `kube.FetchManifest` to `digestcheck.NewFetcher` over
+  `ghtoken.Transport`: the environment token still rides api.github.com
+  alone, but a failure now reaches the log as a fixed reason or a
+  numeric status — never the status phrase or body excerpt
+  `kube.FetchManifest` carries. codeload stays anonymous on a bare
+  transport. The tarball walk strips the archive's one root component
+  and compares the exact repository-relative path, so a nested
+  fixture directory cannot answer for the real olm.go (the scan's own
+  rule).
+- docs: PLAN's increment-2 line names the shared walk and trims its
+  Done marker to the two new facts; the entry below now cites 9e81c65.
+
+### Why
+Review P1: the authenticated listing rode `kube.FetchManifest`, whose
+`StatusError` carries the raw status phrase and a body excerpt. An
+authenticated endpoint can echo the credential it was sent, so the
+test log could carry it. Review simplicity gate: the guard's
+discovery copied the scan's walk, and the copies already decoded
+different reply shapes — the scan rejected a non-string `body` field
+through kind.go's struct while the guard ignored it. Two selectors
+for the one release both must agree on is a drift class, not a
+savings.
+
+### Decisions & trade-offs
+- A new one-repo package over a parameterized GitHub client: the walk
+  serves exactly two callers and one repository, so it hardcodes the
+  kind-ocp listing. `PageURL` is exported so the scan's fixtures key
+  the same URL spelling the walk requests.
+- The shared struct reads only the three fields the selection needs
+  (pointer flags, absence refused). The scan's releasetags walk
+  previously inherited kind.go's `Body string` field and rejected a
+  non-string `body` incidentally; that strictness is gone. The kind,
+  crane, and OLM walks keep their own struct and are untouched.
+- The tarball read stays on `kube.FetchManifest`: it is anonymous, so
+  no credential can echo, and its 2-minute timeout and 64 MiB cap fit
+  a source tarball better than the preflight fetcher's 15 s / 4 MiB
+  bounds.
+
+### Testing / verification
+- `go test ./tools/check-pins/` green: the existing hermetic matrix
+  covers the moved walk through both entry points.
+- Live, anonymous: `TestOLMDigestMapCoversLatestReleasedTag` green
+  (0.97 s, rerun 0.45 s; `-race` clean).
+- P1 probe: bogus `GITHUB_TOKEN` fails hard at discovery with
+  `fetching …releases?per_page=100&page=1: unexpected status 401` —
+  URL and numeric status alone. GitHub's 401 body ("Bad credentials",
+  confirmed on the wire with curl) never appears in the log.
+- Mutation: the walk's `semver.IsValid` conjunct dropped reddens
+  `TestDiscoverLatestReleaseTagComparison` (direct) and
+  `TestCheckReleaseTagPinsSelectsCanonicalLatest` (through the scan)
+  — the existing matrix bites through the shared seam.
+- `make test` exit 0 (49 packages, partition contract included);
+  `make lint` 0 issues; vet clean with and without the integration
+  tag; gofmt clean.
+
+### Follow-ups
+- Increment 3: the both-paths verification test in the olm suite.
+- Round close: push, DRAFT PR, chait posting — merge order queues
+  with #40 (laptop) and the commentary sweep (last).
+
 ## 2026-12-21 — Increment 2: the live coverage guard (round run_00mxwpyq7f_8e3bde5c90ea, branch olm-digest-map-guard)
 
 **Status:** implemented; gate cycle continues
-**Commits:** see the branch
+**Commits:** 9e81c65
 
 ### What
 - test/integration/olmdigestmapguard_test.go:

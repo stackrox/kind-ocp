@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackrox/kind-ocp/internal/digestcheck"
 	"github.com/stackrox/kind-ocp/internal/layers/olm"
+	"github.com/stackrox/kind-ocp/internal/releaselisting"
 )
 
 // The release-tag coverage's hermetic suite: tag discovery and its
@@ -186,21 +187,21 @@ func TestDiscoverLatestReleaseTag(t *testing.T) {
 		stableRelease("weekly-drift"),
 	}
 	files := map[string]fakeResponse{
-		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(full...)},
-		releasesListingURL(kindOCPReleasesAPI, 2): {status: 200, body: releaseListingJSON(short...)},
+		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(full...)},
+		releaselisting.PageURL(2): {status: 200, body: releaseListingJSON(short...)},
 	}
 	tr := &fakeTransport{queues: map[string][]fakeResponse{}, files: files}
-	got, err := discoverLatestReleaseTag(context.Background(), releaseTagTestClient(tr))
+	got, err := releaselisting.LatestPublishedTag(context.Background(), releaseTagTestClient(tr).get)
 	if err != nil {
-		t.Fatalf("discoverLatestReleaseTag: %v", err)
+		t.Fatalf("the listing walk: %v", err)
 	}
 	if got != "v0.10.0" {
 		t.Errorf("the latest tag is %q, want v0.10.0 — the walk must reach page two, compare numerically (v0.10.0 outranks v0.9.0), and keep the unpublished v0.99.0 and the rc out", got)
 	}
-	if !tr.requested(releasesListingURL(kindOCPReleasesAPI, 2)) {
+	if !tr.requested(releaselisting.PageURL(2)) {
 		t.Error("a full page did not continue the walk to page two")
 	}
-	if tr.requested(releasesListingURL(kindOCPReleasesAPI, 3)) {
+	if tr.requested(releaselisting.PageURL(3)) {
 		t.Error("a short page did not end the walk; page 3 was requested")
 	}
 }
@@ -237,9 +238,9 @@ func TestDiscoverLatestReleaseTagComparison(t *testing.T) {
 			published = append(published, stableRelease(name))
 		}
 		tr := &fakeTransport{queues: map[string][]fakeResponse{}, files: map[string]fakeResponse{
-			releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(published...)},
+			releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(published...)},
 		}}
-		got, err := discoverLatestReleaseTag(context.Background(), releaseTagTestClient(tr))
+		got, err := releaselisting.LatestPublishedTag(context.Background(), releaseTagTestClient(tr).get)
 		if err != nil {
 			t.Fatalf("listed %v: %v", tc.listed, err)
 		}
@@ -260,7 +261,7 @@ func TestDiscoverLatestReleaseTagComparison(t *testing.T) {
 // zero-padded release, or an empty listing — the coverage reports
 // the advisory unknown entry and reads no tarball.
 func TestCheckReleaseTagPinsSelectsCanonicalLatest(t *testing.T) {
-	listingURL := releasesListingURL(kindOCPReleasesAPI, 1)
+	listingURL := releaselisting.PageURL(1)
 	for _, tc := range []struct {
 		listed []string
 		scan   string // the tag whose tarball the scan must read alone
@@ -336,7 +337,7 @@ func TestCheckReleaseTagPinsScansOnlyTheLatestTag(t *testing.T) {
 		t.Fatalf("the fixture ref does not parse: %v", err)
 	}
 	files := map[string]fakeResponse{
-		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.9.9"), stableRelease("v9.8.7"))},
+		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(stableRelease("v9.9.9"), stableRelease("v9.8.7"))},
 		// The v9.8.7 tarball is deliberately absent: any request for
 		// it fails the fake transport, so the older tag cannot be
 		// scanned silently.
@@ -414,7 +415,7 @@ func TestCheckReleaseTagPinsUnpullableTag(t *testing.T) {
 		manifestURL: {{status: 401, body: `{"errors":[{"code":"UNAUTHORIZED"}]}`}, {status: 401, body: `{"errors":[{"code":"UNAUTHORIZED"}]}`}},
 	}
 	files := map[string]fakeResponse{
-		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
+		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
 		kindOCPTarballURL + "v9.8.7": {status: 200, body: tagTarball("v9.8.7", map[string]string{
 			"internal/layers/machineconfig/pins.go": tagGoSource(releaseTagFixtureRefA, ""),
 		})},
@@ -439,7 +440,7 @@ func TestCheckReleaseTagPinsUnpullableTag(t *testing.T) {
 // the released tag all report unknown with the reason — never a run
 // failure, and never a request to an unreviewed host.
 func TestCheckReleaseTagPinsUncheckableAdvisory(t *testing.T) {
-	tagsURL := releasesListingURL(kindOCPReleasesAPI, 1)
+	tagsURL := releaselisting.PageURL(1)
 	rateLimited := http.Header{"X-RateLimit-Remaining": {"0"}, "X-RateLimit-Reset": {"1795780830"}}
 	throttled := &fakeTransport{
 		queues: map[string][]fakeResponse{
@@ -583,7 +584,7 @@ func TestRunFailsWhenAnUnpublishedTagCannotDisplaceThePublishedRelease(t *testin
 	// unpublished. The canned v9.9.9 tarball still serves below, so a
 	// regressed selector scans it silently unless the request is
 	// asserted; v9.9.8's tarball is absent and fails the transport.
-	tr.files[releasesListingURL(kindOCPReleasesAPI, 1)] = fakeResponse{status: 200, body: releaseListingJSON(
+	tr.files[releaselisting.PageURL(1)] = fakeResponse{status: 200, body: releaseListingJSON(
 		stableRelease("v9.8.7"),
 		prereleaseTag("v9.9.8"),
 		draftRelease("v9.9.9"),
@@ -631,7 +632,7 @@ func TestRunFailLoudSanitizesUpstreamDetailText(t *testing.T) {
 		t.Fatalf("the fixture ref does not parse: %v", err)
 	}
 	tr.files[manifestURL] = fakeResponse{status: 404, body: `{"errors":[{"code":"MANIFEST_UNKNOWN"}]}`}
-	tr.files[releasesListingURL(kindOCPReleasesAPI, 1)] = fakeResponse{status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))}
+	tr.files[releaselisting.PageURL(1)] = fakeResponse{status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))}
 	tr.files[kindOCPTarballURL+"v9.8.7"] = fakeResponse{status: 200, body: tagTarball("v9.8.7", map[string]string{
 		forgedFile: tagGoSource(releaseTagFixtureRefA, ""),
 	})}
@@ -680,7 +681,7 @@ func TestRunFailsWhenAReleasedTagPairDigestIsMissing(t *testing.T) {
 		t.Fatalf("the rendered pair ref does not parse: %v", err)
 	}
 	tr.files[manifestURL] = fakeResponse{status: 404, body: `{"errors":[{"code":"MANIFEST_UNKNOWN"}]}`}
-	tr.files[releasesListingURL(kindOCPReleasesAPI, 1)] = fakeResponse{status: 200, body: releaseListingJSON(stableRelease("v9.9.9"))}
+	tr.files[releaselisting.PageURL(1)] = fakeResponse{status: 200, body: releaseListingJSON(stableRelease("v9.9.9"))}
 	tr.files[kindOCPTarballURL+"v9.9.9"] = fakeResponse{status: 200, body: tagTarball("v9.9.9", map[string]string{
 		"internal/layers/monitoring/monitoringpins/pins.go": "package monitoringpins\n\n" +
 			"type ImagePin struct{ Floating, Digest string }\n\n" +
@@ -726,7 +727,7 @@ func TestCheckReleaseTagPinsOLMOperatorImage(t *testing.T) {
 		t.Fatalf("the operator image pin does not parse: %v", err)
 	}
 	files := map[string]fakeResponse{
-		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
+		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
 		kindOCPTarballURL + "v9.8.7": {status: 200, body: tagTarball("v9.8.7", map[string]string{
 			"internal/layers/olm/olm.go": "package olm\n\n" +
 				"var reviewedReleaseDigests = map[string]string{\n" +
@@ -779,7 +780,7 @@ func TestCheckReleaseTagPinsOLMCarriedDigest(t *testing.T) {
 	}
 	tagFiles := func(digest string) map[string]fakeResponse {
 		return map[string]fakeResponse{
-			releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
+			releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
 			kindOCPTarballURL + "v9.8.7": {status: 200, body: tagTarball("v9.8.7", map[string]string{
 				"internal/layers/olm/olm.go": "package olm\n\n" +
 					"var reviewedReleaseDigests = map[string]string{\n" +
@@ -851,7 +852,7 @@ func TestCheckReleaseTagPinsOLMLookupFileExcluded(t *testing.T) {
 		fmt.Sprintf("\t%q: %q,\n", carriedDigest, carriedImage) +
 		"}\n"
 	tr := &fakeTransport{queues: map[string][]fakeResponse{}, files: map[string]fakeResponse{
-		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
+		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(stableRelease("v9.8.7"))},
 		kindOCPTarballURL + "v9.8.7": {status: 200, body: tagTarball("v9.8.7", map[string]string{
 			"internal/layers/olm/olm.go": "package olm\n\n" +
 				"var reviewedReleaseDigests = map[string]string{\n" +
@@ -890,7 +891,7 @@ func TestCheckReleaseTagPinsOLMLookupFileExcluded(t *testing.T) {
 func releaseTagCannedFiles(t *testing.T) map[string]fakeResponse {
 	t.Helper()
 	files := map[string]fakeResponse{
-		releasesListingURL(kindOCPReleasesAPI, 1): {status: 200, body: releaseListingJSON(
+		releaselisting.PageURL(1): {status: 200, body: releaseListingJSON(
 			stableRelease("v9.9.9"),
 			prereleaseTag("v9.9.10"),
 			draftRelease("v9.9.11"),

@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,104 +15,43 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/mod/semver"
-
 	"github.com/stackrox/kind-ocp/internal/digestcheck"
 	"github.com/stackrox/kind-ocp/internal/ghtoken"
 	"github.com/stackrox/kind-ocp/internal/kube"
 	"github.com/stackrox/kind-ocp/internal/layers/olm"
+	"github.com/stackrox/kind-ocp/internal/releaselisting"
 )
 
-// The released-tag scan's own two endpoints (tools/check-pins/
-// releasetags.go): the listing names the PUBLISHED releases, and
-// codeload serves the selected tag's source. The page size and bound
-// mirror the scan's walk.
+// The released-tag scan's own tarball endpoint (tools/check-pins/
+// releasetags.go); the listing walk discovery shares with the scan
+// lives in internal/releaselisting.
 const (
-	kindOCPReleasesURL = "https://api.github.com/repos/stackrox/kind-ocp/releases?per_page=100&page=%d"
-	kindOCPTarballURL  = "https://codeload.github.com/stackrox/kind-ocp/tar.gz/refs/tags/"
-	olmGoSourcePath    = "/internal/layers/olm/olm.go"
-	listingPagesBound  = 5
+	kindOCPTarballURL = "https://codeload.github.com/stackrox/kind-ocp/tar.gz/refs/tags/"
+	olmGoSourcePath   = "internal/layers/olm/olm.go"
 )
 
-// plainReleaseTag admits the vX.Y.Z spellings the released-tag scan
-// admits; semver.IsValid then rejects the zero-padded spellings the
-// regex alone would admit (v00.4.4).
-var plainReleaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
-
-// listingTransport carries the environment's GitHub API token
-// (internal/ghtoken) on the listing request. The header is injected
-// below net/http's redirect handling and kube.FetchManifest refuses
-// any hop off api.github.com, so the token has no path to another
-// host; the tarball fetch below rides a bare transport, so the token
-// never reaches codeload.github.com.
-type listingTransport struct {
-	base          http.RoundTripper
-	authorization string
-}
-
-func (t listingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	r := req.Clone(req.Context())
-	r.Header.Set("Authorization", t.authorization)
-	return t.base.RoundTrip(r)
-}
-
-type listedRelease struct {
-	TagName    string `json:"tag_name"`
-	Draft      *bool  `json:"draft"`
-	Prerelease *bool  `json:"prerelease"`
-}
-
-// latestPublishedTag selects the highest plain vX.Y.Z tag_name among
-// the published releases — the released-tag scan's own selection rule
-// (tools/check-pins/releasetags.go): drafts and prereleases are
-// excluded, the walk assumes nothing about the listing's order, and a
-// listing still full at the page bound cannot prove the latest.
+// latestPublishedTag reads the listing through the digestcheck
+// fetcher: the environment token rides api.github.com alone, and a
+// failure reaches the test log as a fixed reason or a numeric
+// status, never upstream response text — an authenticated endpoint
+// can echo the credential it was sent. codeload stays anonymous: the
+// tarball fetch below rides a bare transport.
 func latestPublishedTag(ctx context.Context) (string, error) {
 	transport := http.DefaultTransport
-	if auth := ghtoken.Authorization(); auth != "" {
-		transport = listingTransport{base: ghtoken.Transport(http.DefaultTransport), authorization: auth}
+	auth := ghtoken.Authorization()
+	if auth != "" {
+		transport = ghtoken.Transport(http.DefaultTransport)
 	}
-	latest := ""
-	for page := 1; page <= listingPagesBound; page++ {
-		body, err := kube.FetchManifest(ctx, transport, 2*time.Minute, fmt.Sprintf(kindOCPReleasesURL, page))
-		if err != nil {
-			return "", err
-		}
-		// The JSON literal null decodes into a nil slice without an
-		// error; reading that as an empty listing would end the walk
-		// on a broken answer.
-		var listed []listedRelease
-		if err := json.Unmarshal(body, &listed); err != nil || listed == nil {
-			return "", fmt.Errorf("release listing page %d is not a JSON array", page)
-		}
-		for _, release := range listed {
-			// An entry omitting a flag is not the reviewed shape
-			// either: reading the omission as false would fabricate a
-			// published release.
-			if release.TagName == "" || release.Draft == nil || release.Prerelease == nil {
-				return "", fmt.Errorf("release listing page %d carries an entry without tag_name, draft, or prerelease", page)
-			}
-			if *release.Draft || *release.Prerelease || !plainReleaseTag.MatchString(release.TagName) || !semver.IsValid(release.TagName) {
-				continue
-			}
-			if latest == "" || semver.Compare(release.TagName, latest) > 0 {
-				latest = release.TagName
-			}
-		}
-		if len(listed) < 100 {
-			return latest, nil
-		}
-	}
-	return "", fmt.Errorf("the release listing is longer than %d pages of 100 releases: a truncated listing cannot prove the latest", listingPagesBound)
+	listing := digestcheck.NewFetcher(transport)
+	return releaselisting.LatestPublishedTag(ctx, func(ctx context.Context, rawURL string) ([]byte, error) {
+		return listing.Get(ctx, rawURL, "", auth)
+	})
 }
 
 // FetchManifest caps the compressed tarball; gzip expansion needs its
 // own bound (the scan's releasetags.go holds the same rule).
 const tagTarballDecompressLimit = 256 << 20
 
-// The frozen pair's shapes as the tag's own olm.go compiles them: the
-// reviewed olm.yaml digest as a bare hex map value, the operator image
-// as a digest-pinned literal.
 var (
 	tagOLMManifestDigest = regexp.MustCompile(`(?m)^\s*olmManifest:\s+"([0-9a-f]{64})"`)
 	tagOperatorImage     = regexp.MustCompile(`(?m)^\s*DefaultOperatorImage\s+=\s+"([^"]+)"`)
@@ -147,7 +85,14 @@ func tagFrozenOLMPair(ctx context.Context, tag string) (digest, image string, er
 		if err != nil {
 			return "", "", fmt.Errorf("walking the tag tarball: %w", err)
 		}
-		if hdr.Typeflag != tar.TypeReg || !strings.HasSuffix(hdr.Name, olmGoSourcePath) {
+		// The exact repository-relative path (the "<repo>-<version>/"
+		// root stripped) keeps a nested fixture directory from
+		// answering for the real file.
+		file := hdr.Name
+		if i := strings.IndexByte(file, '/'); i >= 0 {
+			file = file[i+1:]
+		}
+		if hdr.Typeflag != tar.TypeReg || file != olmGoSourcePath {
 			continue
 		}
 		src, err := io.ReadAll(tr)
@@ -166,7 +111,7 @@ func tagFrozenOLMPair(ctx context.Context, tag string) (digest, image string, er
 		}
 		return digest, image, nil
 	}
-	return "", "", fmt.Errorf("the tag tarball carries no %s", strings.TrimPrefix(olmGoSourcePath, "/"))
+	return "", "", fmt.Errorf("the tag tarball carries no %s", olmGoSourcePath)
 }
 
 func singleSubmatch(re *regexp.Regexp, src []byte, what, tag string) (string, error) {
