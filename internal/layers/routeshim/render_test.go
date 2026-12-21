@@ -201,7 +201,6 @@ func TestClusterObjects(t *testing.T) {
 	if namespaces != 3 || roles != 2 || bindings != 2 || deployments != 1 || serviceAccounts != 1 {
 		t.Errorf("counts = namespaces %d, roles %d, bindings %d, deployments %d, serviceAccounts %d", namespaces, roles, bindings, deployments, serviceAccounts)
 	}
-	// The names applied are the safe, expected ones.
 	for _, obj := range objs {
 		if obj.GetNamespace() == "" && obj.GetKind() != "Namespace" {
 			t.Errorf("object %s/%s is cluster-scoped but should not be", obj.GetKind(), obj.GetName())

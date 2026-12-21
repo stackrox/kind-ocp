@@ -20,10 +20,10 @@ increment checklist live in PLAN §7's round item.
   Test-function renames, so no SHARD_N_TESTS/PROOF_TESTS change.
 
 ### Why
-The objective's bar: tests are held stricter than production —
-comments that restate the test name/case label or narrate visible
-fixture facts are findings; only pinned invariants, encoded hazards,
-and calibration derivations survive.
+kindocp carried the round's densest single-package commentary (1,527
+lines across six files) and the invariants most dangerous to over-trim
+— the delete proof's refusal ordering — so it went first to surface
+the bar's judgment calls where a restoration would be cheapest.
 
 ### How
 - Cut wholesale: helper/const doc comments that narrated their
@@ -65,3 +65,62 @@ and calibration derivations survive.
 
 ### Follow-ups
 - Increments 2–9 per PLAN §7's round item.
+
+## 2026-12-21 — Increment 2: internal/layers (round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** Implemented; gate cycle pending  **Commits:** this commit
+
+### What
+- All 32 `internal/layers/**/*_test.go` files swept to the round's
+  bar: 2,368 comment lines → 1,947 (475 deleted, 48 added; every
+  changed line a comment or a cut trailing comment's whitespace).
+  No Test renames, no case-label folds, no Makefile change.
+- The seven increment-1 gate findings folded in: five kindocp
+  comment rescopes (the seedManagedRecord clause re-anchored, the
+  lifecycleOnlyProvisioner name-unpack cut, the damaged-record
+  invariant narrowed to "the probe does not decode records", the
+  duplicated wrong-context hazard kept once, delete_proof's
+  validation scope bounded to the selected context's entries,
+  preflight's mirror-override claim scoped to digest preflight's
+  resolver), plus the worklog's Why rewritten to state increment 1's
+  motivation.
+
+### Why
+internal/layers held the tree's largest test-commentary mass (2,368
+lines across 32 files) and the patterns most remaining files repeat
+— fake apiservers, per-layer registryimages/render/verify suites —
+so sweeping it second cuts the biggest block and sets the pattern
+for the increments behind it.
+
+### How
+- Cut wholesale: helper/const doc comments that unpacked their
+  names, knob-use sites that restated the struct-field comments,
+  assert-message rephrases, fixture narration the literal carried,
+  section headers over self-evident asserts, and within-file repeats
+  of a why stated at a more load-bearing site (the routeshim
+  sweep-phase comments, the monitoring proof-answer reset note kept
+  once).
+- Fixed two pre-existing defects the sweep's own bar demands: the
+  daemonResyncWorld doc misanchored on podsGVR (machineconfig) and
+  a doubled doc comment on healthy (serviceca).
+- Trimmed, not cut, where narration and why shared a block: the
+  file headers (machineconfig verify_test, serviceca verify_test,
+  monitoring's fakeAPIServer), managedAtImages, convergedWorld, the
+  configopenshift CRD-endpoints note, and TestCatalogServerPodShape.
+- Kept: every pinned invariant, fake-fidelity note, calibration
+  derivation, frozen-probe provenance (the CDN 618 replay, the
+  recorded upstream fixtures, the PoC-ported asset pins), and
+  table-case whys.
+
+### Testing / verification
+- `go build ./...`, `go vet ./...`, `go vet -tags integration
+  ./test/...` clean; `go test -count=1 ./...` green (49 packages);
+  `gofmt -l internal/layers/` empty; TestCIContractHolds green.
+- Whitespace-normalized token audit over all 22 changed files:
+  every diff is comments-only — no directive, assertion, literal,
+  or coverage change.
+- Doc-comment misanchor check (leading subject token vs declared
+  name) over all 32 files: clean.
+
+### Follow-ups
+- Increments 3–9 per PLAN §7's round item.

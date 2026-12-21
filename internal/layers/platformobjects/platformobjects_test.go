@@ -66,7 +66,6 @@ var wantSCCRefs = func() []string {
 	return refs
 }()
 
-// wantStatusRefs is the set of objects the asset gives a status to.
 var wantStatusRefs = []string{"Infrastructure cluster", "Network cluster", "Image cluster", "ClusterOperator kube-apiserver"}
 
 func TestLayerName(t *testing.T) {
@@ -334,13 +333,6 @@ func TestStatusObject(t *testing.T) {
 	}
 }
 
-// fakeAPIServer is an in-memory apiserver carrying the API surface the
-// layer touches: it stores what applies and creates write, serves the
-// stores on get, refuses creates of existing names with 409
-// AlreadyExists (the re-run the layer's SCC semantics must handle),
-// and models the one real-CRD fact the status writes depend on:
-// config.openshift.io networks serves no status subresource, so a
-// status patch on it is a 404.
 type fakeAPIServer struct {
 	server *httptest.Server
 
@@ -413,7 +405,6 @@ func newFakeAPIServer(t *testing.T) *fakeAPIServer {
 	return api
 }
 
-// handleObject serves one object request against the store.
 func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.calls = append(a.calls, r.Method+" "+r.URL.RequestURI())
@@ -524,7 +515,6 @@ func (a *fakeAPIServer) write(w http.ResponseWriter, body string) {
 	_, _ = w.Write([]byte(body))
 }
 
-// rawJSON renders a stored object back as the JSON the apiserver would.
 func rawJSON(obj *unstructured.Unstructured) string {
 	b, err := obj.MarshalJSON()
 	if err != nil {
@@ -553,14 +543,12 @@ func objectPathKey(path string) (key, subresource string) {
 	return "/" + strings.Join(parts, "/"), ""
 }
 
-// calls returns the recorded object requests in order.
 func (a *fakeAPIServer) objectCalls() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Clone(a.calls)
 }
 
-// stored returns the object stored at key, if any.
 func (a *fakeAPIServer) stored(key string) (*unstructured.Unstructured, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -606,7 +594,6 @@ func testEnv(kubeconfig string) layers.Env {
 	return layers.Env{KubeconfigPath: kubeconfig, Log: slog.New(slog.DiscardHandler)}
 }
 
-// applyLayer runs the layer's Apply against the fake apiserver.
 func applyLayer(t *testing.T, api *fakeAPIServer) {
 	t.Helper()
 	env := testEnv(writeKubeconfig(t, api.server.URL))
@@ -663,7 +650,6 @@ func TestApply(t *testing.T) {
 				t.Errorf("status apply %q does not carry the layer's field manager %q", statusApply, kube.LayerFieldManager(Name))
 			}
 		}
-		// The stored objects carry the statuses the asset defines.
 		infra, ok := api.stored("/apis/config.openshift.io/v1/infrastructures/cluster")
 		if !ok {
 			t.Fatal("Infrastructure/cluster was not applied")
@@ -706,7 +692,6 @@ func TestApplyRefusesAStatus404OutsideTheKnownException(t *testing.T) {
 	}
 }
 
-// mustStored returns the object stored at key or fails the test.
 func (a *fakeAPIServer) mustStored(t *testing.T, key string) *unstructured.Unstructured {
 	t.Helper()
 	obj, ok := a.stored(key)
@@ -746,7 +731,6 @@ func TestApplyRecreatesExistingSCCs(t *testing.T) {
 	if !deleteCall {
 		t.Error("no DELETE recorded for the existing restricted-v2 SCC")
 	}
-	// The re-created object carries the asset's content, nulls included.
 	scc := api.mustStored(t, "/apis/security.openshift.io/v1/securitycontextconstraints/restricted-v2")
 	if _, present := scc.Object["priority"]; !present {
 		t.Error("re-created restricted-v2 carries no priority field; the re-create must restore the nulls")
@@ -879,7 +863,6 @@ func TestVerifyReadIsBounded(t *testing.T) {
 	}
 }
 
-// refs renders the object references of a decoded set.
 func refs(objs []*unstructured.Unstructured) []string {
 	out := make([]string, 0, len(objs))
 	for _, obj := range objs {

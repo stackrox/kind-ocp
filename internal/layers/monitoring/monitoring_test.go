@@ -26,14 +26,12 @@ import (
 	"github.com/stackrox/kind-ocp/layers"
 )
 
-// fakeAPIServer is an in-memory apiserver carrying the API surface the
-// layer touches. It records every object request in order, stores every
-// apply, and serves the fixed GET responses the test sets per case: each
-// wait observes exactly the state its case declares, so a wait that
-// passes proves the install read the state it needed, and a wait that
-// fails proves it refused to accept anything else. The Prometheus HTTP
-// API answers through the apiserver's service-proxy path with fixed
-// bodies, the same path the live proof reads.
+// fakeAPIServer serves fixed per-case GET responses: each wait observes
+// exactly the state its case declares, so a wait that passes proves the
+// install read the state it needed, and a wait that fails proves it
+// refused to accept anything else. The Prometheus HTTP API answers
+// through the apiserver's service-proxy path with fixed bodies, the
+// same path the live proof reads.
 type fakeAPIServer struct {
 	server *httptest.Server
 
@@ -64,7 +62,6 @@ type fakeAPIServer struct {
 	failPatches map[string]int
 }
 
-// podAnswer is one created probe pod's simulated execution.
 type podAnswer struct {
 	exitCode int
 	message  string
@@ -74,33 +71,24 @@ type podAnswer struct {
 	noResult bool
 }
 
-// answerProbePod registers what a created boundary probe pod does once
-// it runs.
 func (a *fakeAPIServer) answerProbePod(exitCode int, message string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.podAnswers[boundaryProbeGenerateName] = podAnswer{exitCode: exitCode, message: message}
 }
 
-// finishProbePodWithoutResult registers a created probe pod that lands
-// in a terminal phase whose status carries no termination result for
-// the dial container.
 func (a *fakeAPIServer) finishProbePodWithoutResult() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.podAnswers[boundaryProbeGenerateName] = podAnswer{noResult: true}
 }
 
-// clearProbePodAnswer unregisters the probe pod's answer: a created pod
-// with no registered answer never finishes.
 func (a *fakeAPIServer) clearProbePodAnswer() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	delete(a.podAnswers, boundaryProbeGenerateName)
 }
 
-// failPatch makes every PATCH to one object path fail with the given
-// status, staging an apply failure at a chosen point in the install.
 func (a *fakeAPIServer) failPatch(path string, status int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -212,19 +200,14 @@ func exporterDeploymentPath() string {
 	return groupPath("apps/v1", exporterNamespace, "deployments", exporterName)
 }
 
-// networkPolicyPath is the ingress boundary's object path.
 func networkPolicyPath() string {
 	return groupPath("networking.k8s.io/v1", proofNamespace, "networkpolicies", ingressBoundaryName)
 }
 
-// boundaryProbePath is one boundary probe pod's object path.
 func boundaryProbePath(name string) string {
 	return corePath(exporterNamespace, "pods", name)
 }
 
-// createdProbePod returns the probe pod a run created, the body exactly
-// as the run posted it (the cleanup's delete removes the pod from the
-// store, so the create is kept aside).
 func (a *fakeAPIServer) createdProbePod(t *testing.T) map[string]any {
 	t.Helper()
 	a.mu.Lock()
@@ -241,14 +224,6 @@ func proxyPath(apiPath string) string {
 	return "/api/v1/namespaces/" + proofNamespace + "/services/http:" + prometheusOperatedService + ":" + prometheusOperatedPortName + "/proxy" + apiPath
 }
 
-// handleObject serves one object request: applies are stored (and
-// echoed) unless a case staged the path's PATCH to fail; creates are
-// stored under their own name with a UID the cleanup's preconditions
-// read (a generateName create gets a name the fake completes, the
-// apiserver's own server-side completion); deletes remove the stored
-// object and any fixed GET response for the path; reads are served from
-// the fixed per-case responses first and the applied objects second;
-// anything else is a 404.
 func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSuffix(r.URL.Path, "/")
 
@@ -372,14 +347,12 @@ func (a *fakeAPIServer) handleProxy(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "no fixed proxy response", http.StatusServiceUnavailable)
 }
 
-// respondQuery fixes the query API's answer for one promql expression.
 func (a *fakeAPIServer) respondQuery(query, body string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.queryResponses[query] = body
 }
 
-// respond fixes the GET response for one object or proxy path.
 func (a *fakeAPIServer) respond(path string, body any) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -498,10 +471,8 @@ func mustAssemble() *catalog.Assembled {
 }
 
 // fakePod builds the catalog server pod's fixed GET body, Ready,
-// carrying the given catalog identity in its spec (empty: none) and the
-// render's one container under its name with the pinned image. The
-// labels are the render's pod labels — what the catalog Service's
-// selector matches.
+// carrying the given catalog identity. The labels are the render's pod
+// labels — what the catalog Service's selector matches.
 func fakePod(identity string) map[string]any {
 	status := map[string]any{"phase": "Running", "conditions": []any{map[string]any{"type": "Ready", "status": "True"}}}
 	container := map[string]any{"name": catalogContainerName, "image": monitoringpins.CatalogServerImage}
@@ -549,8 +520,6 @@ func fakeCatalogService() map[string]any {
 	}
 }
 
-// fakeCatalogConfigMap builds the catalog ConfigMap's fixed GET body,
-// carrying the given stream under the served key, immutable or not.
 func fakeCatalogConfigMap(stream string, immutable bool) map[string]any {
 	configMap := map[string]any{
 		"kind":       "ConfigMap",
@@ -564,8 +533,6 @@ func fakeCatalogConfigMap(stream string, immutable bool) map[string]any {
 	return configMap
 }
 
-// fakeSubscription builds the Subscription's fixed GET body, resolved
-// to the named CSV (empty: not resolved yet).
 func fakeSubscription(currentCSV string) map[string]any {
 	sub := map[string]any{
 		"kind":       "Subscription",
@@ -578,8 +545,6 @@ func fakeSubscription(currentCSV string) map[string]any {
 	return sub
 }
 
-// fakeCSV builds a ClusterServiceVersion's fixed GET body, with or
-// without a phase.
 func fakeCSV(name, phase string) map[string]any {
 	csv := map[string]any{
 		"kind":       "ClusterServiceVersion",
@@ -620,8 +585,6 @@ func fakeDeployment(spec catalog.DeploymentSpec, rolledOut bool) *appsv1.Deploym
 	return d
 }
 
-// deploymentBody renders one typed Deployment as the fixed GET body the
-// fake apiserver serves.
 func deploymentBody(t *testing.T, d *appsv1.Deployment) map[string]any {
 	t.Helper()
 	encoded, err := json.Marshal(d)
@@ -683,7 +646,6 @@ func upVector(samples ...[2]string) string {
 	})
 }
 
-// rulesBody builds the Prometheus rules API's answer.
 func rulesBody(groups ...string) string {
 	var docs []any
 	for _, group := range groups {
@@ -699,12 +661,8 @@ func rulesBody(groups ...string) string {
 }
 
 // convergedWorld fixes the GET responses a fully converged cluster
-// serves: the catalog delivery bound to the committed bytes, the
-// resolved install, the operator Deployment with the committed runtime
-// inputs, the stored RBAC, the Prometheus instance Available, the
-// ingress boundary as rendered, the boundary probe pod answering as a
-// held boundary does, and the proof's proxy answers. A failure case
-// overrides exactly the response its scenario breaks.
+// serves; a failure case overrides exactly the response its scenario
+// breaks.
 func (a *fakeAPIServer) convergedWorld(t *testing.T) {
 	a.respond(configMapPath(), fakeCatalogConfigMap(assembledOnce.Stream, true))
 	a.respond(podPath(), fakePod(committedDigest))

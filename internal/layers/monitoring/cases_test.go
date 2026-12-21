@@ -25,8 +25,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// envWithSettings builds the Env carrying one layer section, the way
-// the settings decode tests drive ValidateSettings' own input.
 func envWithSettings(t *testing.T, settingsYAML string) layers.Env {
 	t.Helper()
 	var m map[string]yaml.Node
@@ -47,7 +45,6 @@ func TestInstallAgainstTheConvergedWorld(t *testing.T) {
 		t.Fatalf("install: %v", err)
 	}
 
-	// Every object the layer renders was applied, and nothing else.
 	applied := map[string]bool{}
 	for _, call := range api.recordedCalls() {
 		method, path, _ := strings.Cut(call, " ")
@@ -249,7 +246,6 @@ func TestGatesRefuseAndApplyNothing(t *testing.T) {
 	}
 }
 
-// The gates pass the fresh-install shape: nothing to refuse.
 func TestGatesPassTheFreshInstall(t *testing.T) {
 	api := newFakeAPIServer(t)
 	if err := applyGates(context.Background(), api.client(t), assembledOnce); err != nil {
@@ -257,7 +253,6 @@ func TestGatesPassTheFreshInstall(t *testing.T) {
 	}
 }
 
-// The gates pass the converged shape.
 func TestGatesPassTheConvergedCluster(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.convergedWorld(t)
@@ -541,8 +536,6 @@ func TestSettingsDecode(t *testing.T) {
 	}
 }
 
-// The rendered object set: the identity, the namespaces, and the
-// security-relevant shapes.
 func TestProofObjectsShape(t *testing.T) {
 	objs := proofObjects("localhost/kind-ocp/monitoring:sha256-test", monitoringpins.PrometheusImage)
 	byKey := map[string]*unstructured.Unstructured{}
@@ -591,7 +584,6 @@ func TestProofObjectsShape(t *testing.T) {
 		t.Errorf("the ServiceMonitor's namespaceSelector is %v, want [%s]", nsSelector, exporterNamespace)
 	}
 
-	// The PrometheusRule: a recording-rule group in openshift-monitoring.
 	ruleSpec := roundTripJSON(t, byKey["PrometheusRule/"+proofNamespace+"/"+prometheusRuleName].Object)["spec"].(map[string]any)
 	groups := ruleSpec["groups"].([]any)
 	if len(groups) != 1 {
@@ -606,10 +598,8 @@ func TestProofObjectsShape(t *testing.T) {
 		t.Errorf("the recording rule is %+v, want the %s record", recording, recordedMetricName)
 	}
 
-	// The Prometheus instance: pinned image, empty label selectors,
-	// namespace selectors naming openshift-monitoring alone, the
-	// fs-access denial, one replica. The scope expectations are
-	// hand-written, independent of the render's selector construction.
+	// The Prometheus instance's scope expectations are hand-written,
+	// independent of the render's selector construction.
 	promSpec := roundTripJSON(t, byKey["Prometheus/"+proofNamespace+"/"+prometheusName].Object)["spec"].(map[string]any)
 	if promSpec["image"] != monitoringpins.PrometheusImage {
 		t.Errorf("the Prometheus image is %v, want the pinned %s", promSpec["image"], monitoringpins.PrometheusImage)
@@ -646,8 +636,6 @@ func TestProofObjectsShape(t *testing.T) {
 		t.Errorf("the Prometheus serviceAccountName is %v, want %s", promSpec["serviceAccountName"], prometheusServiceAccountName)
 	}
 
-	// The exporter Deployment: the local image, pull policy Never, no
-	// ServiceAccount token, unprivileged and read-only.
 	exporter := &appsv1.Deployment{}
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(byKey["Deployment/"+exporterNamespace+"/"+exporterName].Object, exporter); err != nil {
 		t.Fatal(err)
@@ -667,7 +655,6 @@ func TestProofObjectsShape(t *testing.T) {
 		t.Error("the exporter pod does not run as non-root")
 	}
 
-	// The scrape Role is the chart's own rule shape.
 	role := proofRole()
 	if len(role.Rules) != 1 {
 		t.Fatalf("the scrape Role carries %d rules, want 1", len(role.Rules))
@@ -678,9 +665,8 @@ func TestProofObjectsShape(t *testing.T) {
 	}
 }
 
-// The catalog server pod: the pinned opm image, the identity env, no
-// ServiceAccount token, and the olm.catalogSource label OLM's ingress
-// policy admits.
+// The catalog server pod carries the olm.catalogSource label OLM's
+// ingress policy admits.
 func TestCatalogServerPodShape(t *testing.T) {
 	pod := &corev1.Pod{}
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(catalogServerPod("digest-value", monitoringpins.CatalogServerImage).Object, pod); err != nil {
@@ -701,8 +687,6 @@ func TestCatalogServerPodShape(t *testing.T) {
 	}
 }
 
-// The catalog ConfigMap is immutable and carries the stream under one
-// key.
 func TestCatalogConfigMapShape(t *testing.T) {
 	cm := &corev1.ConfigMap{}
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(catalogConfigMap("stream-bytes").Object, cm); err != nil {
@@ -805,7 +789,6 @@ func TestRBACDriftProblems(t *testing.T) {
 	}
 }
 
-// The whole Verify path against the converged world.
 func TestVerifyPassesTheConvergedWorld(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.convergedWorld(t)
@@ -1374,9 +1357,6 @@ func TestInstallRunsTheBoundaryProbe(t *testing.T) {
 	t.Run("an unrelated workload pod is never deleted", func(t *testing.T) {
 		api := newFakeAPIServer(t)
 		api.convergedWorld(t)
-		// None of these is this run's pod, so none may be touched — the
-		// probe creates its own generated name and deletes only what it
-		// created.
 		unrelated := []string{"monitoring-boundary-control", "monitoring-boundary-deny", "an-unrelated-workload"}
 		for _, name := range unrelated {
 			api.respond(boundaryProbePath(name), fakeUnrelatedPod(name, "Succeeded"))
@@ -1401,9 +1381,6 @@ func TestInstallRunsTheBoundaryProbe(t *testing.T) {
 	t.Run("a probe pod that never finishes fails the install at the wait", func(t *testing.T) {
 		api := newFakeAPIServer(t)
 		api.convergedWorld(t)
-		// A created pod with no registered answer never lands in a
-		// terminal phase: the probe's wait is the only thing that ends
-		// it, naming its own budget.
 		api.clearProbePodAnswer()
 
 		err := installAgainstFake(t, api)
@@ -1416,8 +1393,6 @@ func TestInstallRunsTheBoundaryProbe(t *testing.T) {
 	})
 }
 
-// The boundary policy's rendered shape: the governing Service's own
-// selector, the Ingress policy type, and no ingress rules at all.
 func TestIngressBoundaryPolicyShape(t *testing.T) {
 	policy := ingressBoundaryPolicy()
 	if policy.GetAPIVersion() != "networking.k8s.io/v1" || policy.GetKind() != "NetworkPolicy" {

@@ -1,9 +1,10 @@
 package kindocp
 
 // The candidate's exported kubeconfig is untrusted data: kind
-// preserves the admin.conf user fields inside the node, so every
-// field kind's own writer does not write must refuse the run
-// before any credential resolution or request.
+// preserves the admin.conf user fields inside the node. Unsupported
+// fields in the selected context and the cluster and user it names
+// refuse the run before any credential resolution or request;
+// entries the context does not name are inert.
 
 import (
 	"context"

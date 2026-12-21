@@ -355,8 +355,6 @@ func TestApplyImageOverrides(t *testing.T) {
 		s := defaultSettings()
 		s.Images.Operator, s.Images.KubeRbacProxy = operatorOverride, sidecarOverride
 
-		// The images.json's machineConfigOperator entry no longer at
-		// the compiled pin: the anchored count misses, refused.
 		driftedJSON := mutatedAsset(t, func(objs []*unstructured.Unstructured) {
 			for _, obj := range objs {
 				if obj.GetKind() != "ConfigMap" || obj.GetName() != imagesConfigMapName {
@@ -372,8 +370,6 @@ func TestApplyImageOverrides(t *testing.T) {
 			t.Error("the substitution accepted an images.json whose anchor count drifted, want refused")
 		}
 
-		// The --operator-image arg no longer at the compiled pin:
-		// refused.
 		driftedArg := mutatedAsset(t, func(objs []*unstructured.Unstructured) {
 			for _, obj := range objs {
 				if obj.GetKind() != "Deployment" || obj.GetName() != OperatorDeployment {
@@ -400,8 +396,6 @@ func TestApplyImageOverrides(t *testing.T) {
 			t.Error("the substitution accepted a drifted --operator-image arg, want refused")
 		}
 
-		// A missing surface: the substitution cannot know where the
-		// override belongs, refused.
 		decode := func(t *testing.T) []*unstructured.Unstructured {
 			t.Helper()
 			objs, err := decodeOperatorAsset()
@@ -606,9 +600,6 @@ func TestProvenanceProblem(t *testing.T) {
 			t.Errorf("the refusal under default settings names an images.operator override that is not configured: %s", why)
 		}
 	}
-	// A mirror's build of the pinned commit passes under the override;
-	// any other build's render is refused naming the override, the
-	// same-build requirement, and both commits.
 	s := defaultSettings()
 	s.Images.Operator = operatorOverride
 	if why := provenanceProblem(mc(OperatorCommit), s); why != "" {

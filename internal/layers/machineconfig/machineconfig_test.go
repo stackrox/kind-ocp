@@ -30,7 +30,6 @@ import (
 	"github.com/stackrox/kind-ocp/layers"
 )
 
-// settingsFor decodes one layers-settings mapping for an Env.
 func settingsFor(t *testing.T, settingsYAML string) map[string]yaml.Node {
 	t.Helper()
 	var m map[string]yaml.Node
@@ -136,8 +135,6 @@ func TestDecodeSettings(t *testing.T) {
 	})
 }
 
-// pullSecretClient builds a fake clientset seeded with one optional
-// pull-secret.
 func pullSecretClient(t *testing.T, existing *corev1.Secret) (*kube.Client, *fake.Clientset) {
 	t.Helper()
 	cs := fake.NewSimpleClientset()
@@ -367,13 +364,10 @@ func TestProbePoolShape(t *testing.T) {
 	}
 }
 
-// nodeFor builds one Node carrying exactly the given role labels.
 func nodeFor(name string, labels map[string]string) *corev1.Node {
 	return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}}
 }
 
-// prePullEnv builds a layers.Env whose pull service records every
-// pull (and can be left without one).
 func prePullEnv(pulls *[]string) layers.Env {
 	env := layers.Env{Log: slog.New(slog.DiscardHandler)}
 	if pulls != nil {
@@ -487,15 +481,6 @@ func TestPrePullOperandImages(t *testing.T) {
 	})
 }
 
-// daemonResyncWorld builds the stuck world the re-synchronization
-// exists for: the daemon DaemonSet (with its UID) reporting the given
-// unavailable pods against its desired count of two, its two pods —
-// controlled by the DaemonSet by UID, bound one per node, and
-// crash-looping exactly as the substrate records — and, in the same
-// namespace, every same-label intruder the ownership check must
-// refuse: a foreign pod owned by another DaemonSet, an orphan with no
-// owner, a stale-owner pod referencing a replaced DaemonSet, and one
-// unrelated pod. The dynamic side serves no ControllerConfig.
 var podsGVR = corev1.SchemeGroupVersion.WithResource("pods")
 
 const (
@@ -504,8 +489,6 @@ const (
 	staleDSUID   = "replaced-ds-uid"
 )
 
-// daemonControllerRef builds the controlling owner reference a daemon
-// DaemonSet's pod carries, for the given DaemonSet identity.
 func daemonControllerRef(name, uid string) *metav1.OwnerReference {
 	controller := true
 	return &metav1.OwnerReference{
@@ -514,10 +497,9 @@ func daemonControllerRef(name, uid string) *metav1.OwnerReference {
 	}
 }
 
-// daemonPod builds one pod carrying the daemon DaemonSet's selector
-// label, the given identity, controlling owner, and bound node, the
-// recorded daemon crash loop, and the Running phase a pod the kubelet
-// is still restarting carries.
+// daemonPod builds one pod carrying the recorded daemon crash loop:
+// the container Waiting in CrashLoopBackOff while the pod itself is
+// Running — the phase a pod the kubelet is still restarting carries.
 func daemonPod(name, uid, node string, owner *metav1.OwnerReference) *corev1.Pod {
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
@@ -541,6 +523,11 @@ func daemonPod(name, uid, node string, owner *metav1.OwnerReference) *corev1.Pod
 	return pod
 }
 
+// daemonResyncWorld builds the stuck world the re-synchronization
+// exists for: the daemon DaemonSet reporting the given unavailable
+// count against its desired two, its two crash-looping pods bound one
+// per node, and every intruder the ownership check must refuse. The
+// dynamic side serves no ControllerConfig.
 func daemonResyncWorld(t *testing.T, unavailable int32) (*kube.Client, *fake.Clientset) {
 	t.Helper()
 	return daemonWorldClient(t,
@@ -1062,8 +1049,6 @@ func TestWaitForControllerConfigResync(t *testing.T) {
 		seeded := false
 		cs.PrependReactor("delete", "pods", func(action clienttesting.Action) (bool, runtime.Object, error) {
 			deletes++
-			// The operator's wait catches the window the synchronized
-			// restart creates: the ControllerConfig appears.
 			if !seeded {
 				seedControllerConfig(t, dyn)
 				seeded = true
@@ -1284,8 +1269,6 @@ func stalledThenNotFoundTransport() http.RoundTripper {
 	})
 }
 
-// countDeleteActions counts the pod deletes the fake clientset served,
-// straight from its action log.
 func countDeleteActions(t *testing.T, cs *fake.Clientset) int {
 	t.Helper()
 	deletes := 0

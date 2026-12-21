@@ -48,8 +48,6 @@ func TestModulePin(t *testing.T) {
 	}
 }
 
-// pseudoCommitPrefix returns a version's 12-hex pseudo-version commit
-// prefix, or "" when the version is not a pseudo-version.
 func pseudoCommitPrefix(version string) string {
 	parts := strings.Split(version, "-")
 	if len(parts) < 3 {

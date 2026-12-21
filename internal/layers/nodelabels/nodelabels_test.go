@@ -174,8 +174,6 @@ func testEnv(kubeconfig string) layers.Env {
 	return layers.Env{KubeconfigPath: kubeconfig, Log: slog.New(slog.DiscardHandler)}
 }
 
-// nodeList renders the NodeList the fake apiserver serves for the
-// control-plane selector.
 func nodeList(nodes map[string]map[string]string) string {
 	var b strings.Builder
 	b.WriteString(`{"kind":"NodeList","apiVersion":"v1","metadata":{"resourceVersion":"1"},"items":[`)
@@ -200,9 +198,6 @@ func nodeList(nodes map[string]map[string]string) string {
 	return b.String()
 }
 
-// nodeApply records one node apply as seen on the wire: the target,
-// the request's content type and query (the field manager and force
-// flag), and the metadata.labels the body carried.
 type nodeApply struct {
 	node        string
 	contentType string
@@ -274,7 +269,6 @@ func newFakeNodeAPIServer(t *testing.T, nodes map[string]map[string]string) *fak
 	return api
 }
 
-// applyNames returns the nodes the layer applied to, in apply order.
 func (a *fakeNodeAPIServer) applyNames() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -291,12 +285,6 @@ func (a *fakeNodeAPIServer) write(w http.ResponseWriter, body string) {
 }
 
 func TestApply(t *testing.T) {
-	// What the apiserver returns for the unfiltered node list: cp1
-	// lacks the master label, cp2 already carries the converged value,
-	// and cp3 carries a non-empty one; w1 is a kind worker node with
-	// no role label, w2 is converged, w3 carries a non-empty worker
-	// value — every deviation must converge, converged nodes must
-	// not be touched.
 	api := newFakeNodeAPIServer(t, map[string]map[string]string{
 		"cp1": {controlPlaneLabel: ""},
 		"cp2": {controlPlaneLabel: "", masterLabel: ""},
@@ -452,8 +440,6 @@ func TestReconcileRestoresEmptyMasterLabelValue(t *testing.T) {
 		t.Fatalf("applied to %v, want exactly the deviating node cp1", names)
 	}
 
-	// The fake stores the applied labels, so this re-list observes the
-	// converge the same way a live cluster would.
 	if err := (Layer{}).Verify(context.Background(), env); err != nil {
 		t.Fatalf("Verify after reconcile = %v, want nil (the empty value restored)", err)
 	}

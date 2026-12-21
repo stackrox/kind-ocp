@@ -76,9 +76,6 @@ type fakeProvisioner struct {
 	createHook func(opts provider.CreateOptions)
 }
 
-// seedManagedRecord plants the same value fakeControlPlaneID
-// returns, so record and daemon agree unless a test plants a
-// mismatch.
 func fakeControlPlaneID(name string) string { return "container-" + name }
 
 type loadedImage struct {
@@ -307,8 +304,6 @@ func (l *loaderOnlyProvisioner) LoadImage(ctx context.Context, cluster string, i
 	return l.inner.LoadImage(ctx, cluster, imageRef)
 }
 
-// lifecycleOnlyProvisioner delegates exactly the lifecycle,
-// deliberately nothing else.
 type lifecycleOnlyProvisioner struct {
 	inner *fakeProvisioner
 }
@@ -572,7 +567,9 @@ func aliasBomb() string {
 
 // seedManagedRecord plants what a finished create leaves behind —
 // a complete record bound to the given instance plus a private
-// cache — without provisioning.
+// cache — without provisioning. The control-plane ID matches the
+// fake provisioner's, so record and daemon agree unless a test
+// plants a mismatch.
 func seedManagedRecord(t *testing.T, client *Client, name, instanceID string) {
 	t.Helper()
 	if err := client.store.WriteRecord(state.Record{
@@ -2904,9 +2901,6 @@ func TestDeleteProvesOwnership(t *testing.T) {
 				exportedPath = path
 				return clientsetFor("uid-foreign", corev1.ConditionTrue), nil
 			}
-			// Everything else — the state kubeconfig included — answers as
-			// the recorded instance: a proof through it would match, and
-			// the delete would remove the foreign cluster.
 			return clientsetFor("uid-original", corev1.ConditionTrue), nil
 		}
 
@@ -3795,9 +3789,8 @@ func TestDeleteProvesOwnership(t *testing.T) {
 	})
 
 	t.Run("a damaged record with a dead cache cleans up", func(t *testing.T) {
-		// The probe enumerates by record-file presence, never content: a
-		// damaged record cannot strand a genuinely-gone tree behind a
-		// JSON error.
+		// The probe does not decode records, so damaged JSON cannot
+		// block cleanup.
 		cfg := testConfig(t, 1, "minimal")
 		prov := newFakeProvisioner()
 		client := newTestClient(t, cfg, layers.NewRegistry(), prov)

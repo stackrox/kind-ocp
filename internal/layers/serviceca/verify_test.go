@@ -1,11 +1,8 @@
 package serviceca
 
-// The Verify check's unit suite: the health criterion (an explicit
-// Degraded=False, the absent and Unknown cases included), the
-// leftover sweep's decision table, and the whole check — read-only
-// gates, instance binding, live contract probe, and cleanup — driven
-// against a fake apiserver through the public Verify, kubeconfig load
-// and client construction included, the monitoring layer's pattern.
+// The Verify check's unit suite, driven against a fake apiserver
+// through the public Verify, kubeconfig load and client construction
+// included — the monitoring layer's pattern.
 
 import (
 	"context"
@@ -149,12 +146,6 @@ func TestValidProbeToken(t *testing.T) {
 	}
 }
 
-// fakeAPIServer serves exactly the endpoints the layer's Verify
-// touches, with the operand's behavior modeled where the check waits
-// on it: the annotated Service's secret appears minted against the
-// fake's CA once the Service exists, and the annotated ConfigMap
-// carries the injected bundle once it exists. Namespaces delete under
-// the UID precondition the check sends.
 type fakeAPIServer struct {
 	mu     sync.Mutex
 	server *httptest.Server
@@ -196,15 +187,12 @@ func newFakeAPIServer(t *testing.T) *fakeAPIServer {
 	return api
 }
 
-// seed stores one object under its serving path.
 func (a *fakeAPIServer) seed(path string, obj map[string]any) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.store[path] = obj
 }
 
-// serve is the fake's whole routing: the layer's reads, the probe's
-// writes, and the operand's modeled mints.
 func (a *fakeAPIServer) serve(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -259,8 +247,6 @@ func (a *fakeAPIServer) serve(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		// The Deployments, the ClusterOperator, the published CA
-		// bundle, and the stored namespaces: plain reads.
 		if obj, ok := a.store[path]; ok {
 			writeJSON(http.StatusOK, obj)
 			return
@@ -367,9 +353,6 @@ func (a *fakeAPIServer) fixtureServiceExistsLocked(namespace string) bool {
 	return meta["name"] == probeService
 }
 
-// healthy seeds every object the read-only checks read: both
-// Deployments Available on the pinned image, the ClusterOperator's
-// full verdict, and the published CA bundle.
 // healthy seeds the healthy cluster at the compiled pin — the cluster
 // a default create leaves behind.
 func (a *fakeAPIServer) healthy(t *testing.T) {
@@ -421,8 +404,6 @@ func (a *fakeAPIServer) healthyAtImage(t *testing.T, image string) {
 	})
 }
 
-// seedLeftover stores one leftover fixture namespace with the given
-// name, token label, and age.
 func (a *fakeAPIServer) seedLeftover(name, token string, age time.Duration) {
 	a.seed("/api/v1/namespaces/"+name, map[string]any{
 		"apiVersion": "v1", "kind": "Namespace",
@@ -462,14 +443,11 @@ users:
 	return path
 }
 
-// envFor builds the Verify env against the fake.
 func (a *fakeAPIServer) envFor(t *testing.T) layers.Env {
 	t.Helper()
 	return layers.Env{KubeconfigPath: a.kubeconfig(t)}
 }
 
-// fixtureNamespacesLeft reports how many labeled fixture namespaces
-// remain stored — the "left no state behind" assertion.
 func (a *fakeAPIServer) fixtureNamespacesLeft() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -29,11 +29,6 @@ import (
 	"github.com/stackrox/kind-ocp/layers"
 )
 
-// fakeAPIServer is an in-memory apiserver carrying the API surface the
-// layer touches: it stores applies and creates, answers deployment
-// reads as rolled out, simulates the admission webhook (mutating pod
-// creates in a watched namespace) and the kubelet (running the mutated
-// pod), and records every request.
 type fakeAPIServer struct {
 	server *httptest.Server
 
@@ -150,8 +145,6 @@ func newFakeAPIServer(t *testing.T) *fakeAPIServer {
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
 		api.handleObject(w, r)
 	})
-	// The redirect target: reaching it at all means some client
-	// followed the redirect, which the probe's create must never.
 	mux.HandleFunc(redirectTargetPath+"/", api.handleRedirectTarget)
 
 	api.server = httptest.NewServer(mux)
@@ -164,8 +157,6 @@ func newFakeAPIServer(t *testing.T) *fakeAPIServer {
 // is what makes following the redirect dangerous.
 const redirectTargetPath = "/redirected-pod-create"
 
-// handleRedirectTarget completes a create whose POST followed the 307;
-// the regression counts hits (redirectTargetHits).
 func (a *fakeAPIServer) handleRedirectTarget(w http.ResponseWriter, r *http.Request) {
 	var obj unstructured.Unstructured
 	if err := json.NewDecoder(r.Body).Decode(&obj); err != nil {
@@ -187,9 +178,6 @@ func (a *fakeAPIServer) handleRedirectTarget(w http.ResponseWriter, r *http.Requ
 	a.write(w, rawJSON(&obj))
 }
 
-// admitPodCreate applies the two actors to one pod create: the
-// webhook's mutation (in a namespace the stored configuration selects,
-// once the configuration has loaded) and the apiserver's UID stamping.
 // The caller holds a.mu.
 func (a *fakeAPIServer) admitPodCreate(key string, obj *unstructured.Unstructured) {
 	loaded := a.mutateFromAttempt == 0 || a.podCreates >= a.mutateFromAttempt
@@ -203,7 +191,6 @@ func (a *fakeAPIServer) admitPodCreate(key string, obj *unstructured.Unstructure
 	}
 }
 
-// handleObject serves one object request against the store.
 func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.calls = append(a.calls, r.Method+" "+strings.SplitN(r.URL.RequestURI(), "?", 2)[0])
@@ -262,32 +249,21 @@ func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if strings.HasSuffix(key, "/pods") {
-			// The simulated admission path: the create response is the
-			// object after admission; admitPodCreate models the
-			// apiserver's delay in loading a fresh configuration.
 			a.podCreates++
 			a.admitPodCreate(key, obj)
 			if a.persistThenFailCreates > 0 {
-				// Persisted, then answered with a 502 the client
-				// cannot interpret: the outcome is unknown.
 				a.persistThenFailCreates--
 				a.store[key+"/"+obj.GetName()] = obj
 				http.Error(w, "injected ambiguous failure", http.StatusBadGateway)
 				return
 			}
 			if a.delayedCommitCreates > 0 {
-				// Held back, then answered with the same 502: the pod
-				// commits only when its name is next read.
 				a.delayedCommitCreates--
 				a.pendingDelayedCommits[key+"/"+obj.GetName()] = obj
 				http.Error(w, "injected ambiguous failure", http.StatusBadGateway)
 				return
 			}
 			if a.foreignSwapCreates > 0 {
-				// The ambiguous create is held back while a foreign,
-				// probe-shaped pod holds the attempted name; the read
-				// that would resolve the attempt observes the holder,
-				// and the create commits behind it.
 				a.foreignSwapCreates--
 				foreign := obj.DeepCopy()
 				labels := foreign.GetLabels()
@@ -300,27 +276,18 @@ func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if a.retryAfterCreates > 0 {
-				// 5xx plus a Retry-After header: the failure
-				// client-go's default retry policy replays.
 				a.retryAfterCreates--
 				w.Header().Set("Retry-After", "0")
 				http.Error(w, "injected retryable failure", http.StatusBadGateway)
 				return
 			}
 			if a.redirectPodCreates > 0 {
-				// The apiserver-shaped redirect: a client that
-				// follows it re-sends the same create body to the
-				// target.
 				a.redirectPodCreates--
 				w.Header().Set("Location", redirectTargetPath+"/"+podNamespace(key))
 				w.WriteHeader(http.StatusTemporaryRedirect)
 				return
 			}
 			if a.conflictCreatesWithDecoy > 0 {
-				// The decoy: probe-shaped, down to the static app
-				// label, but carrying another attempt's token; the
-				// exists-check below answers the create with the
-				// conflict the held name earns.
 				a.conflictCreatesWithDecoy--
 				decoy := obj.DeepCopy()
 				labels := decoy.GetLabels()
@@ -362,17 +329,12 @@ func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if pending, ok := a.pendingDelayedCommits[key]; ok {
-			// The read that would resolve the ambiguous create sees
-			// the name free; the create commits behind it.
 			delete(a.pendingDelayedCommits, key)
 			a.notFound(w, "no such object")
 			a.store[key] = pending
 			return
 		}
 		if ours, ok := a.foreignSwaps[key]; ok {
-			// The resolving read observes the foreign holder under
-			// the name; the holder then goes away and the
-			// still-pending create commits behind the read.
 			delete(a.foreignSwaps, key)
 			if foreign, held := a.store[key]; held {
 				a.store[key] = ours
@@ -464,7 +426,6 @@ func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if a.acceptWithoutDeleting && strings.Contains(key, "/pods/") {
-			// The delete was accepted (202) and the object stays.
 			a.podDeletes++
 			w.WriteHeader(http.StatusAccepted)
 			a.write(w, `{"kind":"Status","apiVersion":"v1","status":"Success"}`)
@@ -551,8 +512,6 @@ func (a *fakeAPIServer) objectSelectsPod(obj *unstructured.Unstructured) bool {
 	return true
 }
 
-// podNamespace extracts the namespace from one object path
-// (/api/v1/namespaces/<ns>/pods).
 func podNamespace(key string) string {
 	rest := strings.TrimPrefix(key, "/api/v1/namespaces/")
 	if i := strings.Index(rest, "/"); i >= 0 {
@@ -579,7 +538,6 @@ func (a *fakeAPIServer) write(w http.ResponseWriter, body string) {
 	_, _ = w.Write([]byte(body))
 }
 
-// rawJSON renders a stored object back as the JSON the apiserver would.
 func rawJSON(obj *unstructured.Unstructured) string {
 	b, err := obj.MarshalJSON()
 	if err != nil {
@@ -588,22 +546,18 @@ func rawJSON(obj *unstructured.Unstructured) string {
 	return string(b)
 }
 
-// callsFrom returns the recorded object requests from the given index
-// on, so a test can look at only one converge's requests.
 func (a *fakeAPIServer) callsFrom(start int) []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]string(nil), a.calls[start:]...)
 }
 
-// callCount returns the number of requests recorded so far.
 func (a *fakeAPIServer) callCount() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return len(a.calls)
 }
 
-// mustStored returns the object stored at key or fails the test.
 func (a *fakeAPIServer) mustStored(t *testing.T, key string) *unstructured.Unstructured {
 	t.Helper()
 	a.mu.Lock()
@@ -615,7 +569,6 @@ func (a *fakeAPIServer) mustStored(t *testing.T, key string) *unstructured.Unstr
 	return obj
 }
 
-// storedOK reports whether an object is stored at key.
 func (a *fakeAPIServer) storedOK(key string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -623,7 +576,6 @@ func (a *fakeAPIServer) storedOK(key string) bool {
 	return ok
 }
 
-// replaceStored overwrites the object stored at key.
 func (a *fakeAPIServer) replaceStored(key string, obj *unstructured.Unstructured) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -676,8 +628,7 @@ func plantKubeSystem(t *testing.T, api *fakeAPIServer, uid string) {
 }
 
 // rewriteKubeconfig points an existing kubeconfig file at serverURL —
-// the same file, atomically replaced: the shape of a same-name cluster
-// replacement mid-run.
+// the shape of a same-name cluster replacement mid-run.
 func rewriteKubeconfig(t *testing.T, path, serverURL string) {
 	t.Helper()
 	content := fmt.Sprintf(`apiVersion: v1
@@ -723,7 +674,6 @@ func convergeLayer(t *testing.T, api *fakeAPIServer, s settings) (callsBefore in
 	return callsBefore, (Layer{}).converge(context.Background(), testEnv(kubeconfig), client, s, imageRef(s), 3*time.Second)
 }
 
-// The paths the tests read objects at.
 const (
 	secretKey  = "/api/v1/namespaces/scc-admission/secrets/scc-admission-tls"
 	mwcKey     = "/apis/admissionregistration.k8s.io/v1/mutatingwebhookconfigurations/scc-admission"
@@ -840,7 +790,6 @@ func TestConvergeRegeneratesAnUnusableSecret(t *testing.T) {
 		t.Fatalf("first converge: %v", err)
 	}
 	oldFingerprint := storedTemplateFingerprint(t, api)
-	// Tamper: a secret whose key no longer matches its certificate.
 	tampered := api.mustStored(t, secretKey).DeepCopy()
 	data := storedSecretData(t, api)
 	data["tls.key"] = []byte("not a key")
@@ -886,8 +835,6 @@ func TestConvergeAdoptsAReplacementSecret(t *testing.T) {
 	}
 	oldFingerprint := storedTemplateFingerprint(t, api)
 
-	// The interruption: a fresh, valid secret in place of the old one,
-	// with the deployment template still carrying the old fingerprint.
 	replacement, err := generateTLS(time.Now())
 	if err != nil {
 		t.Fatalf("generating the replacement material: %v", err)
@@ -936,7 +883,6 @@ func TestConvergeSwitchesWatchedNamespaces(t *testing.T) {
 		t.Fatalf("converge watching scc-watch-b: %v", err)
 	}
 
-	// The stored configuration selects exactly the new list…
 	mwc := api.mustStored(t, mwcKey)
 	webhook := firstWebhook(t, mwc.Object)
 	expression, _, _ := unstructured.NestedSlice(webhook, "namespaceSelector", "matchExpressions")
@@ -955,12 +901,9 @@ func TestConvergeSwitchesWatchedNamespaces(t *testing.T) {
 	if len(selected) != 1 || selected[0] != "scc-watch-b" {
 		t.Errorf("namespaceSelector values = %v, want exactly [scc-watch-b]", selected)
 	}
-	// …the old namespace is left in place, merely unwatched…
 	if !api.storedOK("/api/v1/namespaces/scc-watch-a") {
 		t.Error("the previously watched namespace was deleted; the layer must not remove namespaces")
 	}
-	// …and the simulated apiserver, evaluating the stored selector,
-	// admits by it: the old namespace unmutated, the new one mutated.
 	if pod := createPodThrough(t, api, "scc-watch-a", "switch-check-old"); pod.Spec.SecurityContext != nil && pod.Spec.SecurityContext.RunAsUser != nil {
 		t.Errorf("a pod in the removed namespace was mutated to runAsUser %d; the scope must follow the configuration", *pod.Spec.SecurityContext.RunAsUser)
 	}
@@ -980,11 +923,6 @@ func TestConvergeFailsWhenTheApplyCannotConvergeTheRegistration(t *testing.T) {
 	if _, err := convergeLayer(t, api, s); err != nil {
 		t.Fatalf("first converge: %v", err)
 	}
-	// A separately managed matchCondition, the shape a foreign field
-	// manager leaves: the fake models exactly that for this object
-	// (mwcForeignConditions re-attaches the list at the apply), and
-	// the real-cluster integration test exercises the actual
-	// server-side-apply semantics.
 	api.mu.Lock()
 	api.mwcForeignConditions = []any{map[string]any{"name": "foreign.example", "expression": "true"}}
 	api.mu.Unlock()
@@ -1007,8 +945,6 @@ func TestConvergeFailsWhenTheApplyCannotConvergeTheRegistration(t *testing.T) {
 	if posts := countPodPosts(api.callsFrom(before)); posts != 0 {
 		t.Errorf("probe creates = %d, want 0 (the drift gate fires before the probe)", posts)
 	}
-	// The field survived the apply: removing another manager's work is
-	// the recovery's call, not the layer's.
 	if conditions, ok := api.mustStored(t, mwcKey).Object["webhooks"].([]any)[0].(map[string]any)["matchConditions"].([]any); !ok || len(conditions) != 1 {
 		t.Errorf("the stored matchConditions = %v, want the one foreign condition preserved (the layer must not remove fields it does not own)", conditions)
 	}
@@ -1033,8 +969,6 @@ func TestConvergeFailsWhenTheApplyCannotConvergeTheRegistration(t *testing.T) {
 // clusters under one prefix, and an unscoped delete pasted into that
 // shell removes a healthy cluster's registration.
 func TestConvergeDriftErrorIsScopedToTheFailedCluster(t *testing.T) {
-	// The healthy cluster the ambient KUBECONFIG points at: converged,
-	// carrying the layer's own registration.
 	healthy := newFakeAPIServer(t)
 	if _, err := convergeLayer(t, healthy, defaultSettings()); err != nil {
 		t.Fatalf("converging the healthy cluster: %v", err)
@@ -1066,9 +1000,6 @@ func TestConvergeDriftErrorIsScopedToTheFailedCluster(t *testing.T) {
 	if err == nil {
 		t.Fatal("converge succeeded over a registration another field manager had drifted, want the drift to fail it")
 	}
-	// The failed cluster is named, and the delete the error renders
-	// runs through that cluster's kubeconfig — never the ambient one
-	// the shell carries.
 	scoped := "kubectl --kubeconfig " + shell.Quote(kubeconfig) + " delete mutatingwebhookconfiguration " + webhookConfig
 	for _, want := range []string{"on cluster " + env.ClusterName, scoped} {
 		if !strings.Contains(err.Error(), want) {
@@ -1089,7 +1020,6 @@ func TestConvergeDriftErrorIsScopedToTheFailedCluster(t *testing.T) {
 // the path through POSIX shell quoting, and a shell-safe fixture
 // would not notice the quoting being removed.
 func TestConvergeDriftErrorQuotesAPathNeedingIt(t *testing.T) {
-	// The healthy cluster the ambient KUBECONFIG points at.
 	healthy := newFakeAPIServer(t)
 	if _, err := convergeLayer(t, healthy, defaultSettings()); err != nil {
 		t.Fatalf("converging the healthy cluster: %v", err)
@@ -1105,8 +1035,6 @@ func TestConvergeDriftErrorQuotesAPathNeedingIt(t *testing.T) {
 	drifted.mwcForeignConditions = []any{map[string]any{"name": "foreign.example", "expression": "true"}}
 	drifted.mu.Unlock()
 
-	// The path that needs quoting: a space and an apostrophe, both of
-	// which break an unquoted shell word.
 	dir := filepath.Join(t.TempDir(), "state root's")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -1152,8 +1080,6 @@ users:
 	}
 }
 
-// storedTemplateFingerprint returns the TLS fingerprint the stored
-// deployment's pod template carries.
 func storedTemplateFingerprint(t *testing.T, api *fakeAPIServer) string {
 	t.Helper()
 	deploy := api.mustStored(t, deployKey)
@@ -1238,7 +1164,7 @@ func TestAwaitMutationKeepsTheObservationAtTheBudgetBoundary(t *testing.T) {
 func TestConvergeRetriesUntilAdmissionIntercepts(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.mu.Lock()
-	api.mutateFromAttempt = 2 // the first create passes through unmutated
+	api.mutateFromAttempt = 2
 	api.mu.Unlock()
 	if _, err := convergeLayer(t, api, defaultSettings()); err != nil {
 		t.Fatalf("converge = %v, want the probe to keep trying until the webhook intercepts", err)
@@ -1326,7 +1252,7 @@ func TestConvergeResolvesAndRetriesAnAmbiguousCreate(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.mu.Lock()
 	api.persistThenFailCreates = 1
-	api.mutateFromAttempt = 2 // the first create passes through unmutated
+	api.mutateFromAttempt = 2
 	api.mu.Unlock()
 	before, err := convergeLayer(t, api, defaultSettings())
 	if err != nil {
@@ -1474,9 +1400,6 @@ func TestConvergeFailsWhenTheCreateCommitsBehindAForeignHolder(t *testing.T) {
 	}
 }
 
-// The retryable 502 (retryAfterCreates) must reach the probe as one
-// wire POST, and the unresolved attempt fails the probe naming the
-// pod.
 func TestConvergeSendsTheProbeCreateAsOneWirePOST(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.mu.Lock()
@@ -1521,9 +1444,6 @@ func TestCreateProbePodIssuesOneWirePOST(t *testing.T) {
 	}
 }
 
-// The probe's create refuses redirects (redirectPodCreates): the 307
-// is surfaced as the create's answer, one POST is sent, and nothing
-// reaches the redirect target.
 func TestCreateProbePodDoesNotFollowARedirect(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.mu.Lock()
@@ -1589,8 +1509,7 @@ func TestConvergeDoesNotTouchASameLabelPodUnderTheAttemptedName(t *testing.T) {
 // this attempt's pod.
 const decoyAttemptToken = "left-by-an-earlier-run"
 
-// storedPodKeysLocked returns the object paths of every pod in the
-// fake's store. The caller holds a.mu.
+// The caller holds a.mu.
 func storedPodKeysLocked(api *fakeAPIServer) []string {
 	var keys []string
 	for key := range api.store {
@@ -1601,8 +1520,6 @@ func storedPodKeysLocked(api *fakeAPIServer) []string {
 	return keys
 }
 
-// countPodPosts counts wire POSTs to the watched namespace's pods
-// collection — the probe's creates.
 func countPodPosts(calls []string) int {
 	n := 0
 	for _, call := range calls {
@@ -1613,7 +1530,6 @@ func countPodPosts(calls []string) int {
 	return n
 }
 
-// podNameFromPath extracts the object name from one object path.
 func podNameFromPath(key string) string {
 	return key[strings.LastIndex(key, "/")+1:]
 }
@@ -1653,8 +1569,6 @@ func TestResolveCreateFailsOnAPodItCannotOwn(t *testing.T) {
 		}
 	}
 
-	// The adversarial shape: a pod carrying the probe's static app
-	// label but another attempt's token.
 	const decoyPath = "/api/v1/namespaces/scc-probe/pods/same-label-pod"
 	api.replaceStored(decoyPath, mustUnstructured(&corev1.Pod{
 		TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"},
@@ -1728,7 +1642,6 @@ func TestDeleteProbePodRequiresConfirmedDeletion(t *testing.T) {
 	}
 }
 
-// fakeClientset returns a clientset pointed at the fake apiserver.
 func fakeClientset(t *testing.T, api *fakeAPIServer) kubernetes.Interface {
 	t.Helper()
 	client, err := kube.NewClient(writeKubeconfig(t, api.server.URL))
@@ -1754,7 +1667,6 @@ func fakeNoRedirectClientset(t *testing.T, api *fakeAPIServer) kubernetes.Interf
 	return client.Clientset
 }
 
-// assertNoPodsStored fails when any pod remains in the fake's store.
 func assertNoPodsStored(t *testing.T, api *fakeAPIServer) {
 	t.Helper()
 	api.mu.Lock()
@@ -1766,8 +1678,6 @@ func assertNoPodsStored(t *testing.T, api *fakeAPIServer) {
 	}
 }
 
-// A probe pod the kubelet refuses to run fails the converge with the
-// kubelet's reason in the error.
 func TestConvergeFailsWhenTheProbePodCannotRun(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.mu.Lock()
@@ -1836,7 +1746,6 @@ func TestVerify(t *testing.T) {
 		// widest admission-scope drift there is — while every probe in
 		// the watched namespaces still passes; the check must fail on
 		// the registration's shape, before any probe pod is created.
-		// (Raw map walk, like the caBundle tamper.)
 		mwc := api.mustStored(t, mwcKey).DeepCopy()
 		webhook := mwc.Object["webhooks"].([]any)[0].(map[string]any)
 		original, had := webhook["namespaceSelector"]
@@ -1919,13 +1828,10 @@ func TestVerify(t *testing.T) {
 			}
 			api.replaceStored(mwcKey, mwc)
 		}()
-		// The hazard is real under the drifted selector: the probe's
-		// own shape is selected and mutated…
 		if pod := createPodThrough(t, api, "scc-probe", "object-selector-probe-shaped"); pod.Spec.SecurityContext == nil ||
 			pod.Spec.SecurityContext.RunAsUser == nil || *pod.Spec.SecurityContext.RunAsUser != defaultRunAsUser {
 			t.Fatal("the fixture lost the false-PASS shape: a probe-shaped pod under the drifted objectSelector must still be mutated")
 		}
-		// …while an ordinary pod in the same namespace is not.
 		cs := fakeClientset(t, api)
 		ordinary := &corev1.Pod{
 			TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"},
@@ -2091,9 +1997,6 @@ func TestVerify(t *testing.T) {
 	})
 
 	t.Run("an ambiguous probe create leaves nothing behind", func(t *testing.T) {
-		// The create's response is lost to a 502 while the pod was
-		// persisted: Verify still passes — the attempt is resolved by
-		// its name and the pod adopted — and no pod is left behind.
 		api.mu.Lock()
 		api.persistThenFailCreates = 1
 		api.mu.Unlock()
@@ -2183,8 +2086,6 @@ func TestVerify(t *testing.T) {
 	})
 
 	t.Run("a retryable 502 costs exactly one wire POST", func(t *testing.T) {
-		// The retryable 502 (retryAfterCreates) must not become two
-		// wire POSTs: the unresolved attempt fails the check.
 		api.mu.Lock()
 		api.retryAfterCreates = 1
 		api.mu.Unlock()
@@ -2205,8 +2106,6 @@ func TestVerify(t *testing.T) {
 	})
 
 	t.Run("a redirected create is not re-sent to the target", func(t *testing.T) {
-		// The 307 (redirectPodCreates) is surfaced as the create's
-		// answer: one POST, nothing reaches the target.
 		api.mu.Lock()
 		api.redirectPodCreates = 1
 		api.mu.Unlock()
@@ -2233,10 +2132,6 @@ func TestVerify(t *testing.T) {
 	})
 
 	t.Run("a same-label pod under the attempted name is never touched", func(t *testing.T) {
-		// A create answered AlreadyExists against a pod carrying the
-		// probe's static app label but not this attempt's token:
-		// Verify passes on a fresh name, and the foreign pod survives
-		// without receiving a delete.
 		api.mu.Lock()
 		createsBefore, deletesBefore := api.podCreates, api.podDeletes
 		api.conflictCreatesWithDecoy = 1
@@ -2271,8 +2166,6 @@ func TestVerify(t *testing.T) {
 	})
 
 	t.Run("a secret the deployment never rolled onto fails the fingerprint check", func(t *testing.T) {
-		// The interrupted-rollout shape: a valid replacement secret in
-		// place of the one the deployment's pods were rolled from.
 		replacement, err := generateTLS(time.Now())
 		if err != nil {
 			t.Fatal(err)
@@ -2301,9 +2194,6 @@ func TestVerify(t *testing.T) {
 	})
 
 	t.Run("a probe failure and a cleanup failure are both reported", func(t *testing.T) {
-		// The probe fails on its own terms (the wrong UID injected)
-		// while its cleanup also fails (the delete refused): both
-		// failures surface, and the leftover pod is named.
 		api.mu.Lock()
 		api.mutatePods = true // the previous subtest stopped the webhook
 		api.injectUID = 4242
@@ -2337,8 +2227,6 @@ func TestVerify(t *testing.T) {
 	})
 
 	t.Run("the reads are bounded", func(t *testing.T) {
-		// The deployment read must not outlive the budget: a stalled
-		// apiserver fails the check instead of hanging verify.
 		err := (Layer{}).verify(context.Background(), env, time.Nanosecond)
 		if err == nil {
 			t.Fatal("verify with a zero budget succeeded, want the bounded read to fail")
@@ -2500,7 +2388,6 @@ func writeStoredSecretData(t *testing.T, secret *unstructured.Unstructured, data
 	_ = unstructured.SetNestedMap(secret.Object, raw, "data")
 }
 
-// firstContainer returns a pod template's first container.
 func firstContainer(t *testing.T, obj map[string]any) map[string]any {
 	t.Helper()
 	containers, _, err := unstructured.NestedSlice(obj, "spec", "template", "spec", "containers")
@@ -2514,7 +2401,6 @@ func firstContainer(t *testing.T, obj map[string]any) map[string]any {
 	return container
 }
 
-// firstWebhook returns a MutatingWebhookConfiguration's first webhook.
 func firstWebhook(t *testing.T, obj map[string]any) map[string]any {
 	t.Helper()
 	webhooks, _, err := unstructured.NestedSlice(obj, "webhooks")
@@ -2528,7 +2414,6 @@ func firstWebhook(t *testing.T, obj map[string]any) map[string]any {
 	return webhook
 }
 
-// containerEnvValue returns one env variable's value from a container.
 func containerEnvValue(t *testing.T, container map[string]any, name string) string {
 	t.Helper()
 	variables, ok := container["env"].([]any)
@@ -2549,8 +2434,6 @@ func containerEnvValue(t *testing.T, container map[string]any, name string) stri
 	return ""
 }
 
-// nestedValue walks maps by field name, failing the test on a type
-// mismatch along the way.
 func nestedValue(t *testing.T, obj map[string]any, fields ...string) any {
 	t.Helper()
 	var current any = obj

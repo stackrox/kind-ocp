@@ -416,8 +416,6 @@ spec:
         image: quay.io/operator-framework/olm@sha256:4404599eb7b7736bdbd0f36260a60599f32acb6edeaf7d0c54bb10b36619e5fe
 `
 
-// catalogOperatorArgs returns the catalog-operator container's args
-// from the decoded excerpt, failing the test if the object is missing.
 func catalogOperatorArgs(t *testing.T, objs []*unstructured.Unstructured) []string {
 	t.Helper()
 	for _, obj := range objs {
@@ -826,7 +824,7 @@ func TestFetchRelease(t *testing.T) {
 	t.Run("a missing local manifest file refuses naming the file and its expected digest", func(t *testing.T) {
 		dir := t.TempDir()
 		s := overrideSettings(strings.Repeat("c", 64), sha256Hex([]byte("unused")))
-		s.CrdManifestsFile = filepath.Join(dir, crdsManifest) // never written
+		s.CrdManifestsFile = filepath.Join(dir, crdsManifest)
 		s.OlmManifestsFile = filepath.Join(dir, olmManifest)
 		_, err := fetchRelease(context.Background(), &refusingTransport{t: t}, s, testRetryWindow, testRetryInterval)
 		if err == nil {
@@ -1055,9 +1053,6 @@ func (tr *refusingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errors.New("no request may leave the machine")
 }
 
-// overrideSettings builds decoded settings for an overridden version
-// with its two reviewed digests, for the fetch-level tests that must
-// not re-run the decode.
 func overrideSettings(crdDigest, olmDigest string) settings {
 	return settings{
 		Version:                "v0.47.0",
@@ -1133,7 +1128,6 @@ func (t *flakyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// countRequestsFor counts one file's recorded requests.
 func countRequestsFor(requests []string, name string) int {
 	n := 0
 	for _, r := range requests {
@@ -1297,7 +1291,6 @@ func TestVerifyReviewedDigest(t *testing.T) {
 	})
 }
 
-// namespaceBody is a minimal decodable manifest body.
 const namespaceBody = "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: olm\n"
 
 // preflightFailureTransport serves one canned response per test case: a

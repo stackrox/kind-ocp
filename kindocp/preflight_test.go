@@ -362,8 +362,8 @@ func TestCreateProbesTheResolvedSettings(t *testing.T) {
 	}
 }
 
-// A mirror-hosted override is never read: no request leaves the
-// machine, the pin stays advisory whatever its pull policy, and
+// A mirror-hosted override never reaches digest preflight's
+// resolver: the pin stays advisory whatever its pull policy, and
 // the create proceeds. A configured reference must not direct CLI
 // egress to an unreviewed host, and a verdict from the CLI's
 // network path is not the nodes'.

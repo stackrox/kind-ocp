@@ -19,7 +19,6 @@ import (
 // bytes are the committed sources and that the release branch moved —
 // is the pins-staleness job's service-ca entry (tools/check-pins).
 
-// settingsFor decodes one layers-settings mapping for an Env.
 func settingsFor(t *testing.T, settingsYAML string) map[string]yaml.Node {
 	t.Helper()
 	var m map[string]yaml.Node
@@ -187,8 +186,6 @@ func TestApplyImageOverrides(t *testing.T) {
 	})
 
 	t.Run("an asset whose anchors drifted is refused", func(t *testing.T) {
-		// The CONTROLLER_IMAGE env no longer at the compiled pin:
-		// refused.
 		driftedEnv := decodeAsset(t)
 		mutateDeployment(t, driftedEnv, func(deploy *unstructured.Unstructured) {
 			containers, _, _ := unstructured.NestedSlice(deploy.Object, "spec", "template", "spec", "containers")
@@ -210,7 +207,6 @@ func TestApplyImageOverrides(t *testing.T) {
 			t.Error("the substitution accepted a drifted CONTROLLER_IMAGE env, want refused")
 		}
 
-		// The container image no longer at the compiled pin: refused.
 		driftedImage := decodeAsset(t)
 		mutateDeployment(t, driftedImage, func(deploy *unstructured.Unstructured) {
 			containers, _, _ := unstructured.NestedSlice(deploy.Object, "spec", "template", "spec", "containers")
@@ -221,8 +217,6 @@ func TestApplyImageOverrides(t *testing.T) {
 			t.Error("the substitution accepted a drifted container image, want refused")
 		}
 
-		// A missing Deployment: the substitution cannot know where the
-		// override belongs, refused.
 		missing := decodeAsset(t)
 		kept := missing[:0]
 		for _, obj := range missing {
@@ -264,7 +258,6 @@ func TestSourcesMatchPinnedDigests(t *testing.T) {
 	}
 }
 
-// decodeAsset decodes the committed asset for the validator tests.
 func decodeAsset(t *testing.T) []*unstructured.Unstructured {
 	t.Helper()
 	objs, err := kube.DecodeManifests(strings.NewReader(operatorAsset))
@@ -339,7 +332,6 @@ func TestRenderRefusesChangedUpstreamRefs(t *testing.T) {
 	}
 	deploy := string(sources[deploymentSource])
 
-	// A different floating tag: zero matches, refused.
 	changed := map[string][]byte{}
 	for name, b := range sources {
 		changed[name] = b
@@ -349,7 +341,6 @@ func TestRenderRefusesChangedUpstreamRefs(t *testing.T) {
 		t.Error("rendering a Deployment whose floating ref changed to v4.1 succeeded, want refused")
 	}
 
-	// A third occurrence: three matches, refused.
 	changed[deploymentSource] = []byte(deploy + "  image: " + UpstreamFloatingImage + "\n")
 	if _, err := RenderOperatorAsset(changed, OperatorImage); err == nil {
 		t.Error("rendering a Deployment with three floating refs succeeded, want refused")
