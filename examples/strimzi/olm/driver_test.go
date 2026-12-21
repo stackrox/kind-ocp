@@ -21,12 +21,11 @@ import (
 	"github.com/stackrox/kind-ocp/examples/strimzi/catalog"
 )
 
-// fakeAPIServer is an in-memory apiserver carrying the API surface the
-// install touches. It records every object request in order, stores
-// every apply, and serves the fixed GET responses the test sets per
-// case: each wait observes exactly the state its case declares, so a
-// wait that passes proves the install read the state it needed, and a
-// wait that fails proves it refused to accept anything else.
+// fakeAPIServer is an in-memory apiserver carrying the API surface
+// the install touches: each wait observes exactly the state its case
+// declares, so a wait that passes proves the install read the state
+// it needed, and a wait that fails proves it refused to accept
+// anything else.
 type fakeAPIServer struct {
 	server *httptest.Server
 
@@ -42,8 +41,7 @@ type fakeAPIServer struct {
 	// store's own membership is the applied marker.
 	postApply map[string]map[string]any
 
-	// serveOLM lists operators.coreos.com in discovery; clearing it
-	// models a cluster without the olm layer.
+	// clearing serveOLM models a cluster without the olm layer
 	serveOLM bool
 }
 
@@ -138,9 +136,6 @@ func deploymentPath(name string) string {
 	return groupPath("apps/v1", OperatorNamespace, "deployments", name)
 }
 
-// handleObject serves one object request: applies are stored (and
-// echoed), reads are served from the fixed per-case responses first
-// and the applied objects second, and anything else is a 404.
 func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSuffix(r.URL.Path, "/")
 
@@ -178,17 +173,14 @@ func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// respond fixes the GET response for one object path.
 func (a *fakeAPIServer) respond(path string, obj map[string]any) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.responses[path] = obj
 }
 
-// respondAfterApply fixes the GET body one path serves once the
-// install has PATCHed it, and leaves the path answering as it
-// otherwise would until then. Independent of respond and respondAbsent
-// on purpose: a scenario deletes the pre-existing object and then
+// respondAfterApply is independent of respond and respondAbsent on
+// purpose: a scenario deletes the pre-existing object and then
 // models what its re-creation became.
 func (a *fakeAPIServer) respondAfterApply(path string, obj map[string]any) {
 	a.mu.Lock()
@@ -280,8 +272,6 @@ func fakePod(ready bool, identity string) map[string]any {
 	}
 }
 
-// fakeCatalogConfigMap builds the catalog ConfigMap's fixed GET body,
-// carrying the given stream under the served key, immutable or not.
 func fakeCatalogConfigMap(stream string, immutable bool) map[string]any {
 	configMap := map[string]any{
 		"kind":       "ConfigMap",
@@ -295,8 +285,6 @@ func fakeCatalogConfigMap(stream string, immutable bool) map[string]any {
 	return configMap
 }
 
-// fakeSubscription builds the Subscription's fixed GET body, resolved
-// to the named CSV (empty: not resolved yet).
 func fakeSubscription(currentCSV string) map[string]any {
 	sub := map[string]any{
 		"kind":       "Subscription",
@@ -309,8 +297,6 @@ func fakeSubscription(currentCSV string) map[string]any {
 	return sub
 }
 
-// fakeCSV builds a ClusterServiceVersion's fixed GET body, with or
-// without a phase.
 func fakeCSV(name, phase string) map[string]any {
 	csv := map[string]any{
 		"kind":       "ClusterServiceVersion",
@@ -347,8 +333,6 @@ func fakeDeployment(spec catalog.DeploymentSpec, rolledOut bool) *appsv1.Deploym
 	return d
 }
 
-// deploymentBody renders one typed Deployment as the fixed GET body
-// the fake apiserver serves.
 func deploymentBody(t *testing.T, d *appsv1.Deployment) map[string]any {
 	t.Helper()
 	encoded, err := json.Marshal(d)
@@ -363,12 +347,8 @@ func deploymentBody(t *testing.T, d *appsv1.Deployment) map[string]any {
 }
 
 // convergedWorld fixes the GET responses a fully converged cluster
-// serves: the catalog ConfigMap immutable and carrying the committed
-// stream, the catalog pod Ready and carrying the committed stream's
-// identity, the Subscription resolved to the committed CSV, that CSV
-// Succeeded, and the CSV's Deployments rolled out with the runtime
-// inputs the committed CSV declares. A failure case overrides exactly
-// the response its scenario breaks.
+// serves; a failure case overrides exactly the response its scenario
+// breaks.
 func (a *fakeAPIServer) convergedWorld(t *testing.T) {
 	a.respond(configMapPath(), fakeCatalogConfigMap(assembledOnce.Stream, true))
 	a.respond(podPath(), fakePod(true, committedDigest))
@@ -379,9 +359,8 @@ func (a *fakeAPIServer) convergedWorld(t *testing.T) {
 	}
 }
 
-// respondAbsent removes any fixed GET response for one object path,
-// so reads answer 404 until something applies it — the shape of an
-// object a scenario deleted or never had.
+// respondAbsent models an object a scenario deleted or never had:
+// reads answer 404 until something applies it.
 func (a *fakeAPIServer) respondAbsent(path string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -389,8 +368,8 @@ func (a *fakeAPIServer) respondAbsent(path string) {
 	delete(a.store, path)
 }
 
-// writeKubeconfig writes a kubeconfig pointing at serverURL, the same
-// shape the state store exports.
+// writeKubeconfig writes a kubeconfig in the shape the state store
+// exports.
 func writeKubeconfig(t *testing.T, serverURL string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kubeconfig")
@@ -423,14 +402,11 @@ func testBudgets() budgets {
 	return budgets{preflight: 2 * time.Second, wait: 2 * time.Second}
 }
 
-// runInstall drives the install against the fake apiserver.
 func runInstall(t *testing.T, api *fakeAPIServer) error {
 	t.Helper()
 	return install(context.Background(), Options{KubeconfigPath: writeKubeconfig(t, api.server.URL)}, testBudgets())
 }
 
-// callIndex returns the position of the first recorded call that is
-// exactly want ("METHOD path"), or -1.
 func callIndex(calls []string, want string) int {
 	for i, call := range calls {
 		if call == want {
@@ -440,10 +416,9 @@ func callIndex(calls []string, want string) int {
 	return -1
 }
 
-// lastCallIndex returns the position of the last recorded call that
-// is exactly want, or -1 — for reads a wait repeats until it observes
-// its condition, where the first occurrence establishes existence and
-// only the last is known to have observed the condition itself.
+// lastCallIndex exists because reads a wait repeats until it observes
+// its condition: the first occurrence establishes existence and only
+// the last is known to have observed the condition itself.
 func lastCallIndex(calls []string, want string) int {
 	at := -1
 	for i, call := range calls {
@@ -454,10 +429,9 @@ func lastCallIndex(calls []string, want string) int {
 	return at
 }
 
-// TestInstallStagesTheCatalogBeforeTheInstallItResolvesAgainst is the
-// install's happy path: the objects the install applied and the order
-// it applied and read them in — namespaces before anything that lives
-// in them, the catalog server applied and read Ready before the
+// TestInstallStagesTheCatalogBeforeTheInstallItResolvesAgainst is
+// the install's happy path: namespaces applied before anything that
+// lives in them, the catalog server applied and read Ready before the
 // CatalogSource that addresses it, the whole install applied before
 // the CSV and Deployment reads that prove it.
 func TestInstallStagesTheCatalogBeforeTheInstallItResolvesAgainst(t *testing.T) {
@@ -469,8 +443,7 @@ func TestInstallStagesTheCatalogBeforeTheInstallItResolvesAgainst(t *testing.T) 
 
 	calls := api.recordedCalls()
 	// Each read proves the install waited on exactly that state before
-	// the step that depends on it. A read a wait repeats is matched at
-	// its last occurrence — the read that observed the condition.
+	// the step that depends on it.
 	sequence := []struct {
 		name string
 		call string
@@ -514,9 +487,6 @@ func TestInstallStagesTheCatalogBeforeTheInstallItResolvesAgainst(t *testing.T) 
 		}
 	}
 
-	// The applied delivery is the bound delivery: the ConfigMap
-	// immutable and carrying exactly the assembled stream, the pod's
-	// spec carrying the stream's identity.
 	appliedConfigMap := api.stored(configMapPath())
 	if appliedConfigMap == nil {
 		t.Fatalf("no catalog ConfigMap stored in %s", catalogNamespace)
@@ -536,8 +506,7 @@ func TestInstallStagesTheCatalogBeforeTheInstallItResolvesAgainst(t *testing.T) 
 		t.Errorf("the applied catalog server pod carries the identity %q, want the assembled stream's SHA-256 %q", identity, committedDigest)
 	}
 
-	// The CatalogSource: in olm, addressing the serving Service,
-	// serving committed content rather than a pulled image.
+	// The CatalogSource addresses the serving Service.
 	catalogSource := api.stored(catalogSourcePath())
 	if catalogSource == nil {
 		t.Fatalf("no CatalogSource stored in %s", catalogNamespace)
@@ -549,8 +518,8 @@ func TestInstallStagesTheCatalogBeforeTheInstallItResolvesAgainst(t *testing.T) 
 		t.Errorf("CatalogSource address = %v, want %q", address, catalogAddress())
 	}
 
-	// The Subscription: the catalog's own package and channel, so the
-	// resolution cannot drift from the committed content.
+	// The Subscription resolves the catalog's own package and channel,
+	// so the resolution cannot drift from the committed content.
 	sub := api.stored(subscriptionPath())
 	if sub == nil {
 		t.Fatalf("no Subscription stored in %s", OperatorNamespace)
@@ -563,9 +532,6 @@ func TestInstallStagesTheCatalogBeforeTheInstallItResolvesAgainst(t *testing.T) 
 	}
 }
 
-// TestInstallRefusesAClusterWithoutOLM proves the preflight: a cluster
-// without the olm layer fails in seconds with the reason, and nothing
-// at all is applied to it.
 func TestInstallRefusesAClusterWithoutOLM(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.serveOLM = false
@@ -581,9 +547,6 @@ func TestInstallRefusesAClusterWithoutOLM(t *testing.T) {
 	}
 }
 
-// TestInstallFailsWhenTheCatalogServerNeverBecomesReady proves the
-// staging gate: a catalog the cluster cannot serve stops the install
-// before anything that resolves against it is applied.
 func TestInstallFailsWhenTheCatalogServerNeverBecomesReady(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.convergedWorld(t)
@@ -606,9 +569,6 @@ func TestInstallFailsWhenTheCatalogServerNeverBecomesReady(t *testing.T) {
 	}
 }
 
-// TestInstallFailsWhenTheSubscriptionNeverResolves proves the
-// resolution wait: a Subscription OLM never resolves fails the install
-// naming the Subscription.
 func TestInstallFailsWhenTheSubscriptionNeverResolves(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.convergedWorld(t)
@@ -625,9 +585,8 @@ func TestInstallFailsWhenTheSubscriptionNeverResolves(t *testing.T) {
 // TestInstallRefusesACSVTheCommittedCatalogDoesNotPublish is the
 // reused-cluster regression: a Subscription that resolved a
 // different, already-Succeeded CSV — with the committed pin's own
-// Deployment sitting rolled out beside it — must fail the install
-// naming both names, not succeed from objects the committed content
-// never named.
+// Deployment sitting rolled out beside it — must not succeed from
+// objects the committed content never named.
 func TestInstallRefusesACSVTheCommittedCatalogDoesNotPublish(t *testing.T) {
 	const impostor = "strimzi-cluster-operator.v0.0.1-leftover"
 	api := newFakeAPIServer(t)
@@ -648,8 +607,6 @@ func TestInstallRefusesACSVTheCommittedCatalogDoesNotPublish(t *testing.T) {
 	}
 }
 
-// TestInstallFailsWhenTheCSVNeverSucceeds proves the phase wait: a CSV
-// that never reaches Succeeded fails the install naming the CSV.
 func TestInstallFailsWhenTheCSVNeverSucceeds(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.convergedWorld(t)
@@ -663,9 +620,6 @@ func TestInstallFailsWhenTheCSVNeverSucceeds(t *testing.T) {
 	}
 }
 
-// TestInstallFailsWhenTheDeploymentNeverRollsOut proves the rollout
-// wait: a CSV that succeeds while its Deployment never converges fails
-// the install naming the Deployment.
 func TestInstallFailsWhenTheDeploymentNeverRollsOut(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.convergedWorld(t)
@@ -687,8 +641,7 @@ func TestInstallFailsWhenTheDeploymentNeverRollsOut(t *testing.T) {
 // delete-and-recreate remedy, before anything is applied. The first
 // case is the same-version respin shape — catalog bytes changed while
 // every wait's observable state stayed that of the committed pin, so
-// the gate is the only thing that refuses it. Every refusal must
-// leave the cluster untouched.
+// the gate is the only thing that refuses it.
 func TestInstallRefusesACatalogServerItCannotBind(t *testing.T) {
 	const foreignDigest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const foreignStream = "the catalog bytes of a same-version respin"
@@ -770,9 +723,7 @@ func TestInstallRefusesACatalogServerItCannotBind(t *testing.T) {
 // matching immutable ConfigMap remains, so the binding is still
 // verifiable from the ConfigMap's bytes. The run re-applies the pod —
 // which the fake reports Ready once applied — and the install
-// converges over the surviving OLM objects. The regression it pins: a
-// deleted pod beside a verifiable ConfigMap must converge the
-// delivery, not refuse it.
+// converges over the surviving OLM objects.
 func TestInstallConvergesADeletedCatalogServerPod(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.convergedWorld(t)
@@ -1289,8 +1240,6 @@ func TestInstallProceedsOnAFreshCluster(t *testing.T) {
 	if firstApply < 0 {
 		t.Fatal("the fresh install applied nothing")
 	}
-	// The gate's reads, including the surviving-install reads, all
-	// before the first apply.
 	for _, read := range []string{
 		"GET " + catalogSourcePath(),
 		"GET " + podPath(),
@@ -1306,7 +1255,6 @@ func TestInstallProceedsOnAFreshCluster(t *testing.T) {
 			t.Errorf("the gate's read %s (call %d) did not precede the first apply (call %d) — the surviving-install check must run before anything is applied", read, at, firstApply)
 		}
 	}
-	// The fresh install applies everything it owns.
 	for _, path := range []string{
 		namespacePath(OperatorNamespace),
 		namespacePath(catalogNamespace),
@@ -1323,8 +1271,6 @@ func TestInstallProceedsOnAFreshCluster(t *testing.T) {
 	}
 }
 
-// nested reads one string field, for the assertions over stored
-// objects.
 func nested(obj map[string]any, fields ...string) (string, bool) {
 	var current any = obj
 	for _, field := range fields {

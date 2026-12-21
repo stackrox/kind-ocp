@@ -458,3 +458,72 @@ review's instruction.
 - Increments 7–9 per PLAN §7's round item; the remaining carried P3s
   (the doc-anchor family, the repeated `continue` pointers) stay
   parked for increment 9.
+
+## 2026-12-21 — Increment 7: examples (round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** Implemented; gate cycle pending  **Commits:** this commit
+
+### What
+- All 14 `examples/**/*_test.go` files swept to the round's bar:
+  1,099 comment lines → 789 (every changed line a comment, a blank,
+  or a comment rewrap). No Test renames, no case-label folds, no
+  Makefile change.
+
+### Why
+examples/ is the round's last large mass and the only suite whose
+commentary had never been trimmed — the StackRox recipe's security
+posture notes, the Strimzi driver's regression provenance, and the
+workload gate's refusal rationale — so it closes the biggest block
+left before the assets/config/layers remainder and increment 9's
+dedup.
+
+### How
+- Cut wholesale: the file-header indexes (catalog's and the workload
+  objects' whole; proof's folded into its helper docs; gate's trimmed
+  to its two unique whys — the division with the in-memory policy
+  table and the no-SSA modeling boundary), helper/const docs
+  unpacking their names (the path helpers, fixture builders, call
+  indexers, map wideners), Test docs restating their bodies or
+  assert messages (the olm waits' "proves the X wait" family, the
+  catalog assembly, drift, and pin-shape enumerations), within-file
+  repeats kept once at the load-bearing site (the server-side
+  filtering why at poolsList, the benign-foreign-field fact at
+  convergedWorld), the "The P1's own shape" gate-provenance case
+  comment, and the "restored" dating in strimzi's help-path doc (the
+  regression it introduced stays).
+- Both TestMain comments cut on the increment-1/3/6 precedent
+  (internal/testscratch's package doc lists both packages among its
+  callers).
+- Trimmed, not cut, where narration and why shared a block:
+  fakeDeployment's blind-spot doc, the binding-gate matrix's respin
+  hazard, kafkaClusterReady's regression provenance (the two live
+  observations and the bytecode read), the retained-field security
+  docs, fixtureCSV's and poolPins' fidelity notes, and the
+  cross-cluster listener's advertisement why.
+- Kept: every pinned invariant, fake-fidelity note, calibration
+  derivation (testBudgets, retryBudgets, the ConfigMap 1 MiB budget
+  and its headroom margin, OLM's 420/3600 deltas), frozen provenance
+  (Strimzi's Util.parseMap semantics, helm v4.3.1's CSV -f parsing,
+  the pool-list 404-skip regression, the operator's
+  status-before-rerender window), table-case whys, and the no-echo
+  security disciplines.
+- One misanchored doc re-anchored: helmRunner's -f-ordering doc sat
+  on TestUpgradeInstallOrdersValuesFiles.
+
+### Testing / verification
+- `go build ./...`, `go vet ./...`, `go vet -tags integration
+  ./test/...` clean; `go test -count=1 ./...` green (49 packages);
+  `gofmt -l examples/` empty; TestCIContractHolds green (nothing was
+  renamed, so the shard partition needs no Makefile change).
+- Token-level audit (go/scanner, comments dropped) over all 14
+  changed files: identical token streams — no directive, assertion,
+  literal, or coverage change. Doc-comment misanchor check over all
+  14 files: the one finding above, fixed. The per-file token audit
+  caught two mid-pass editing slips (a TestMain and a Test function
+  briefly removed with the comments above them) — both restored
+  before commit; the final diff is comments-only.
+
+### Follow-ups
+- Increments 8–9 per PLAN §7's round item; the carried P2/P3s from
+  the earlier increments' gates still wait for increment 9 or the
+  next touch of their files.

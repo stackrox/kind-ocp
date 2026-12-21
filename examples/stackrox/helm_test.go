@@ -19,8 +19,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// mustStateRoot returns an existing state root in its own temp
-// directory.
 func mustStateRoot(t *testing.T) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "kind-ocp")
@@ -444,8 +442,6 @@ func TestCheckValuesOverridesRefusesTheWorkDirectory(t *testing.T) {
 		if !strings.Contains(err.Error(), flag) {
 			t.Fatalf("the refusal must name the flag: %v", err)
 		}
-		// The refused input stays unchanged, and the refusal itself
-		// writes nothing.
 		if b, err := os.ReadFile(override); err != nil || !bytes.Equal(b, content) {
 			t.Errorf("the refused override changed: (%q, %v), want the original bytes untouched", b, err)
 		}
@@ -530,9 +526,7 @@ func TestCheckValuesOverridesRefusesTheWorkDirectory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Spell the workspace's own base directory in the other case:
-		// both spellings denote the one directory while remaining two
-		// strings.
+		// Spell the workspace's own base directory in the other case.
 		spelled := filepath.Join(
 			filepath.Dir(filepath.Dir(work)),
 			strings.ToUpper(filepath.Base(filepath.Dir(work))),
@@ -621,7 +615,6 @@ func TestCheckValuesOverridesRefusesTheStateDirectory(t *testing.T) {
 		if !strings.Contains(err.Error(), "--sensor-values") {
 			t.Fatalf("the refusal must name the flag: %v", err)
 		}
-		// The refusal leaves the file exactly as it was.
 		if b, err := os.ReadFile(override); err != nil || !bytes.Equal(b, userValues) {
 			t.Errorf("the refused override changed: (%q, %v), want the original bytes untouched", b, err)
 		}
@@ -653,9 +646,7 @@ func TestCheckValuesOverridesRefusesTheStateDirectory(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(cfg.StateRoot, cfg.Prefix), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		// Spell the state tree's own prefix directory in the other
-		// case: both spellings denote the one directory while
-		// remaining two strings.
+		// Spell the state tree's own prefix directory in the other case.
 		spelled := filepath.Join(cfg.StateRoot, strings.ToUpper(cfg.Prefix), "my-sensor.yaml")
 		if err := os.WriteFile(spelled, userValues, 0o600); err != nil {
 			t.Fatal(err)
@@ -751,8 +742,6 @@ func TestCheckValuesOverridesRefusesAHardLinkedFile(t *testing.T) {
 		if !strings.Contains(err.Error(), "--sensor-values") {
 			t.Fatalf("the refusal must name the flag: %v", err)
 		}
-		// Both names still read the original bytes: the refusal is
-		// never a write.
 		for _, p := range []string{user, record} {
 			if b, err := os.ReadFile(p); err != nil || !bytes.Equal(b, userValues) {
 				t.Errorf("the hard-linked file changed through %s: (%q, %v), want the original bytes untouched", p, b, err)
@@ -797,10 +786,10 @@ func TestCheckValuesOverridesRefusesAHardLinkedFile(t *testing.T) {
 	})
 }
 
-// helmRunner hands helm one -f per values file, in order: the generated
-// values first, the user's override after — helm merges later files
-// over earlier ones, so the override wins where the two disagree. The
-// stub records its argv.
+// TestUpgradeInstallOrdersValuesFiles pins helmRunner's -f ordering:
+// one -f per values file, the generated values first, the user's
+// override after — helm merges later files over earlier ones, so the
+// override wins where the two disagree.
 func TestUpgradeInstallOrdersValuesFiles(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no POSIX sh available")
@@ -884,9 +873,7 @@ func TestUpgradeInstallRefusesACommaInAValuesPath(t *testing.T) {
 
 // helm's own output is never surfaced: its diagnostics quote
 // values-file content verbatim, and the values files carry the admin
-// password and the registration secret. The stub prints a marker on
-// both streams and fails; the error must carry the command and the
-// exit, never the marker.
+// password and the registration secret.
 func TestUpgradeInstallDoesNotSurfaceHelmOutput(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no POSIX sh available")

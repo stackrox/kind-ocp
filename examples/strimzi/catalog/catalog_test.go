@@ -14,17 +14,9 @@ import (
 	"github.com/stackrox/kind-ocp/examples/strimzi/strimizipins"
 )
 
-// The catalog tests pin the committed catalog's contract: the pin
-// table's shapes, the shared CSV validation (deterministic,
-// digest-pinned, coherent with the pin table), the assembly, and the
-// size budget that keeps the single delivered file inside a
-// ConfigMap's 1 MiB object limit.
-
-// TestPinsAreWellFormed pins the pin table's shapes: every image pin
-// is a full digest reference, the versions are plain X.Y.Z, and the
-// Kafka image's repository matches the version map the CSV's
-// STRIMZI_KAFKA_IMAGES env carries (the regeneration tool enforces
-// the exact pair; this is the shape check).
+// TestPinsAreWellFormed pins the pin table's shapes; the exact Kafka
+// version-to-image pair the CSV's STRIMZI_KAFKA_IMAGES map carries is
+// the regeneration tool's enforcement, not this shape check.
 func TestPinsAreWellFormed(t *testing.T) {
 	for name, ref := range map[string]string{
 		"BundleImage":        strimizipins.BundleImage,
@@ -51,16 +43,14 @@ func TestPinsAreWellFormed(t *testing.T) {
 	}
 }
 
-// fixtureCSV is one bundle CSV that satisfies every validation rule:
-// the pins package's version, one owned CRD, digest-pinned images in
-// the relatedImages, the deployment, the init container, the
-// image-carrying env maps, and one single-image env — plus one
-// configuration env that resolves through valueFrom (the committed
-// CSV's STRIMZI_NAMESPACE shape) and one with a plain value, both
-// outside the image-env recognition. The declared pod template also
-// carries the runtime inputs beside env — one envFrom source, one
-// volume, one volume mount — so the typed deployment declaration
-// carries those fields whole too (the committed CSV's own shapes).
+// fixtureCSV is one bundle CSV that satisfies every validation rule,
+// mirroring the committed CSV's own shapes. Its two configuration
+// envs — one resolved through valueFrom (the committed CSV's
+// STRIMZI_NAMESPACE shape), one with a plain value — sit outside the
+// image-env recognition, and the pod template carries the runtime
+// inputs beside env (one envFrom source, one volume, one volume
+// mount) the declared-deployment test compares against the live
+// operator.
 func fixtureCSV() string {
 	return `apiVersion: operators.coreos.com/v1alpha1
 kind: ClusterServiceVersion
@@ -123,8 +113,6 @@ spec:
 `
 }
 
-// fixtureManifests is one bundle manifest set built from fixtureCSV:
-// the CSV plus one CRD.
 func fixtureManifests() map[string][]byte {
 	return map[string][]byte{
 		"strimzi-cluster-operator.clusterserviceversion.yaml": []byte(fixtureCSV()),
@@ -136,17 +124,14 @@ metadata:
 	}
 }
 
-// mutateCSV replaces old with new inside the fixture's CSV.
 func mutateCSV(manifests map[string][]byte, old, new string) {
 	const csvName = "strimzi-cluster-operator.clusterserviceversion.yaml"
 	manifests[csvName] = bytes.ReplaceAll(manifests[csvName], []byte(old), []byte(new))
 }
 
 // TestValidateManifestsAcceptsPinnedManifests runs the shared
-// validator against the fixture: the version matches the pins
-// package, every reference is a digest, the Kafka image map carries
-// the pinned pair, and the summary carries every reference the
-// fixture names — the same reference may arrive from the
+// validator against the fixture. The summary carries every reference
+// the fixture names — the same reference may arrive from the
 // relatedImages, the deployment, the init container, and the env
 // maps; deduplication is the caller's job, not the summary's.
 func TestValidateManifestsAcceptsPinnedManifests(t *testing.T) {
@@ -181,15 +166,10 @@ func TestValidateManifestsAcceptsPinnedManifests(t *testing.T) {
 	}
 }
 
-// TestValidateManifestsCarriesTheDeclaredDeployments pins the
-// deployment declarations the rollout proof compares with: one
-// deployment under its CSV-declared name, its containers and init
-// containers in the API's own types, every declared env entry carried
-// whole — name, literal value, and the valueFrom the indirect entries
-// declare (the fixture's STRIMZI_NAMESPACE shape) — and the runtime
-// inputs beside env (one envFrom source, one volume, one volume mount)
-// carried whole too, because the proof compares those fields against
-// the live operator Deployment exactly as it compares env.
+// TestValidateManifestsCarriesTheDeclaredDeployments pins the typed
+// deployment declarations the rollout proof compares against the live
+// operator Deployment exactly as it compares env — every declared
+// field carried whole, in the API's own types.
 func TestValidateManifestsCarriesTheDeclaredDeployments(t *testing.T) {
 	validated, err := ValidateManifests(fixtureManifests())
 	if err != nil {
@@ -241,10 +221,7 @@ func TestValidateManifestsCarriesTheDeclaredDeployments(t *testing.T) {
 }
 
 // TestValidateManifestsRefusesAFloatingReference pins the digest
-// refusal across every field the validator reads: a floating
-// reference in a relatedImage, the deployment image, an init
-// container image, or an image-map env value fails the validation —
-// including the reference whose digest was stripped entirely.
+// refusal across every field the validator reads.
 func TestValidateManifestsRefusesAFloatingReference(t *testing.T) {
 	kafka := strimizipins.KafkaVersion + "=" + strimizipins.KafkaImage
 	for _, tc := range []struct {
@@ -307,9 +284,7 @@ func TestValidateManifestsRefusesAFloatingReference(t *testing.T) {
 // valid, so only this rule can refuse the CSV — must fail naming the
 // env, and so must an image env whose value went empty or
 // whitespace-only (shapes the tokenizer reads no tokens from and
-// would otherwise skip silently). The non-image valueFrom envs the
-// fixture carries keep validating, which is the STRIMZI_NAMESPACE
-// path the committed CSV relies on.
+// would otherwise skip silently).
 func TestValidateManifestsRefusesAnIndirectImageEnv(t *testing.T) {
 	indirect := fixtureManifests()
 	mutateCSV(indirect,
@@ -339,8 +314,6 @@ func TestValidateManifestsRefusesAnIndirectImageEnv(t *testing.T) {
 	}
 }
 
-// mm2Block is the fixture's MM2 map as committed: a newline-separated
-// block scalar carrying one pinned entry.
 const mm2Block = `- name: STRIMZI_KAFKA_MIRROR_MAKER_2_IMAGES
                   value: |
                     4.2.0=quay.io/strimzi/kafka@sha256:`
@@ -376,13 +349,10 @@ func TestValidateManifestsAcceptsCommaSeparatedImageMaps(t *testing.T) {
 }
 
 // TestValidateManifestsRefusesAMapTheOperatorReadsDifferently pins the
-// map envs' record-by-record validation on
-// Strimzi's own delimiters, so the comma-joined value whose first
-// record floats while its last carries the digest — one combined
-// literal the whitespace-only tokenizer accepted — is refused, and so
-// is every floating member, every reference that carries a map
-// delimiter, a map of delimiters alone, and a record that is not a
-// version=reference pair at all.
+// map envs' record-by-record validation on Strimzi's own delimiters,
+// so a floating record cannot hide behind a pinned one in a
+// comma-joined value the whitespace-only tokenizer read as one
+// combined literal.
 func TestValidateManifestsRefusesAMapTheOperatorReadsDifferently(t *testing.T) {
 	pinned := "quay.io/strimzi/kafka@sha256:" + strings.Repeat("c", 64)
 	for _, tc := range []struct {
@@ -390,9 +360,6 @@ func TestValidateManifestsRefusesAMapTheOperatorReadsDifferently(t *testing.T) {
 		value string
 	}{
 		{
-			// The P1's own shape: Strimzi's map holds the example's
-			// Kafka version → the floating repository, while the
-			// combined literal ends in a digest.
 			name:  "a floating first record hides behind a pinned last one",
 			value: strimizipins.KafkaVersion + "=quay.io/strimzi/kafka,4.2.0=" + pinned,
 		},
@@ -467,10 +434,7 @@ func TestValidateManifestsRefusesAVersionPairInASingleImageEnv(t *testing.T) {
 }
 
 // TestValidateManifestsRefusesDriftedPins pins the coherence
-// refusals: a CSV with no identity, one whose version disagrees with
-// the pins package, one that owns no CRDs, one that carries no images
-// at all, one whose Kafka image the pin table does not record, and
-// one whose map has no entry for the pinned Kafka version.
+// refusals between the CSV and the pins package.
 func TestValidateManifestsRefusesDriftedPins(t *testing.T) {
 	if _, err := ValidateManifests(fixtureManifests()); err != nil {
 		t.Fatalf("ValidateManifests refused the fixture: %v", err)
@@ -541,8 +505,6 @@ spec:
 	}
 }
 
-// TestValidateManifestsRefusesAShapelessSet pins the manifest-set
-// rules: no CSV at all, and two CSVs, are both refusals.
 func TestValidateManifestsRefusesAShapelessSet(t *testing.T) {
 	crdsOnly := fixtureManifests()
 	delete(crdsOnly, "strimzi-cluster-operator.clusterserviceversion.yaml")
@@ -593,10 +555,6 @@ func TestValidateManifestsAcceptsTheCommittedCatalog(t *testing.T) {
 	}
 }
 
-// TestCatalogAssembly pins the assembled catalog's shape: three
-// documents, the package and channel consistent with the CSV, the
-// bundle entry free of any image reference, one inline object per
-// committed manifest, and every related image digest-pinned.
 func TestCatalogAssembly(t *testing.T) {
 	assembled, err := Assemble()
 	if err != nil {
@@ -674,11 +632,10 @@ func TestCatalogAssembly(t *testing.T) {
 	}
 }
 
-// TestCatalogIsDeterministic pins the assembly's determinism: the same
-// committed manifests render to the same bytes, and the same bytes
-// derive the same content identity — the binding gate compares that
-// identity across runs, so a digest that moved while the bytes stood
-// still would strand every converged cluster.
+// TestCatalogIsDeterministic pins the assembly's determinism: the
+// binding gate compares the derived identity across runs, so a digest
+// that moved while the bytes stood still would strand every converged
+// cluster.
 func TestCatalogIsDeterministic(t *testing.T) {
 	first, err := Assemble()
 	if err != nil {
@@ -732,8 +689,6 @@ func TestCatalogFitsItsConfigMap(t *testing.T) {
 	}
 }
 
-// decodeJSONDocuments splits one concatenated-JSON stream into its
-// documents, failing the test on any parse error.
 func decodeJSONDocuments(t *testing.T, stream string) []map[string]any {
 	t.Helper()
 	dec := json.NewDecoder(strings.NewReader(stream))

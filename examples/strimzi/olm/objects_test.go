@@ -13,15 +13,8 @@ import (
 	"github.com/stackrox/kind-ocp/examples/strimzi/strimizipins"
 )
 
-// The rendering tests pin the install's object contract: the catalog
-// server's serving gotchas (the CO proof's, carried whole), the OLM
-// objects' placement and addressing, and the derivation of the rollout
-// wait's Deployment names from the same validated CSV the catalog
-// serves. No cluster is touched.
-
-// decodeAs marshals one rendered object through its JSON wire form and
-// decodes it back as T — the same bytes the API server would receive,
-// and the shape every accessor below reads.
+// decodeAs decodes one rendered object as T through its JSON wire
+// form — the same bytes the API server would receive.
 func decodeAs[T any](t *testing.T, obj *unstructured.Unstructured) *T {
 	t.Helper()
 	wire, err := obj.MarshalJSON()
@@ -51,16 +44,6 @@ func wireForm(t *testing.T, obj *unstructured.Unstructured) *unstructured.Unstru
 	return &out
 }
 
-// TestCatalogObjectsCarryTheServingGotchas pins the catalog server's
-// shape: the single-key immutable ConfigMap holding exactly the
-// assembled stream, the Service that selects the pod, and the pod
-// itself — the pinned opm image overridden to serve this repo's
-// content, the subPath-mounted single served file inside an
-// otherwise-empty directory, the olm.catalogSource label against
-// OLM's default-deny ingress policy, no ServiceAccount token,
-// restricted PodSecurity, the gRPC health probe as readiness, and
-// the stream's SHA-256 bound into the pod's immutable spec as its
-// content identity.
 func TestCatalogObjectsCarryTheServingGotchas(t *testing.T) {
 	assembled, err := catalog.Assemble()
 	if err != nil {
@@ -172,13 +155,10 @@ func TestCatalogObjectsCarryTheServingGotchas(t *testing.T) {
 	}
 }
 
-// TestInstallObjectsPinTheOLMContract pins the OLM install's placement
-// and addressing: the CatalogSource in the olm namespace (OLM's global
-// catalog namespace), addressing the serving Service's cluster-DNS
-// name with no image of its own (the catalog is served from committed
-// content, not pulled), and the OperatorGroup and Subscription in the
-// operator namespace with the catalog's own package and channel, so
-// the Subscription cannot drift from the catalog.
+// TestInstallObjectsPinTheOLMContract pins the OLM install's
+// placement and addressing: the CatalogSource in OLM's global catalog
+// namespace, addressing the serving Service's cluster-DNS name, and
+// the OperatorGroup and Subscription in the operator namespace.
 func TestInstallObjectsPinTheOLMContract(t *testing.T) {
 	objs := installObjects()
 	if len(objs) != 3 {
@@ -262,9 +242,8 @@ func TestNamespaceObjectsCoverBothHomes(t *testing.T) {
 // precondition: the Deployment names the wait polls and the container
 // names its env proof compares are the committed CSV's own
 // install-strategy declarations (one assembly carries the delivery,
-// the wait, and the proof), and a CSV that declares nothing to roll
-// out, a nameless deployment, a deployment with no containers, or a
-// nameless container is refused before the cluster is touched.
+// the wait, and the proof), and every unrollable shape is refused
+// before the cluster is touched.
 func TestCheckDeploymentsRefusesAnUnrollableCSV(t *testing.T) {
 	assembled, err := catalog.Assemble()
 	if err != nil {

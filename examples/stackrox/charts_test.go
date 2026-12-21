@@ -126,7 +126,6 @@ func TestFetchBoundedSurfacesHTTPStatus(t *testing.T) {
 	}
 }
 
-// chartArchive builds a small gzipped tar with the given entries.
 func chartArchive(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -225,12 +224,10 @@ func TestExtractChartRefusesNonRegularEntries(t *testing.T) {
 
 func TestWriteFileBoundedRefusesAStreamThatContradictsTheHeader(t *testing.T) {
 	dir := t.TempDir()
-	// Fewer bytes than the header declares.
 	if err := writeFileBounded(filepath.Join(dir, "lies"), strings.NewReader("short"), 10); err == nil ||
 		!strings.Contains(err.Error(), "declared") {
 		t.Fatalf("writeFileBounded on a short stream = %v, want a size mismatch", err)
 	}
-	// More bytes than the header declares.
 	if err := writeFileBounded(filepath.Join(dir, "overruns"), strings.NewReader("0123456789X"), 10); err == nil ||
 		!strings.Contains(err.Error(), "declared") {
 		t.Fatalf("writeFileBounded on an over-running stream = %v, want a size mismatch", err)

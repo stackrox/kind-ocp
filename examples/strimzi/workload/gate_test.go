@@ -21,35 +21,17 @@ import (
 )
 
 // The gate tests sit over one fake apiserver and prove what only a
-// request can prove. The path policies themselves — which spec paths
+// request can prove: the path policies themselves — which spec paths
 // are refused, and the reason each refusal prints — are proven once,
 // in memory, by the rendering tests' policy table (objects_test.go),
-// which also pins that the renders carry none of the refused paths;
-// the adoption gate is the table's one production face, so the paths
-// and reasons need no cluster. This file's fixture drives the real
-// deploy functions for the properties a table cannot see:
-//
-//   - the request-order test: every gate read precedes the first
-//     apply — the fake refuses every apply with a 500, so a passing
-//     deploy stops at its first PATCH and no wait is driven — and a
-//     converged cluster with a benign foreign field and an
-//     unrelated pool passes the gate on the way to it;
-//   - the gate-level pass: the same converged world, with the gate
-//     driven directly, applying nothing;
-//   - the representative refusals through the real deploy functions,
-//     one per gated kind plus the foreign pool beside a live Kafka
-//     and with no live Kafka at all (the 404 regression) — every
-//     case asserting nothing was applied, and no refusal advising
-//     the unsafe bare deletion.
-//
-// The fake does not model server-side apply — the preservation of the
-// pool's foreign fields through a real apply is proven on the real
-// cluster (PLAN §10). No Docker, no network.
+// and this fixture drives the real deploy functions for the
+// properties a table cannot see. The fake does not model server-side
+// apply — the preservation of the pool's foreign fields through a
+// real apply is proven on the real cluster (PLAN §10). No Docker, no
+// network.
 
 // fakeAPIServer is an in-memory apiserver carrying the API surface
-// the workload gate touches. It records every object and collection
-// request in order, serves the fixed GET responses the test sets per
-// case, and refuses every apply.
+// the workload gate touches.
 type fakeAPIServer struct {
 	server *httptest.Server
 
@@ -124,10 +106,9 @@ func nodePoolsCollectionPath() string {
 	return "/apis/kafka.strimzi.io/v1/namespaces/" + olm.OperatorNamespace + "/kafkanodepools"
 }
 
-// handleObject serves one object request: reads come from the fixed
-// per-case responses, everything else is a 404, and every apply is
-// recorded and refused — the fake does not model server-side apply,
-// and a deploy that passes the gate must stop at its first apply.
+// handleObject refuses every apply: the fake does not model
+// server-side apply, and a deploy that passes the gate must stop at
+// its first apply.
 func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSuffix(r.URL.Path, "/")
 
@@ -151,8 +132,6 @@ func (a *fakeAPIServer) handleObject(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// recorded serves one collection request through body, recording the
-// call first.
 func (a *fakeAPIServer) recorded(w http.ResponseWriter, r *http.Request, body func() string) {
 	a.mu.Lock()
 	a.calls = append(a.calls, r.Method+" "+strings.SplitN(r.URL.RequestURI(), "?", 2)[0])
@@ -160,24 +139,21 @@ func (a *fakeAPIServer) recorded(w http.ResponseWriter, r *http.Request, body fu
 	a.write(w, body())
 }
 
-// respond fixes one object path's GET body.
 func (a *fakeAPIServer) respond(path string, obj map[string]any) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.reads[path] = obj
 }
 
-// servePools fixes the node-pool collection's items.
 func (a *fakeAPIServer) servePools(pools ...map[string]any) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.pools = pools
 }
 
-// poolsList answers the collection read with the staged pools that
-// carry the label the selector names — the filtering the real
-// apiserver performs server-side, so a pool labeled for another Kafka
-// never reaches the gate.
+// poolsList filters the staged pools the way the real apiserver
+// filters server-side, so a pool labeled for another Kafka never
+// reaches the gate.
 func (a *fakeAPIServer) poolsList(selector string) map[string]any {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -234,8 +210,8 @@ func (a *fakeAPIServer) fixedNodes() corev1.NodeList {
 	return a.nodes
 }
 
-// writeKubeconfig writes a kubeconfig pointing at serverURL, the same
-// shape the state store exports.
+// writeKubeconfig writes a kubeconfig in the shape the state store
+// exports.
 func writeKubeconfig(t *testing.T, serverURL string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kubeconfig")
@@ -284,8 +260,7 @@ func runGate(t *testing.T, api *fakeAPIServer, objs []*unstructured.Unstructured
 	return refuseRetainedSpecFields(ctx, client, objs)
 }
 
-// runDeploySource drives the source deployment against the fake
-// apiserver under a context bounded to seconds: every request the
+// runDeploySource bounds the deploy to seconds: every request the
 // fake serves is local, so a broken fixture must fail the test at the
 // bound instead of holding it for a wait's 15-minute timeout.
 func runDeploySource(t *testing.T, api *fakeAPIServer) error {
@@ -308,8 +283,6 @@ func runDeployTarget(t *testing.T, api *fakeAPIServer) error {
 	})
 }
 
-// callIndex returns the position of the first recorded call that is
-// exactly want ("METHOD path"), or -1.
 func callIndex(calls []string, want string) int {
 	for i, call := range calls {
 		if call == want {
@@ -319,8 +292,6 @@ func callIndex(calls []string, want string) int {
 	return -1
 }
 
-// firstPatchIndex returns the position of the first recorded apply,
-// or -1 when nothing was applied.
 func firstPatchIndex(calls []string) int {
 	for i, call := range calls {
 		if method, _, found := strings.Cut(call, " "); found && method == http.MethodPatch {
@@ -330,8 +301,7 @@ func firstPatchIndex(calls []string) int {
 	return -1
 }
 
-// liveObject builds one live object body the gate reads — kind,
-// name, namespace, and whatever the case sets under spec. The gate
+// liveObject builds one live object body the gate reads; the gate
 // reads no status, so none is stamped.
 func liveObject(kind, name string, set func(spec map[string]any)) map[string]any {
 	spec := map[string]any{}
@@ -376,8 +346,6 @@ var imageVolumeLeaf = map[string]any{
 	}},
 }
 
-// refused builds one live object body carrying one refused path —
-// the fixed GET response a refusal case serves.
 func refused(kind, name, path string, leaf map[string]any) map[string]any {
 	obj := liveObject(kind, name, nil)
 	stagePath(obj, path, leaf)
@@ -403,12 +371,10 @@ func foreignPool(name, cluster string) map[string]any {
 	})
 }
 
-// convergedWorld fixes the reads a converged cluster serves — live
-// objects whose specs carry only benign foreign fields: the Kafka at
-// its rendered shape, and the rendered pool carrying an independently
-// managed integer CPU limit beside the recipe's requests (a field the
-// gate must read and not refuse). The collection carries the rendered
-// pool plus whatever extra pools the case stages.
+// convergedWorld fixes the reads a converged cluster serves: live
+// objects whose specs carry only benign foreign fields — the rendered
+// pool carries an independently managed integer CPU limit beside the
+// recipe's requests, a field the gate must read and not refuse.
 func (a *fakeAPIServer) convergedWorld(kafka string, extraPools ...map[string]any) {
 	a.respond(kafkaPath(kafka), liveObject("Kafka", kafka, nil))
 	pool := livePool(nodePoolName, kafka, func(spec map[string]any) {
@@ -423,16 +389,9 @@ func (a *fakeAPIServer) convergedWorld(kafka string, extraPools ...map[string]an
 }
 
 // TestDeployGatesEveryReadBeforeTheFirstApply pins the gate's call
-// order: on a converged cluster every gate read — the live Kafka, the
-// live node pool, the pool collection the extra-pool check lists, and
-// the live MirrorMaker 2 on a target — precedes the first apply. The
-// fake apiserver refuses every apply, so the deploy stops exactly
-// there and no wait is driven. The staged pool carries the benign
-// foreign integer CPU limit, and the collection carries a pool whose
-// cluster label names another Kafka: both must pass the gate — the
-// collection's server-side filtering keeps the foreign-labeled pool
-// from ever reaching it, which is exactly the boundary the refusal
-// suite's extra-pool case draws from the other side.
+// order: every gate read precedes the first apply — the fake refuses
+// applies, so the deploy stops there and no wait is driven — and the
+// converged world's benign foreign fields pass the gate on the way.
 func TestDeployGatesEveryReadBeforeTheFirstApply(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -487,12 +446,9 @@ func TestDeployGatesEveryReadBeforeTheFirstApply(t *testing.T) {
 	}
 }
 
-// TestRefuseRetainedFieldsAcceptsConvergedAndBenignForeignFields pins
-// the gate's other edge: a converged cluster passes it, the rendered
-// pool's benign foreign field (an independently managed integer CPU
-// limit) is read and not refused, and a pool labeled for another
-// Kafka never reaches the gate — the collection's server-side
-// filtering keeps it out.
+// TestRefuseRetainedFieldsAcceptsConvergedAndBenignForeignFields
+// pins the gate's pass side: the converged world passes it, the gate
+// driven directly, applying nothing.
 func TestRefuseRetainedFieldsAcceptsConvergedAndBenignForeignFields(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.convergedWorld(TargetName, foreignPool("someone-elses", "someone-elses-kafka"))
@@ -505,16 +461,13 @@ func TestRefuseRetainedFieldsAcceptsConvergedAndBenignForeignFields(t *testing.T
 	}
 }
 
-// TestDeployRefusesBeforeAnythingIsApplied drives the representative
-// refusals through the real deploy functions — the property the
-// in-memory policy table cannot see: a refusal lands before the first
-// apply of the run, on the source and the target alike, so a refused
-// cluster is left exactly as it was. One case per gated kind — the
-// source Kafka, the target's MirrorMaker 2, and the demo's own node
-// pool — plus the foreign pool beside a live Kafka and with no live
-// Kafka at all (a pinned regression: the old gate skipped the pool
-// list when the Kafka GET returned 404). The
-// node-pool case is where this suite's unsafe-advice guard comes
+// TestDeployRefusesBeforeAnythingIsApplied drives the
+// representative refusals through the real deploy functions — the
+// property the in-memory policy table cannot see: a refusal lands
+// before the first apply of the run, so a refused cluster is left
+// exactly as it was. The no-live-Kafka case is a pinned regression:
+// the old gate skipped the pool list when the Kafka GET returned 404.
+// The node-pool case is where this suite's unsafe-advice guard comes
 // from: deleting the demo's own controller pool beside its living
 // Kafka is the wedge the refusal must warn against, never recommend.
 func TestDeployRefusesBeforeAnythingIsApplied(t *testing.T) {

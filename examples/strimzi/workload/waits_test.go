@@ -13,8 +13,6 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-// readyResource builds one custom resource in wire form with the
-// given generation, observedGeneration, and Ready condition.
 func readyResource(t *testing.T, generation, observed int64, condition map[string]any) *unstructured.Unstructured {
 	t.Helper()
 	obj := &unstructured.Unstructured{Object: map[string]any{
@@ -31,9 +29,7 @@ func readyResource(t *testing.T, generation, observed int64, condition map[strin
 
 // TestResourceReadyReadsTheOperatorSignal pins the readiness reader:
 // Ready=True satisfies the wait only at the generation the operator
-// last reconciled (a stale True from a previous generation — a re-run
-// that just changed the spec — never does), and a not-ready
-// observation carries the condition's reason and message.
+// last reconciled.
 func TestResourceReadyReadsTheOperatorSignal(t *testing.T) {
 	ready := func(status string, fields ...any) map[string]any {
 		condition := map[string]any{"type": "Ready", "status": status}
@@ -98,7 +94,6 @@ func TestResourceReadyReadsTheOperatorSignal(t *testing.T) {
 	}
 }
 
-// node builds one node fixture.
 func node(name string, labels map[string]string, addresses ...corev1.NodeAddress) *corev1.Node {
 	return &corev1.Node{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels},
@@ -125,8 +120,6 @@ var recipePins = poolPins{
 	requests:   map[string]string{"cpu": "250m", "memory": "1Gi"},
 }
 
-// anyMap widens a string map to the any-valued form the unstructured
-// fixtures carry.
 func anyMap(m map[string]string) map[string]any {
 	out := make(map[string]any, len(m))
 	for k, v := range m {
@@ -135,12 +128,10 @@ func anyMap(m map[string]string) map[string]any {
 	return out
 }
 
-// poolFixture builds one KafkaNodePool in wire form with the given
-// generation, observedGeneration, replica count, and pinned settings —
-// the fields the cluster reader reads (the pool's status carries no
-// conditions at all on the real operator, only the progress signals:
-// observedGeneration and the label selector that names the broker
-// pods).
+// poolFixture builds one KafkaNodePool in wire form — the pool's
+// status carries no conditions at all on the real operator, only
+// the progress signals: observedGeneration and the label selector
+// that names the broker pods.
 func poolFixture(t *testing.T, generation, observed, replicas int64, pins poolPins) *unstructured.Unstructured {
 	t.Helper()
 	obj := &unstructured.Unstructured{Object: map[string]any{
@@ -157,10 +148,8 @@ func poolFixture(t *testing.T, generation, observed, replicas int64, pins poolPi
 	return wireForm(t, obj)
 }
 
-// brokerPodFixture builds one broker pod fixture in the shape the
-// running brokers carry: a kafka container whose KAFKA_HEAP_OPTS env
-// and resource requests carry the rendered pool settings, and the
-// pod's own Ready condition.
+// brokerPodFixture builds one broker pod in the shape the running
+// brokers carry.
 func brokerPodFixture(heap string, requests map[string]string, ready bool) corev1.Pod {
 	container := corev1.Container{Name: "kafka"}
 	if heap != "" {
@@ -184,8 +173,6 @@ func brokerPodFixture(heap string, requests map[string]string, ready bool) corev
 	}
 }
 
-// poolSpec builds one pool fixture's spec: the replica count and the
-// pinned settings.
 func poolSpec(replicas int64, pins poolPins) map[string]any {
 	spec := map[string]any{"replicas": replicas}
 	if len(pins.jvmOptions) > 0 {
@@ -218,10 +205,10 @@ func renderedPoolFixture(t *testing.T, pins poolPins) *unstructured.Unstructured
 	return wireForm(t, obj)
 }
 
-// podSetFixture builds one StrimziPodSet in wire form with the given
-// generation and status counts — the operator's own controller for a
-// pool's broker pods, observed live to report observedGeneration,
-// pods, currentPods (pods at the current revision), and readyPods.
+// podSetFixture builds one StrimziPodSet in wire form — the
+// operator's own controller for a pool's broker pods, observed
+// live to report observedGeneration, pods, currentPods (pods at
+// the current revision), and readyPods.
 func podSetFixture(t *testing.T, generation, observed, pods, current, ready int64) *unstructured.Unstructured {
 	t.Helper()
 	obj := &unstructured.Unstructured{Object: map[string]any{
@@ -255,13 +242,9 @@ func podSetFixture(t *testing.T, generation, observed, pods, current, ready int6
 // is the settings' source of truth: a live-pool field the run does
 // not render never holds the wait (an independently managed integer
 // resource limit is valid per the CRD and unread), while a live pool
-// drifted away from the render still does. An unchanged re-run is a
-// no-op: every object already current, the reader satisfied on the
-// first poll; a pool change that renders what the broker already runs
-// satisfies the reader with no roll demanded.
+// drifted away from the render still does.
 func TestKafkaClusterReadyReadsPoolAndBrokerPods(t *testing.T) {
 	ready := func() map[string]any { return map[string]any{"type": "Ready", "status": "True"} }
-	// runningRecipe is the broker the recipe's pool pins, rendered.
 	runningRecipe := func() []corev1.Pod {
 		return []corev1.Pod{brokerPodFixture("-Xms512m -Xmx512m", recipePins.requests, true)}
 	}
@@ -627,10 +610,6 @@ func TestControlPlaneNodeAddressPrefersIPv4OnADualStackNode(t *testing.T) {
 	}
 }
 
-// TestControlPlaneNodeAddressFallsBackToIPv6 pins the fallback and the
-// host forms it composes: an IPv6-only node yields the bracketed
-// listener host and endpoint a Kafka advertised listener needs, and
-// the bootstrap endpoint carries the pinned NodePort.
 func TestControlPlaneNodeAddressFallsBackToIPv6(t *testing.T) {
 	cs := fake.NewSimpleClientset(
 		node("control-plane", map[string]string{"node-role.kubernetes.io/control-plane": ""},
@@ -648,9 +627,6 @@ func TestControlPlaneNodeAddressFallsBackToIPv6(t *testing.T) {
 	}
 }
 
-// TestControlPlaneNodeAddressFailsWithoutAnAddress pins the refusal:
-// a node that reports no internal address cannot carry the
-// cross-cluster listener's advertisement.
 func TestControlPlaneNodeAddressFailsWithoutAnAddress(t *testing.T) {
 	cs := fake.NewSimpleClientset(
 		node("control-plane", map[string]string{"node-role.kubernetes.io/control-plane": ""}),

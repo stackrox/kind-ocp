@@ -37,8 +37,7 @@ func mustConfig(t *testing.T, prefix, stateRoot string) *config.Config {
 }
 
 func TestResolveConfigUsesKindOCPDefaults(t *testing.T) {
-	// The count is the flag's own default (2), as main hands it over:
-	// the recipe's Central-plus-Sensor floor, independent of
+	// The count is the recipe's Central-plus-Sensor floor, not
 	// kind-ocp's default.
 	cfg, err := resolveConfig(new(string), new(string), intPtr(2), 0, false)
 	if err != nil {
@@ -53,8 +52,8 @@ func TestResolveConfigUsesKindOCPDefaults(t *testing.T) {
 	if cfg.StateRoot == "" {
 		t.Error("the state root did not resolve")
 	}
-	// The opt-ins are off: no per-cluster worker shape, no scc-admission
-	// override — the default recipe's clusters are exactly kind-ocp's.
+	// The opt-ins are off: the default recipe's clusters are exactly
+	// kind-ocp's.
 	if len(cfg.Clusters) != 0 {
 		t.Errorf("clusters = %v, want none without --sensor-workers", cfg.Clusters)
 	}
@@ -189,8 +188,6 @@ func mustWorkConfig(t *testing.T, dir, prefix string) *config.Config {
 	return cfg
 }
 
-// workDirPath is the workspace path a test expects for a state root
-// named kind-ocp under dir.
 func workDirPath(dir, prefix string) string {
 	return filepath.Join(dir, "kind-ocp"+workDirSuffix, prefix)
 }
@@ -279,8 +276,6 @@ func TestOpenWorkDirRefusesASubstitutableAncestor(t *testing.T) {
 // called.
 func TestOpenWorkDirStaysOutsideAStateRootNamedLikeTheWorkspace(t *testing.T) {
 	base := t.TempDir()
-	// A state root whose basename is the workspace name the default
-	// state root derives.
 	stateRoot := filepath.Join(base, "kind-ocp"+workDirSuffix)
 	cfg := mustConfig(t, "collide-test", stateRoot)
 	if err := os.MkdirAll(stateRoot, 0o700); err != nil {
@@ -323,8 +318,6 @@ func TestOpenWorkDirRefusesAWorkspaceAliasedIntoTheStateTree(t *testing.T) {
 	if _, err := openWorkDir(cfg); err == nil || !strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("openWorkDir through a workspace aliased into the state tree = %v, want a symlink rejection", err)
 	}
-	// The refusal happened before any write: nothing was created
-	// inside the state tree.
 	if entries, err := os.ReadDir(resolvedState); err != nil || len(entries) != 0 {
 		t.Errorf("the state root holds %v (%v) after the refusal, want nothing — refusals do not write", entries, err)
 	}
@@ -341,12 +334,12 @@ func TestOpenWorkDirRefusesAStateRootInsideTheWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A state root at <base>/nested/kind-ocp …
+	// A state root at <base>/nested/kind-ocp, whose derived workspace
+	// base is an alias to the temp dir itself: the per-prefix
+	// workspace would then contain the state root.
 	if err := os.MkdirAll(filepath.Join(base, "nested", "kind-ocp"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// … whose derived workspace base is an alias to the temp dir itself:
-	// the per-prefix workspace would then contain the state root.
 	if err := os.Symlink(resolved, filepath.Join(base, "nested", "kind-ocp"+workDirSuffix)); err != nil {
 		t.Fatal(err)
 	}
@@ -384,8 +377,6 @@ func TestOpenWorkDirRefusesAWorkspaceAliasedByCase(t *testing.T) {
 	if err := os.MkdirAll(cfg.StateRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// The workspace base names the state root in the other case: on
-	// this volume the alias resolves into the state tree itself.
 	if err := os.Symlink(filepath.Join(base, "state"), filepath.Join(base, "State"+workDirSuffix)); err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +384,6 @@ func TestOpenWorkDirRefusesAWorkspaceAliasedByCase(t *testing.T) {
 	if _, err := openWorkDir(cfg); err == nil || !strings.Contains(err.Error(), "symlink") {
 		t.Fatalf("openWorkDir through a case-colliding workspace alias = %v, want a symlink rejection", err)
 	}
-	// The refusal wrote nothing into the state tree the alias named.
 	if entries, err := os.ReadDir(cfg.StateRoot); err != nil || len(entries) != 0 {
 		t.Errorf("the state root holds %v (%v) after the refusal, want nothing — refusals do not write", entries, err)
 	}

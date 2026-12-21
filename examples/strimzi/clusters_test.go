@@ -9,8 +9,6 @@ import (
 )
 
 func TestResolveConfigUsesKindOCPDefaults(t *testing.T) {
-	// The count is the recipe's own default (2), as parseFlags hands
-	// it over for an omitted --count.
 	cfg, err := resolveConfig("", "", 2)
 	if err != nil {
 		t.Fatalf("resolveConfig with no flags = %v", err)
@@ -38,7 +36,7 @@ func TestResolveConfigAppliesOverrides(t *testing.T) {
 
 // TestRequireEveryClusterRefusesASingleCluster pins the topology
 // floor: the example replicates across clusters, so a prefix with one
-// cluster cannot carry it, while two or more pass.
+// cluster cannot carry it.
 func TestRequireEveryClusterRefusesASingleCluster(t *testing.T) {
 	for _, tc := range []struct {
 		count int
@@ -61,9 +59,6 @@ func TestRequireEveryClusterRefusesASingleCluster(t *testing.T) {
 	}
 }
 
-// TestDeleteCommandQuotesForCopyPaste pins the cleanup line: the
-// prefix and state root are shell-quoted, and the empty --config pins
-// the command against an ambient KIND_OCP_CONFIG.
 func TestDeleteCommandQuotesForCopyPaste(t *testing.T) {
 	cfg := &config.Config{Prefix: "pre fix", StateRoot: "/tmp/state root"}
 	command := deleteCommand(cfg)
