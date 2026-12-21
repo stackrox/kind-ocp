@@ -22,8 +22,8 @@ import (
 // crane reads against the real registries are exercised by running
 // the tool itself.
 
-// fixtureManifests is a miniature bundle: a CSV whose image references
-// carry the floating tags the pins rewrite, plus one CRD.
+// fixtureManifests is a miniature bundle: a CSV carrying floating
+// tags, plus one CRD.
 func fixtureManifests() map[string][]byte {
 	return map[string][]byte{
 		"compliance-operator.clusterserviceversion.yaml": []byte(`apiVersion: operators.coreos.com/v1alpha1
@@ -84,9 +84,6 @@ func fixturePins() []compliance.ImagePin {
 	}
 }
 
-// TestRewriteManifestsPinsEveryReference pins the rewrite: every
-// pinned floating reference becomes its digest, and untouched content
-// survives.
 func TestRewriteManifestsPinsEveryReference(t *testing.T) {
 	rewritten, err := rewriteManifests(fixtureManifests(), fixturePins())
 	if err != nil {
@@ -107,8 +104,6 @@ func TestRewriteManifestsPinsEveryReference(t *testing.T) {
 	}
 }
 
-// TestRewriteManifestsRefusesUnknownFloatingReference pins the
-// refusal: a floating reference no pin covers fails the bump.
 func TestRewriteManifestsRefusesUnknownFloatingReference(t *testing.T) {
 	manifests := fixtureManifests()
 	manifests["compliance-operator.clusterserviceversion.yaml"] = append(
@@ -121,9 +116,9 @@ func TestRewriteManifestsRefusesUnknownFloatingReference(t *testing.T) {
 }
 
 // TestValidateCSVAcceptsPinnedManifests runs the validation against
-// a fully rewritten fixture. The must-gather annotation is not counted:
-// validation reads the spec, and the file-scan rewrite check is what
-// covers annotations.
+// a fully rewritten fixture. The must-gather annotation is not
+// counted: validation reads the spec, and the file-scan rewrite
+// check is what covers annotations.
 func TestValidateCSVAcceptsPinnedManifests(t *testing.T) {
 	rewritten, err := rewriteManifests(fixtureManifests(), fixturePins())
 	if err != nil {
@@ -141,17 +136,12 @@ func TestValidateCSVAcceptsPinnedManifests(t *testing.T) {
 	}
 }
 
-// TestValidateCSVRefusesFloatingReference pins the other direction: a
-// rewrite that leaves anything floating must not pass.
 func TestValidateCSVRefusesFloatingReference(t *testing.T) {
 	if _, err := validateCSV(fixtureManifests()); err == nil {
 		t.Fatal("validateCSV accepted floating image references, want the refusal")
 	}
 }
 
-// TestCompareManifestSets pins the platform comparison: identical
-// content passes; a differing or one-platform-only file is refused
-// with the file named.
 func TestCompareManifestSets(t *testing.T) {
 	amd64 := [2]string{"linux", "amd64"}
 	arm64 := [2]string{"linux", "arm64"}
@@ -183,9 +173,7 @@ func fixtureList(amdDigest, armDigest string) []byte {
 		{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"sha256:` + strings.Repeat("d", 64) + `","size":743}]}`)
 }
 
-// TestExportBundleManifestsPullsTheVerifiedIndexChildren pins the
-// read path's addressing: only after the index's bytes hash to the
-// pin are both platforms pulled by the concrete child digests that
+// Both platforms are pulled by the concrete child digests the
 // verified index names — never a --platform resolution, which would
 // let the registry pick the child.
 func TestExportBundleManifestsPullsTheVerifiedIndexChildren(t *testing.T) {
@@ -233,13 +221,11 @@ func TestExportBundleManifestsPullsTheVerifiedIndexChildren(t *testing.T) {
 	}
 }
 
-// TestExportBundleManifestsRefusesAnUnverifiedIndex pins the P1
-// regression: a lying registry can hand `crane manifest` a parseable
-// two-platform index whose bytes do not hash to the pinned digest.
-// Those bytes must be refused before any pull runs.
+// A lying registry can hand `crane manifest` a parseable two-platform
+// index whose bytes do not hash to the pinned digest; those bytes
+// must be refused before any pull runs.
 func TestExportBundleManifestsRefusesAnUnverifiedIndex(t *testing.T) {
 	list := fixtureList("sha256:"+strings.Repeat("b", 64), "sha256:"+strings.Repeat("c", 64))
-	// The pin names a digest these bytes do not hash to.
 	digestRef := "quay.io/org/repo@sha256:" + strings.Repeat("e", 64)
 
 	var calls []string
@@ -260,11 +246,9 @@ func TestExportBundleManifestsRefusesAnUnverifiedIndex(t *testing.T) {
 	}
 }
 
-// TestExportBundleManifestsRefusesNonImageChildren pins the child
-// selection: a platform whose only entry is a nested index or a
-// schema-1 manifest is refused by the index's structure check — a
-// platform-labeled nested index names no image itself — with nothing
-// pulled for any platform in either case.
+// A platform whose only entry is a nested index or a schema-1
+// manifest is refused — a platform-labeled nested index names no
+// image itself — with nothing pulled for any platform.
 func TestExportBundleManifestsRefusesNonImageChildren(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -302,9 +286,6 @@ func TestExportBundleManifestsRefusesNonImageChildren(t *testing.T) {
 	}
 }
 
-// TestExportBundleManifestsRefusesASingleManifestBundle keeps the
-// other half of the index check: a plain single-platform manifest is
-// refused as not a manifest list, with no pull.
 func TestExportBundleManifestsRefusesASingleManifestBundle(t *testing.T) {
 	plainManifest := []byte(`{"schemaVersion":2,"mediaType":"application/vnd.docker.distribution.manifest.v2+json","layers":[]}`)
 	digestRef := cranetest.DigestRefFor(plainManifest)
@@ -326,7 +307,6 @@ func TestExportBundleManifestsRefusesASingleManifestBundle(t *testing.T) {
 	}
 }
 
-// TestImagePinDigestRef pins the pin table's own reference shape.
 func TestImagePinDigestRef(t *testing.T) {
 	pin := compliance.ImagePin{
 		Floating: "quay.io/org/repo/name:master",
@@ -337,9 +317,6 @@ func TestImagePinDigestRef(t *testing.T) {
 	}
 }
 
-// TestRunRemovesTheCraneWorkspaceOnAFailedBuild pins the workspace's
-// lifecycle: run owns it — created at the start, removed by a
-// deferred cleanup — so a failed crane build leaves nothing behind.
 // The test owns TMPDIR so it can name where the workspace would have
 // to be left.
 func TestRunRemovesTheCraneWorkspaceOnAFailedBuild(t *testing.T) {
@@ -369,10 +346,6 @@ func TestRunRemovesTheCraneWorkspaceOnAFailedBuild(t *testing.T) {
 	}
 }
 
-// TestRunFailsCleanlyWhenTheWorkspaceCannotBeCreated pins the first
-// failure path of run: the run fails immediately with the creation
-// error, before any child runs. Skipped under root, which ignores
-// directory permissions.
 func TestRunFailsCleanlyWhenTheWorkspaceCannotBeCreated(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root ignores directory permissions")

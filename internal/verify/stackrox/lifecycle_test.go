@@ -215,8 +215,6 @@ func TestProbePoolShape(t *testing.T) {
 	}
 }
 
-// fakeLifecycleWorld builds the fake clients one lifecycle test runs
-// against, with the standing pool state staged.
 func fakeLifecycleWorld(t *testing.T) (*poolLifecycle, *k8stesting.Fake, *kfake.Clientset) {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -269,8 +267,6 @@ func fakeLifecycleWorld(t *testing.T) (*poolLifecycle, *k8stesting.Fake, *kfake.
 func TestPoolCountStateNamesMismatches(t *testing.T) {
 	l, _, _ := fakeLifecycleWorld(t)
 	ctx := context.Background()
-	// Without the probe pool, what the gate must name is its absence,
-	// with the worker pool's count carried for the record.
 	if ok, why := l.poolCountState(ctx, 1); ok {
 		t.Errorf("poolCountState without the probe pool = ok, want its absence named: %s", why)
 	} else if !strings.Contains(why, l.pool) {
@@ -375,7 +371,6 @@ func TestDeletePoolCarriesTheCreatedUID(t *testing.T) {
 	if err := l.add(ctx); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	// A replaced pool under the same name: the delete must not remove it.
 	replacement := l.probePool(l.roleKeyB)
 	replacement.SetName(l.pool)
 	if _, err := l.client.Dynamic.Resource(machineConfigPoolGVR).Update(ctx, replacement, metav1.UpdateOptions{}); err != nil {
@@ -507,9 +502,6 @@ func TestPoolCountStateGatesOnTheCountAlone(t *testing.T) {
 	if err := l.add(ctx); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	// The dangerous pairing: the new selector at generation 2, the
-	// count the old selector produced, the observed generation
-	// covering the spec.
 	if err := stagePoolState(ctx, l, l.roleKeyB, map[string]any{
 		"machineCount":       int64(1),
 		"observedGeneration": int64(2),
@@ -550,9 +542,6 @@ func TestRoleKeyChangePinsOnTheOldSelectorsZero(t *testing.T) {
 	if err := l.add(ctx); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	// The racy controller: every pool update keeps the count of one,
-	// and once the selector has moved, the new generation is stamped
-	// over it.
 	fake.PrependReactor("update", "machineconfigpools", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		pool := action.(k8stesting.UpdateAction).GetObject().(*unstructured.Unstructured)
 		if pool.GetName() != l.pool {
@@ -569,8 +558,6 @@ func TestRoleKeyChangePinsOnTheOldSelectorsZero(t *testing.T) {
 		pool.Object["status"] = status
 		return false, nil, nil
 	})
-	// The Sensor's own view of the racy object: the roles it would
-	// report if it read the pool the race produced.
 	scanSetting := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": scanSettingGVR.GroupVersion().String(),
 		"kind":       "ScanSetting",
@@ -622,19 +609,12 @@ func TestRoleKeyChangeRecountsThroughZeroToTheNewSelector(t *testing.T) {
 	if err := l.add(ctx); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	// The add step's settled state: the first selector counts one.
 	if err := stagePoolState(ctx, l, l.roleKeyA, map[string]any{
 		"machineCount":       int64(1),
 		"observedGeneration": int64(1),
 	}, 1); err != nil {
 		t.Fatal(err)
 	}
-	// The honest controller, staged as the status writes the phases'
-	// own updates trigger: an update still carrying the first
-	// selector recounts under it (the relabeled node no longer
-	// matches: zero), one carrying the second selector recounts under
-	// that (the node matches: one, at the generation the selector
-	// move bumped the pool to).
 	fake.PrependReactor("update", "machineconfigpools", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		pool := action.(k8stesting.UpdateAction).GetObject().(*unstructured.Unstructured)
 		if pool.GetName() != l.pool {
@@ -678,8 +658,6 @@ func TestRoleKeyChangeRecountsThroughZeroToTheNewSelector(t *testing.T) {
 	}
 }
 
-// discardLogger keeps the step's progress logs out of the test's
-// output.
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }

@@ -17,11 +17,8 @@ import (
 	"github.com/stackrox/kind-ocp/kindocp"
 )
 
-// TestCreateWithOLMLayer exercises the olm layer end to end: create
-// with an olm-only profile (full grows as more layers register),
-// verify passes the layer check, and a re-run reconciles — server-side
-// apply re-applying the same release under the same field manager
-// must be a no-op against a live OLM, not a conflict.
+// Server-side apply re-applying the same release under the same field
+// manager must be a no-op against a live OLM, not a conflict.
 func TestCreateWithOLMLayer(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -96,7 +93,7 @@ func TestCreateWithOLMLayer(t *testing.T) {
 	}
 	requireAllPassAndOLMLayerCheck(t, results, "after reconcile")
 
-	// 6. A floating version is rejected at plan time when the layer
+	// A floating version is rejected at plan time when the layer
 	// decodes its settings — before reuse checks, state, or any cluster
 	// work. delete recovers regardless of status.
 	var layersCfg map[string]yaml.Node

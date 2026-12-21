@@ -13,10 +13,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/payload"
 )
 
-// TestStableChannelDiscipline pins the channel rule: only a
-// stable-<minor> channel is ever consultable — candidate, fast, EUS,
-// branch-shaped, and malformed names are refused before any request
-// exists to issue.
 func TestStableChannelDiscipline(t *testing.T) {
 	for _, channel := range []string{
 		"candidate-4.23",
@@ -67,8 +63,6 @@ func TestCheckOpenShiftAPICurrentWhenThePayloadShipsThePinnedCommit(t *testing.T
 	if res.state != stateCurrent {
 		t.Fatalf("state = %v, want current; reason %q", res.state, res.reason)
 	}
-	// Exactly the three protocol requests ran: graph, payload
-	// manifest, image-references layer. No raw-content fetch.
 	if got := tr.requestCount(); got != 3 {
 		t.Errorf("the check made %d requests, want 3 (graph, manifest, layer)", got)
 	}
@@ -87,10 +81,6 @@ func TestCheckOpenShiftAPICurrentWhenThePayloadShipsThePinnedCommit(t *testing.T
 	}
 }
 
-// TestCheckOpenShiftAPICurrentWhenOnlyTheCommitMoved pins the noise
-// rule: a payload commit different from the pin, whose 33 consumed
-// manifests are byte-identical to the pinned module's, is current —
-// bare commit movement is not drift.
 func TestCheckOpenShiftAPICurrentWhenOnlyTheCommitMoved(t *testing.T) {
 	tr := &fakeTransport{
 		queues: cincinnatiQueues(testMovedCommitHex),
@@ -149,9 +139,6 @@ func TestCheckOpenShiftAPIDriftedNamesTheChangedManifests(t *testing.T) {
 	}
 }
 
-// TestCheckOpenShiftAPIAbsenceIsChange pins the strongest form of
-// content drift: a consumed manifest the payload's commit no longer
-// serves counts as changed, not as an outage.
 func TestCheckOpenShiftAPIAbsenceIsChange(t *testing.T) {
 	files := moduleCRDFiles(t, testMovedCommitHex, nil)
 	victim := openshiftapicrds.CRDSources[0]
@@ -177,10 +164,6 @@ func TestCheckOpenShiftAPIAbsenceIsChange(t *testing.T) {
 	}
 }
 
-// TestCheckOpenShiftAPIUnknownOnOutage pins the outage rule: a source
-// that fails after its bounded retries is an unknown result with the
-// reason, never drift and never a failed run — and the retry budget
-// was actually spent.
 func TestCheckOpenShiftAPIUnknownOnOutage(t *testing.T) {
 	tr := &fakeTransport{
 		queues: map[string][]fakeResponse{
@@ -359,10 +342,8 @@ func TestNewestStablePayload(t *testing.T) {
 	})
 }
 
-// TestCheckOpenShiftAPIReadsOnlyTheLastLayer pins the layer rule: the
-// release-manifests content is read from the image's last layer —
-// where the current upstream build appends it — and no other layer is
-// fetched, whatever it carries or weighs.
+// The release-manifests content sits in the image's last layer, where the
+// current upstream build appends it.
 func TestCheckOpenShiftAPIReadsOnlyTheLastLayer(t *testing.T) {
 	t.Run("a manifests layer anywhere but last is not read", func(t *testing.T) {
 		refsLayer := imageReferencesLayer(openshiftapicrds.ModuleCommit)
@@ -447,10 +428,8 @@ func TestCheckOpenShiftAPIAllAbsentIsUnknown(t *testing.T) {
 	}
 }
 
-// TestCheckOpenShiftAPIMostlyAbsentIsDrift pins the absence rule's
-// other boundary: one manifest served plus thirty-two 404s is drift
-// naming every absence — a commit that renamed many paths is exactly
-// this shape, and it must classify, not stall.
+// A commit that renamed many paths is exactly this shape — many absences
+// classify as drift, not stall.
 func TestCheckOpenShiftAPIMostlyAbsentIsDrift(t *testing.T) {
 	files := moduleCRDFiles(t, testMovedCommitHex, nil)
 	served := openshiftapicrds.CRDSources[0]
@@ -593,8 +572,6 @@ func TestCheckTrackedPayloadCurrent(t *testing.T) {
 	if res.state != stateCurrent {
 		t.Fatalf("state = %v, want current; reason %q, details %+v", res.state, res.reason, res.details)
 	}
-	// Exactly the three protocol requests ran: the OKD graph, the
-	// scos-release payload manifest, and the image-references layer.
 	if got := tr.requestCount(); got != 3 {
 		t.Errorf("the check made %d requests, want 3 (graph, manifest, layer)", got)
 	}
@@ -648,13 +625,8 @@ func TestCheckTrackedPayloadDriftedNamesTheNewerPayload(t *testing.T) {
 	}
 }
 
-// TestCheckTrackedPayloadUnknownShapes pins the ambiguity discipline
-// on every unclassifiable shape: an outage, a graph with no node in
-// the tracked minor, a newest node with a foreign payload reference,
-// one version string carrying two payloads, a payload whose
-// image-references is missing a tracked component, a duplicated
-// component, a short commit, and a component whose image is not
-// digest-addressed are all unknown results naming the broken
+// TestCheckTrackedPayloadUnknownShapes pins the ambiguity discipline:
+// every unclassifiable shape is an unknown result naming the broken
 // invariant — never a guess, never drift.
 func TestCheckTrackedPayloadUnknownShapes(t *testing.T) {
 	duplicatedSCA := layerWithTags(
@@ -922,10 +894,9 @@ func TestNewestOKDStablePayloadAgainstTheRecordedGraph(t *testing.T) {
 	})
 }
 
-// TestCheckTrackedPayloadRefusesBrokenConstants pins the structural
-// failures: a tracked channel constant that is not a stable-<minor>
-// name, or a tracked version outside the OKD stable grammar, fails
-// the run before any request exists to issue.
+// A tracked channel constant that is not a stable-<minor> name, or a
+// tracked version outside the OKD stable grammar, fails the run
+// before any request exists to issue.
 func TestCheckTrackedPayloadRefusesBrokenConstants(t *testing.T) {
 	c := trackedPayloadTestClient(&fakeTransport{})
 	if _, err := checkTrackedPayloadAgainst(context.Background(), c, "fast-5.0", payload.TrackedVersion, payload.TrackedPayload); err == nil || !strings.Contains(err.Error(), "stable channels only") {
@@ -936,11 +907,6 @@ func TestCheckTrackedPayloadRefusesBrokenConstants(t *testing.T) {
 	}
 }
 
-// TestTrackedPayloadConstantsParse holds the production tracked
-// identity to its own URL builders and grammar: the channel is a
-// stable-<minor> name resolvable on the OKD endpoint, the version
-// parses in the OKD stable form, and the payload is the OKD release
-// image by digest, so the production check can issue its requests.
 func TestTrackedPayloadConstantsParse(t *testing.T) {
 	if _, err := stableChannelGraphURL(okdGraphURL, payload.TrackedChannel); err != nil {
 		t.Errorf("the tracked channel %q is refused on the OKD endpoint: %v", payload.TrackedChannel, err)

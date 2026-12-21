@@ -20,8 +20,6 @@ func callerTable() map[string]string {
 	}
 }
 
-// checkOLMResult runs checkOLMAgainst over one transport and digest
-// table, failing the test on a structural error.
 func checkOLMResult(t *testing.T, tr *fakeTransport, table map[string]string) result {
 	t.Helper()
 	c, _ := olmTestClient(tr)
@@ -56,10 +54,6 @@ func TestCheckOLMCurrent(t *testing.T) {
 			t.Errorf("the current reason does not name %q: %s", want, res.reason)
 		}
 	}
-	// Every source was consulted through its real URL: both release
-	// assets (each a download redirect plus a CDN fetch), the release
-	// listing, the release's go.mod, and the registry manifest for
-	// the pinned tag.
 	if got := tr.requestCount(); got != 7 {
 		t.Errorf("the check made %d requests, want 7 (two assets through their redirects, the listing, go.mod, registry manifest)", got)
 	}
@@ -143,9 +137,6 @@ func mutateOLMListing(listing ...githubRelease) func(url string, resp fakeRespon
 	}
 }
 
-// TestCheckOLMNewerReleaseDrift pins the newer-release drift: a
-// newest OLM release above the pin is its own drift kind, even though
-// the pinned release's own artifacts all still match.
 func TestCheckOLMNewerReleaseDrift(t *testing.T) {
 	files := olmCurrentFiles(t, mutateOLMListing(
 		stableRelease("v0.47.0"),
@@ -185,7 +176,6 @@ func TestCheckOLMVersionSignalDrift(t *testing.T) {
 			t.Errorf("the drift detail does not name %q: %s", want, text)
 		}
 	}
-	// The signal never consults the registry's tag listings.
 	for _, listing := range []string{"/tags/", "_catalog"} {
 		if tr.requestedMatching(listing) {
 			t.Errorf("the version signal consulted a tag listing (%s): %v", listing, tr.requests)
@@ -227,10 +217,6 @@ func TestCheckOLMQuayTagDigestDrift(t *testing.T) {
 	}
 }
 
-// TestCheckOLMAllDriftKindsTogether pins the accumulation: every drift
-// surface firing at once reports five details — both assets, the
-// newer release, the untied image, and the re-published tag — each as
-// its own line in a fixed order.
 func TestCheckOLMAllDriftKindsTogether(t *testing.T) {
 	name, tag, _ := pinnedConfigmapRegistry(t)
 	manifestURL, err := registryManifestURL(name, tag)
@@ -295,7 +281,6 @@ func TestCheckOLMUnknownOnOutage(t *testing.T) {
 	if strings.Contains(res.reason, "SIGNED-QUERY-VALUE") || strings.Contains(res.reason, "release-assets.githubusercontent.com") {
 		t.Errorf("the unknown reason names the redirect target or its signed value: %q", res.reason)
 	}
-	// Four attempts, each a download redirect plus a CDN request.
 	if got := tr.requestCount(); got != 8 {
 		t.Errorf("the outage made %d requests, want 8 (four attempts of redirect plus CDN)", got)
 	}
@@ -310,14 +295,8 @@ func TestCheckOLMUnknownOnOutage(t *testing.T) {
 // refuses it: an unrecognizable body is unknown, never false drift.
 const cdnMaintenancePage = "<!DOCTYPE html>\n<html>\n<head><title>Maintenance</title></head>\n<body>Github's release asset CDN is under maintenance.</body>\n</html>\n"
 
-// TestCheckOLMUnknownOnUnexpectedShapes pins the shape rule: a
-// payload the checker cannot reduce to the reviewed source's shape is
-// unknown, never a guess. Every refusal path is covered: an asset
-// body that does not decode as the release's manifest, a listing page
-// that is not a JSON array, a go.mod naming a non-release version,
-// and a registry body that is not a manifest or manifest index — the
-// shape is proven before the same-tag hash, so an error page behind
-// a 200 can never read as a digest change.
+// The shape is proven before the same-tag hash, so an error page behind a
+// 200 can never read as a digest change.
 func TestCheckOLMUnknownOnUnexpectedShapes(t *testing.T) {
 	registryName, registryTag, _ := pinnedConfigmapRegistry(t)
 	manifestURL, err := registryManifestURL(registryName, registryTag)
@@ -591,10 +570,8 @@ func TestValidateRegistryManifest(t *testing.T) {
 	}
 }
 
-// TestCheckOLMRefusesATableMissingAFile pins the structural side of
-// the reviewed-digest table: a table missing one of the release's
-// files is a broken constant the layer's own fetch would fail on too,
-// so the check refuses before any request exists to issue.
+// A table missing one of the release's files is a broken constant the
+// layer's own fetch would fail on too.
 func TestCheckOLMRefusesATableMissingAFile(t *testing.T) {
 	tr := &fakeTransport{files: olmCurrentFiles(t, nil)}
 	c, _ := olmTestClient(tr)
@@ -611,9 +588,8 @@ func TestCheckOLMRefusesATableMissingAFile(t *testing.T) {
 }
 
 // The version signal's reader directly: a go.mod naming exactly one
-// operator-registry requirement yields it; an unparseable file, a
-// missing requirement, conflicting requirements, or a named version
-// that is not a plain release tag are errors naming the shape.
+// operator-registry requirement yields it; every other shape is an
+// error naming the shape.
 func TestOperatorRegistryVersion(t *testing.T) {
 	if got, err := operatorRegistryVersion([]byte(olmReleaseGoMod("v1.73.0"))); err != nil || got != "v1.73.0" {
 		t.Errorf("operatorRegistryVersion(synthetic go.mod) = %q, %v, want v1.73.0, nil", got, err)
@@ -654,9 +630,8 @@ func TestOperatorRegistryVersion(t *testing.T) {
 }
 
 // The registry URL builder directly: the real pinned image's name
-// yields the quay.io manifests URL for its tag, and a name on any
-// other host, a hostless name, or a path with empty, ".", or ".."
-// segments is refused.
+// yields the quay.io manifests URL for its tag; every malformed name
+// is refused.
 func TestRegistryManifestURL(t *testing.T) {
 	name, tag, _ := pinnedConfigmapRegistry(t)
 	got, err := registryManifestURL(name, tag)

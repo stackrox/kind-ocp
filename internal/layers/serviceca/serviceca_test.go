@@ -24,11 +24,9 @@ import (
 // not exist at this commit, so it left the list with the re-pin.
 var queriedGates = []string{"ShortCertRotation", "ConfigurablePKI"}
 
-// TestFeatureGateStatusRegistersEveryQueriedGate pins this layer's
-// half of the payload-wide contract: every gate the pinned commit
-// queries is registered in the one shared entry (internal/payload's
-// builder — the machine-config layer's test pins its own operator's
-// ten gates against the same entry).
+// This layer's half of a payload-wide contract: the shared entry is
+// internal/payload's builder, which the machine-config layer's test pins
+// against too.
 func TestFeatureGateStatusRegistersEveryQueriedGate(t *testing.T) {
 	obj := payload.FeatureGateStatus()
 	entries, found, err := unstructured.NestedSlice(obj.Object, "status", "featureGates")
@@ -100,9 +98,7 @@ func TestClusterVersionStatusPairsTheVersionWithTheImage(t *testing.T) {
 	}
 }
 
-// TestOperatorOverrideNote pins the note the failed waits carry under
-// an operator override: it names the key and the override reference,
-// and stays empty under default settings so the default path's errors
+// The note stays empty under default settings so the default path's errors
 // are byte-identical.
 func TestOperatorOverrideNote(t *testing.T) {
 	if note := defaultSettings().operatorOverrideNote(); note != "" {

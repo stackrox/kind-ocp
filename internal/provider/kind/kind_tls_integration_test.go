@@ -82,9 +82,6 @@ func TestVerifiedDeleteThroughANamedTLSContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The listener only completes handshakes the fixture CA signed,
-	// and only with the context's client certificate: any request a
-	// handler records arrived over verified mutual TLS.
 	api := &tlsDockerAPI{
 		nodeIDs: []string{cpID, workerID},
 		removed: map[string]bool{},
@@ -140,17 +137,11 @@ func TestVerifiedDeleteThroughANamedTLSContext(t *testing.T) {
 	dockerOut(t, "context", "create", decoyCtx, "--docker", "host=tcp://127.0.0.1:1")
 	dockerOut(t, "context", "use", tlsCtx)
 
-	// Verdict 1: the endpoint-only connection speaks plaintext and
-	// dies at the TLS handshake, before any ID could be selected.
 	if err := exec.Command("docker", "-H", endpoint, "ps", "-a", "--no-trunc",
 		"--filter", "label="+kindClusterLabel+"="+cluster, "--format", "{{.ID}}").Run(); err == nil {
 		t.Fatalf("docker -H %s against the TLS listener succeeded; an endpoint-only pin cannot select from a TLS daemon", endpoint)
 	}
 
-	// Verdict 2: the pinned handoff. The flip inside the first
-	// selection's response moves the store's current context to the
-	// decoy before the rm starts, so every later call that reaches
-	// the listener traveled through the pin.
 	api.mu.Lock()
 	api.flip = func() error {
 		return exec.Command("docker", "context", "use", decoyCtx).Run()
@@ -174,13 +165,8 @@ func TestVerifiedDeleteThroughANamedTLSContext(t *testing.T) {
 		t.Fatalf("the isolated store's current context after the handoff = %q, want %q — the flip never landed, so the success above did not prove the pin", name, decoyCtx)
 	}
 
-	// The listener saw the pinned handoff's exact sequence — the
-	// selection, then the per-ID removals, then the confirming
-	// read — every request over mutual TLS, every list carrying the
-	// kind cluster label filter, every removal carrying kind's
-	// force-and-volumes flags. The CLI does not promise the order
-	// of the two removals, only that both happen between the two
-	// lists.
+	// The CLI does not promise the order of the two removals, only
+	// that both happen between the two lists.
 	api.mu.Lock()
 	events := append([]tlsAPIEvent(nil), api.events...)
 	api.mu.Unlock()
@@ -217,13 +203,6 @@ func TestVerifiedDeleteThroughANamedTLSContext(t *testing.T) {
 		}
 	}
 
-	// Verdict 3: the DOCKER_HOST shape has no TLS material of its
-	// own, so the CLI resolves "default" and dials the endpoint
-	// plaintext — the handoff refuses before selection. The error
-	// must carry the TLS listener's plaintext-mismatch response,
-	// never the decoy's dead-address refusal: that would mean the
-	// connection resolution followed the store's current context
-	// instead of the CLI's own DOCKER_HOST rule.
 	t.Setenv("DOCKER_HOST", endpoint)
 	err = p.Delete(ctx, cluster, "", cpID)
 	if err == nil {
@@ -253,7 +232,6 @@ type tlsDockerAPI struct {
 	flipErr error
 }
 
-// tlsAPIEvent is one request the listener answered.
 type tlsAPIEvent struct {
 	label    string // "ping", "list", "rm:<id>", or "unexpected <method> <path>"
 	rawQuery string
@@ -297,9 +275,7 @@ func (f *tlsDockerAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// hasClusterLabelFilter reports whether a containers/json request
-// carried the kind cluster label filter the provider's selection
-// runs, the one line of daemon-side filtering the handoff relies on.
+// The one line of daemon-side filtering the handoff relies on.
 func hasClusterLabelFilter(rawQuery, cluster string) bool {
 	vals, err := url.ParseQuery(rawQuery)
 	if err != nil {
@@ -313,9 +289,8 @@ func hasClusterLabelFilter(rawQuery, cluster string) bool {
 }
 
 // writeTLSFixture generates a throwaway CA and a dual-use leaf
-// (server and client auth, SAN 127.0.0.1) and writes the ca, cert,
-// and key PEMs a Docker context carries. Nothing about the fixture
-// is trusted outside the test process.
+// and writes the ca, cert, and key PEMs a Docker context carries.
+// Nothing about the fixture is trusted outside the test process.
 func writeTLSFixture(t *testing.T, dir string) (caPath, certPath, keyPath string) {
 	t.Helper()
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

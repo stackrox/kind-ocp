@@ -130,13 +130,7 @@ func runDaemonPreflight(ctx context.Context) ([]string, error) {
 // own family and warns on every other kind-ocp family member: on the
 // shared daemon those may be another engineer's live clusters, and a
 // name match proves nothing about ownership. The refusal's remedy is
-// owner-verified guidance, never paste-ready and never inferred: an
-// unpinned delete resolves its prefix from KIND_OCP_PREFIX, a config
-// file, then the default, so a wrong-shell run selects another live
-// prefix. The message therefore requires the creating run's Docker
-// context, an explicit verified prefix and state root, confirmation
-// the prefix-wide scope is disposable, and offers a dedicated daemon
-// when ownership or scope cannot be verified.
+// owner-verified guidance, never paste-ready and never inferred.
 func checkOrphanedClusters(ctx context.Context) ([]string, error) {
 	out, err := dockerOutput(ctx, "ps", "-a", "--format", "{{.Names}}")
 	if err != nil {
@@ -176,11 +170,7 @@ func checkOrphanedClusters(ctx context.Context) ([]string, error) {
 // store it cannot read or parse, it warns and lets the verdict pass —
 // a shared daemon's reclaimable store is mostly other users'
 // artifacts. The sum is over every `docker system df` type, volumes
-// included. The warning leads with `docker system df -v` naming each
-// artifact, removes per artifact only what the operator owns and
-// confirms disposable, offers a dedicated daemon when ownership
-// cannot be confirmed, and confines each prune to a dedicated
-// disposable daemon or builder with its blast radius named.
+// included.
 func checkDaemonHeadroom(ctx context.Context) []string {
 	out, err := dockerOutput(ctx, "system", "df", "--format", "{{.Type}}\t{{.Reclaimable}}")
 	if err != nil {
@@ -298,10 +288,8 @@ func parseDockerSize(s string) (float64, error) {
 }
 
 // dockerOutput runs one docker CLI query under ctx and returns its
-// stdout; a wedged daemon fails closed at the deadline plus
-// daemonPipeGrace (which closes the stdout pipe a descendant
-// inherited and holds open past the kill). The error carries stderr
-// when docker printed any.
+// stdout; a wedged daemon fails closed at the bound plus
+// daemonPipeGrace. The error carries stderr when docker printed any.
 func dockerOutput(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.WaitDelay = daemonPipeGrace
@@ -316,8 +304,6 @@ func dockerOutput(ctx context.Context, args ...string) (string, error) {
 	return string(out), nil
 }
 
-// TestParseDockerSize pins the accepted `docker system df` size
-// shapes, live samples from this daemon included.
 func TestParseDockerSize(t *testing.T) {
 	for _, c := range []struct {
 		in   string
@@ -327,8 +313,10 @@ func TestParseDockerSize(t *testing.T) {
 		{"12B", 12},
 		{"104.9kB", 104.9 * 1e3},
 		{"688.6MB", 688.6 * 1e6},
+		// This daemon's actual 2026-12-10 `docker system df` rendering.
 		{"1.673GB (100%)", 1.673 * 1e9},
 		{"10.69GB (100%)", 10.69 * 1e9},
+		// The recorded full-store day's scale (daemonFullBytes).
 		{"64.34GB (66%)", 64.34 * 1e9},
 		{"3TB", 3 * 1e12},
 	} {
@@ -362,8 +350,6 @@ func warningNaming(warnings []string, needle string) string {
 }
 
 // withHostDisk swaps the host-disk free-space source for the test's
-// duration; the package's tests run sequentially (none call
-// t.Parallel), so the package var cannot race another reader.
 func withHostDisk(t *testing.T, fake func(path string) (fsid string, free uint64, err error)) {
 	t.Helper()
 	old := hostDisk
@@ -386,10 +372,6 @@ func fakeDocker(t *testing.T, script string) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-// TestDaemonPreflightShortCircuitsOnOrphan pins the decisive-orphan
-// ordering: a leftover under this run's own family must be reported
-// without ever consulting the store — the shim's `system df` records
-// being asked, then wedges, and neither may happen.
 func TestDaemonPreflightShortCircuitsOnOrphan(t *testing.T) {
 	t.Setenv("DF_MARKER", filepath.Join(t.TempDir(), "df-consulted"))
 	fakeDocker(t, fmt.Sprintf(`#!/bin/sh
@@ -532,10 +514,6 @@ esac`)
 	}
 }
 
-// TestDaemonPreflightFailedVerdictNeverMutates pins the "fails, never
-// mutates" invariant: the shim logs every subcommand, and a verdict
-// failed on this run's own orphan must issue exactly the one read
-// that found it — `ps -a --format {{.Names}}`.
 func TestDaemonPreflightFailedVerdictNeverMutates(t *testing.T) {
 	t.Setenv("CALL_LOG", filepath.Join(t.TempDir(), "calls"))
 	fakeDocker(t, fmt.Sprintf(`#!/bin/sh
@@ -620,15 +598,6 @@ esac`)
 	}
 }
 
-// TestDaemonPreflightOrphanRemedyRejectsUnscopedDelete pins both
-// halves of the shared-machine narrowing on the name that used to
-// fail the family-wide gate: kind-ocp-dev-* is foreign now (warning,
-// verdict passes), while a same-token orphan fails closed with a
-// remedy that stays guidance — nothing paste-ready or inferred, the
-// unpinned prefix resolution named as the misselection hazard, the
-// creating run's Docker context plus a verified prefix and state
-// root required, the prefix-wide blast radius named, and a dedicated
-// daemon offered when ownership cannot be verified.
 func TestDaemonPreflightOrphanRemedyRejectsUnscopedDelete(t *testing.T) {
 	// The inversion: a default-family container is indistinguishable
 	// from a live run on a shared daemon, and never fails the gate.
@@ -701,12 +670,8 @@ esac`, ownContainerName()))
 	}
 }
 
-// TestDaemonHeadroomNamesVolumeRemedy pins the advisory warning for
-// the store shape this daemon actually hit — reclaimable bulk under
-// Local Volumes: the verdict passes, and the warning never leads with
-// a daemon-wide prune: `docker system df -v` names each artifact
-// first, removal is ownership-scoped, and each prune is confined with
-// its blast radius named.
+// The store shape is one this daemon actually hit: reclaimable bulk under
+// Local Volumes.
 func TestDaemonHeadroomNamesVolumeRemedy(t *testing.T) {
 	fakeDocker(t, `#!/bin/sh
 case "$1" in
@@ -792,11 +757,6 @@ esac`)
 	}
 }
 
-// TestHostDiskHeadroomAdvisory pins the host-disk check's advisory
-// shape: a warning per filesystem below the floor (naming the path
-// and the floor), one warning when both checked paths sit on one
-// filesystem, silence above the floor, and a warning — never a
-// failure — when the free-space source itself cannot answer.
 func TestHostDiskHeadroomAdvisory(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -849,10 +809,6 @@ func TestHostDiskHeadroomAdvisory(t *testing.T) {
 	}
 }
 
-// TestDaemonPreflightWarnsOnLowHostDisk pins the host-disk check's
-// place in the verdict: low free space never fails the gate — the
-// full preflight passes with the warning naming the path and the
-// floor.
 func TestDaemonPreflightWarnsOnLowHostDisk(t *testing.T) {
 	withHostDisk(t, func(path string) (string, uint64, error) {
 		return "fs-" + path, 10 << 30, nil

@@ -329,13 +329,6 @@ func TestVerifyReadIsBounded(t *testing.T) {
 	}
 }
 
-// fakeClusterAPIServer serves enough of the Kubernetes API for the
-// layer's Apply: discovery for the REST mapper, the CRD creates and
-// reads (Established), the singleton applies, and the status
-// subresource apply. It records every call in order, answers creates
-// for CRD names in existing with 409 AlreadyExists (a cluster that
-// already has those CRDs — the bootstrap must skip them), and echoes
-// applied and created bodies back.
 type fakeClusterAPIServer struct {
 	server *httptest.Server
 
@@ -381,12 +374,9 @@ func newFakeClusterAPIServer(t *testing.T) *fakeClusterAPIServer {
 		{"name":"clusterversions","singularName":"clusterversion","namespaced":false,"kind":"ClusterVersion","verbs":["get","patch"]}]}`)
 	})
 
-	// CRD endpoints: creates are echoed back (201) or refused with
-	// 409 AlreadyExists for names in existing; per-name gets answer
-	// the Established wait with an Established condition. There is
-	// deliberately no per-name patch or put handler: the bootstrap
-	// must never overwrite an existing CRD, and a request of that
-	// shape fails the test with a 404.
+	// CRD endpoints: there is deliberately no per-name patch or put
+	// handler — the bootstrap must never overwrite an existing CRD,
+	// and a request of that shape fails the test with a 404.
 	crdCollection := "/apis/apiextensions.k8s.io/v1/customresourcedefinitions"
 	mux.HandleFunc(crdCollection, func(w http.ResponseWriter, r *http.Request) {
 		api.record(r)
@@ -457,7 +447,6 @@ func newFakeClusterAPIServer(t *testing.T) *fakeClusterAPIServer {
 	return api
 }
 
-// record appends one API call to the ordered log.
 func (a *fakeClusterAPIServer) record(r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -477,10 +466,6 @@ func (a *fakeClusterAPIServer) write(w http.ResponseWriter, body string) {
 	_, _ = w.Write([]byte(body))
 }
 
-// applyAssertions checks the shared shape of every Apply run against
-// the fake apiserver: the singletons only after the Established wait
-// read every CRD, and the Infrastructure status on the status
-// subresource with the ported payload.
 func applyAssertions(t *testing.T, api *fakeClusterAPIServer) {
 	t.Helper()
 	api.mu.Lock()
@@ -503,8 +488,6 @@ func applyAssertions(t *testing.T, api *fakeClusterAPIServer) {
 			firstSingleton, lastCRDRead)
 	}
 
-	// The status apply carried the ported payload, under kind-ocp's
-	// field manager.
 	var statusObj map[string]any
 	if err := json.Unmarshal([]byte(api.statusBody), &statusObj); err != nil {
 		t.Fatalf("status apply body is not the JSON the client sends: %v (body: %s)", err, api.statusBody)
@@ -531,7 +514,6 @@ func TestApply(t *testing.T) {
 	calls := slices.Clone(api.calls)
 	api.mu.Unlock()
 
-	// Exactly one create per placeholder CRD, in document order.
 	if !slices.Equal(created, wantCRDNames) {
 		t.Fatalf("created CRDs = %v, want %v in document order", created, wantCRDNames)
 	}
@@ -545,7 +527,6 @@ func TestApply(t *testing.T) {
 			t.Errorf("call %s touches an existing CRD; the bootstrap must never overwrite one", call)
 		}
 	}
-	// The singletons were applied, in document order, after the wait.
 	var singletonApplies []string
 	for _, call := range calls {
 		if strings.HasPrefix(call, http.MethodPatch+" /apis/config.openshift.io/v1/") {
@@ -574,8 +555,6 @@ func TestApply(t *testing.T) {
 // foreign form — must not be overwritten by the placeholder bootstrap.
 func TestApplyDoesNotOverwriteExistingCRDs(t *testing.T) {
 	api := newFakeClusterAPIServer(t)
-	// Half the placeholder names already exist on the cluster, in the
-	// real shape a later layer (or a foreign owner) left them in.
 	for _, name := range []string{
 		"apiservers.config.openshift.io",
 		"infrastructures.config.openshift.io",

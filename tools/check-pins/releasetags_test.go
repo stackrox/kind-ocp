@@ -15,14 +15,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/releaselisting"
 )
 
-// The release-tag coverage's hermetic suite: tag discovery and its
-// pagination, the latest-only selection (numeric per component),
-// the tarball string-literal extraction boundary, the single-tag
-// classification with within-tag deduplication, the advisory
-// unknowns (a rate-limited GitHub API, an unreadable tarball, a
-// registry the check does not read), and the run-level fail-loud
-// exit — each asserted against the requests it actually made.
-
 // releaseTagFixtureRefA/B are fabricated references on fixture
 // repositories, so no canned URL can collide with a real pin's.
 var (
@@ -40,8 +32,6 @@ func releaseTagTestClient(tr *fakeTransport) *boundedClient {
 	return c
 }
 
-// tagTarball renders one tag's source tarball over the given
-// repository-relative Go files.
 func tagTarball(tag string, files map[string]string) string {
 	prefixed := make(map[string]string, len(files))
 	for name, body := range files {
@@ -60,14 +50,6 @@ func tagGoSource(ref string, comment string) string {
 	return src
 }
 
-// TestExtractPinnedRefs pins the extraction boundary: only full
-// host/repo@sha256:<64hex> string literals, Floating/Digest
-// pin-table pairs (either spelling), and the reviewed OLM manifest
-// digest in non-test Go source are pins — comments, test files,
-// bare provenance digests, bare names, non-Go files, and
-// pair-shaped fragments stay out, and a pair forms only inside the
-// single composite literal that holds both fields — with one line
-// per (file, reference), sorted, and deduplicated within a file.
 func TestExtractPinnedRefs(t *testing.T) {
 	refQuoted := "quay.io/fixture/quoted@sha256:" + strings.Repeat("1", 64)
 	refBackquoted := "quay.io/fixture/backquoted@sha256:" + strings.Repeat("2", 64)
@@ -161,14 +143,6 @@ func TestExtractPinnedRefs(t *testing.T) {
 	}
 }
 
-// TestDiscoverLatestReleaseTag pins the listing walk: only
-// v-prefixed plain-semver names of PUBLISHED releases can win — a
-// draft or a prerelease sits out by its flag alone — a full page
-// requests the next, and a short page ends the walk. The winner
-// v0.10.0 sits on page two above the lexicographic trap v0.9.0, so
-// the walk must reach it and compare numerically; the draft v0.99.0
-// and the prerelease v1.3.0-rc1 above it never displace it, and the
-// published weekly-drift tag name can never win by shape.
 func TestDiscoverLatestReleaseTag(t *testing.T) {
 	// Page one carries a full page of 100 published releases (99
 	// numbered plus v0.1.0), so the walk requests page two; the short
@@ -257,16 +231,6 @@ func TestDiscoverLatestReleaseTagComparison(t *testing.T) {
 	}
 }
 
-// TestCheckReleaseTagPinsSelectsCanonicalLatest pins the two
-// selection traps through the scan: a zero-padded v00.4.4 passes the
-// listing regex but is not canonical semver, so v0.4.4 is scanned
-// whichever order the API lists them in, and a valid tag whose
-// major component passes int's range must still win over v0.4.4 — an
-// int-triple selector drops it in both orders. The winning tag's
-// tarball alone is requested. When the published releases carry no
-// canonical-semver tag — only drafts and prereleases, a lone
-// zero-padded release, or an empty listing — the coverage reports
-// the advisory unknown entry and reads no tarball.
 func TestCheckReleaseTagPinsSelectsCanonicalLatest(t *testing.T) {
 	listingURL := releaselisting.PageURL(1)
 	for _, tc := range []struct {
@@ -329,11 +293,10 @@ func TestCheckReleaseTagPinsSelectsCanonicalLatest(t *testing.T) {
 	}
 }
 
-// TestCheckReleaseTagPinsScansOnlyTheLatestTag pins the latest-only
-// scope and the within-tag classification: with v9.8.7 and v9.9.9
-// discovered, only v9.9.9 is scanned — its tarball alone is fetched —
-// one resolution per unique reference however many files name it,
-// and the missing detail naming tag, source file, and digest.
+// The latest-only scope and within-tag classification: with v9.8.7
+// and v9.9.9 discovered, only v9.9.9 is scanned — its tarball alone
+// is fetched — one resolution per unique reference however many
+// files name it.
 func TestCheckReleaseTagPinsScansOnlyTheLatestTag(t *testing.T) {
 	sharedURL, _, _, err := digestcheck.PinnedDigestURL(releaseTagFixtureRefA)
 	if err != nil {
@@ -387,17 +350,12 @@ func TestCheckReleaseTagPinsScansOnlyTheLatestTag(t *testing.T) {
 	if missing.outcome.details[0].kind != driftMissingDigest {
 		t.Errorf("the missing detail's kind is %q, want %q", missing.outcome.details[0].kind, driftMissingDigest)
 	}
-	// One listing, the latest tag's tarball alone, and one resolution
-	// per unique reference: the shared reference is read once however
-	// many files name it, and the older tag's tarball is never read.
 	if tr.requested(kindOCPTarballURL + "v9.8.7") {
 		t.Error("the older tag's tarball was requested, want the latest tag alone scanned")
 	}
 	if got, want := tr.requestCount(), 4; got != want {
 		t.Errorf("the phase made %d requests, want %d (the listing, the latest tag's tarball, and one read per unique reference)", got, want)
 	}
-	// The pins lines name the reference and the file that holds it;
-	// the shared reference is one line per file that holds it.
 	if got, want := missing.pins[0], releaseTagFixtureRefA+" (internal/layers/machineconfig/pins.go)"; got != want {
 		t.Errorf("the pin line is %q, want %q", got, want)
 	}
@@ -409,10 +367,6 @@ func TestCheckReleaseTagPinsScansOnlyTheLatestTag(t *testing.T) {
 	}
 }
 
-// TestCheckReleaseTagPinsUnpullableTag pins the not-anonymously-
-// pullable classification: a registry that refuses the read even
-// after the anonymous token handshake fails the tag's entry, with
-// the detail naming the refusal.
 func TestCheckReleaseTagPinsUnpullableTag(t *testing.T) {
 	manifestURL, repo, auth, err := digestcheck.PinnedDigestURL(releaseTagFixtureRefA)
 	if err != nil {
@@ -441,11 +395,8 @@ func TestCheckReleaseTagPinsUnpullableTag(t *testing.T) {
 	}
 }
 
-// TestCheckReleaseTagPinsUncheckableAdvisory pins the advisory side:
-// a rate-limited GitHub API, a tarball that will not serve, a
-// registry outside the reviewed three, and a malformed reference in
-// the released tag all report unknown with the reason — never a run
-// failure, and never a request to an unreviewed host.
+// An uncheckable tag reports unknown, never a run failure, and never a
+// request to an unreviewed host.
 func TestCheckReleaseTagPinsUncheckableAdvisory(t *testing.T) {
 	tagsURL := releaselisting.PageURL(1)
 	rateLimited := http.Header{"X-RateLimit-Remaining": {"0"}, "X-RateLimit-Reset": {"1795780830"}}
@@ -474,8 +425,6 @@ func TestCheckReleaseTagPinsUncheckableAdvisory(t *testing.T) {
 		t.Errorf("the unknown reason does not name the listing failure: %s", entries[0].outcome.reason)
 	}
 
-	// The latest tag's tarball answers 404: the entry reports unknown
-	// naming the tarball — advisory, never a run failure.
 	files := map[string]fakeResponse{
 		tagsURL:                      {status: 200, body: releaseListingJSON(stableRelease("v9.9.9"))},
 		kindOCPTarballURL + "v9.9.9": {status: 404, body: "not found"},
@@ -489,9 +438,6 @@ func TestCheckReleaseTagPinsUncheckableAdvisory(t *testing.T) {
 		t.Errorf("the unreadable tag is %v (%s), want unknown naming the tarball", entries[0].outcome.state, entries[0].outcome.reason)
 	}
 
-	// A reference on a registry the check does not read, and a
-	// malformed one: unknown with the reason, and no request ever
-	// addresses the unreviewed host.
 	offTable := "gcr.io/fixture/off-table@sha256:" + strings.Repeat("d", 64)
 	malformed := "quay.io/UPPER/Case@sha256:" + strings.Repeat("e", 64)
 	files = map[string]fakeResponse{
@@ -523,12 +469,6 @@ func TestCheckReleaseTagPinsUncheckableAdvisory(t *testing.T) {
 	}
 }
 
-// TestRunFailsWhenAReleasedTagDigestIsMissing pins the fail-loud exit
-// over a released tag: run() fails naming the tag, the source file,
-// and the digest, after rendering the full report — the main tree's
-// own entries stay current, so the refusal comes from the tag
-// coverage alone (the gap-a scenario: v0.4.2's dead digest while the
-// checked-out tree stays green).
 func TestRunFailsWhenAReleasedTagDigestIsMissing(t *testing.T) {
 	tr := cannedSourcesTransport(t)
 	manifestURL, _, _, err := digestcheck.PinnedDigestURL(releaseTagFixtureRefA)
@@ -553,13 +493,9 @@ func TestRunFailsWhenAReleasedTagDigestIsMissing(t *testing.T) {
 			t.Errorf("the refusal does not name %q:\n%s", want, err)
 		}
 	}
-	// Only the latest tag is scanned: the older discovered tag never
-	// reaches the refusal.
 	if strings.Contains(err.Error(), "released tag v9.8.7") {
 		t.Errorf("the refusal names the older tag v9.8.7, want the latest tag alone:\n%s", err)
 	}
-	// The report rendered first, and the scanned tag reports its dead
-	// digest missing.
 	got := b.String()
 	if !strings.Contains(got, "status:    missing — 1 of 2 pinned image digests resolve") {
 		t.Errorf("the v9.9.9 entry does not carry its missing status line; got:\n%s", firstLines(got))
@@ -570,15 +506,14 @@ func TestRunFailsWhenAReleasedTagDigestIsMissing(t *testing.T) {
 }
 
 // TestRunFailsWhenAnUnpublishedTagCannotDisplaceThePublishedRelease
-// pins the security gate's medium finding on 654b085: a Git tag exists
-// the moment it is pushed, but the release procedure publishes its
-// release only after building and validating it
-// (docs/maintenance.md, "Release binaries"), so a tags listing can
-// carry a higher unpublished tag. The coverage selects from the
-// PUBLISHED releases: a draft and a prerelease above the latest
-// published release never displace it and never have their tarballs
-// read — and a dead digest in the published release still fails the
-// run naming it.
+// pins the tag-push/release-publish gap: a Git tag exists the moment
+// it is pushed, but the release procedure publishes its release only
+// after building and validating it (docs/maintenance.md, "Release
+// binaries"), so a tags listing can carry a higher unpublished tag.
+// The coverage selects from the PUBLISHED releases: a draft and a
+// prerelease above the latest published release never displace it and
+// never have their tarballs read — and a dead digest in the published
+// release still fails the run naming it.
 func TestRunFailsWhenAnUnpublishedTagCannotDisplaceThePublishedRelease(t *testing.T) {
 	tr := cannedSourcesTransport(t)
 	manifestURL, _, _, err := digestcheck.PinnedDigestURL(releaseTagFixtureRefA)
@@ -621,14 +556,13 @@ func TestRunFailsWhenAnUnpublishedTagCannotDisplaceThePublishedRelease(t *testin
 }
 
 // TestRunFailLoudSanitizesUpstreamDetailText pins the stderr half of
-// the report's escaping contract (the security gate's finding on
-// c20985e): the fail-loud refusal repeats the failing details on
-// stderr, outside render's sanitization, and those details carry
-// upstream-derived text — a released tag's tar member name, which a
-// tag author controls. A member name forging a runner workflow
-// command after a raw newline, a terminal escape, and a legacy ##[
-// sequence reaches the error and the report only in their escaped
-// forms, while the formatter's own line breaks survive.
+// the report's escaping contract: the fail-loud refusal repeats the
+// failing details on stderr, outside render's sanitization, and those
+// details carry upstream-derived text — a released tag's tar member
+// name, which a tag author controls. A member name forging a runner
+// workflow command after a raw newline, a terminal escape, and a
+// legacy ##[ sequence reaches the error and the report only in their
+// escaped forms, while the formatter's own line breaks survive.
 func TestRunFailLoudSanitizesUpstreamDetailText(t *testing.T) {
 	tr := cannedSourcesTransport(t)
 	// Still a scanned member: the name ends in ".go" and is not a
@@ -666,19 +600,11 @@ func TestRunFailLoudSanitizesUpstreamDetailText(t *testing.T) {
 			t.Errorf("the report carries the raw forged sequence %q; got:\n%s", forged, firstLines(got))
 		}
 	}
-	// The formatter's own line breaks survive: the header ends and
-	// the first detail starts on the next line.
 	if !strings.Contains(err.Error(), "every workload that must pull one fails (the full report is above):\nreleased tag v9.8.7") {
 		t.Errorf("the refusal does not keep its own line break before the first detail:\n%s", err)
 	}
 }
 
-// TestRunFailsWhenAReleasedTagPairDigestIsMissing pins the
-// review-found coverage hole: a released tag's deployed pin can live
-// as a Floating/Digest pair in a pin table (v0.4.4's monitoring
-// ImagePins), not a complete literal. A pair whose digest resolves
-// missing fails run() naming the tag, the pin-table file, and the
-// rendered immutable reference — the floating tag never appears.
 func TestRunFailsWhenAReleasedTagPairDigestIsMissing(t *testing.T) {
 	tr := cannedSourcesTransport(t)
 	pairFloating := "quay.io/fixture/pin-table:v9.9.9"
@@ -851,8 +777,6 @@ func TestCheckReleaseTagPinsOLMLookupFileExcluded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the operator image pin does not parse: %v", err)
 	}
-	// The newer tag's tree: olm.go freezes the new (compiled) digest,
-	// and the lookup file carries the superseded pair as its literals.
 	lookupFile := "package olm\n\n" +
 		"var olmManifestImagePins = map[string]string{\n" +
 		"\treviewedReleaseDigests[olmManifest]: DefaultOperatorImage,\n" +

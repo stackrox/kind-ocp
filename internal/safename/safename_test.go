@@ -7,7 +7,6 @@ import (
 )
 
 func TestName(t *testing.T) {
-	// The shapes near the rule's edges.
 	valid := []string{
 		"a",
 		"0",

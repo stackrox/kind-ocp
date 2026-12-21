@@ -91,7 +91,7 @@ func TestProfilesWaitPollsThroughEmptyAnswersToTheReportedProfile(t *testing.T) 
 	populated := []byte(`{"profiles":[{"name":"ocp4-cis"},{"name":"` + scanProfile + `"}]}`)
 	api, emptyAnswers := profilesCentral(t, func(call int64) []byte {
 		if call <= 2 {
-			return nil // Central before the integration reported.
+			return nil
 		}
 		return populated
 	})

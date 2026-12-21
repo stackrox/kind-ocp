@@ -24,12 +24,6 @@ func fixturePins(t *testing.T) consumerActionPins {
 	return pins
 }
 
-// TestReadConsumerActionPins pins the fixture read: the kind-ocp
-// release from the fixture VERSION file, both go_version input
-// defaults per composite action in file order, and every remote
-// action reference with the files that pin it. The local uses: paths
-// of the self-test fixture must not appear (AC-1.2: the values come
-// from the files, and they differ from the checked-in ones).
 func TestReadConsumerActionPins(t *testing.T) {
 	pins := fixturePins(t)
 
@@ -64,10 +58,8 @@ func TestReadConsumerActionPins(t *testing.T) {
 	}
 }
 
-// TestReadVersionFile pins the VERSION-file read: one release-tag
-// token with at most one terminal LF is accepted, and anything
-// else is a structural failure naming the file and the run-from-root
-// remedy — the same shape ko_resolve_version enforces at run time.
+// The read enforces the same shape ko_resolve_version enforces at run
+// time.
 func TestReadVersionFile(t *testing.T) {
 	if got, err := readVersionFile("testdata/VERSION"); err != nil {
 		t.Errorf("readVersionFile(fixture): %v", err)
@@ -168,8 +160,6 @@ func TestReadConsumerActionPinsRefusesADefault(t *testing.T) {
 	}
 }
 
-// TestReadConsumerActionPinsRefusesAMalformedVERSION pins the
-// malformed-VERSION side of the structural failure.
 func TestReadConsumerActionPinsRefusesAMalformedVERSION(t *testing.T) {
 	dir := t.TempDir()
 	broken := filepath.Join(dir, "VERSION")
@@ -181,9 +171,6 @@ func TestReadConsumerActionPinsRefusesAMalformedVERSION(t *testing.T) {
 	}
 }
 
-// TestReadConsumerActionPinsRefusesMalformedYAML: a consumer-action
-// file that does not parse is a structural failure — the pin source
-// cannot be read.
 func TestReadConsumerActionPinsRefusesMalformedYAML(t *testing.T) {
 	dir := t.TempDir()
 	broken := filepath.Join(dir, "broken.action.yml")
@@ -195,20 +182,13 @@ func TestReadConsumerActionPinsRefusesMalformedYAML(t *testing.T) {
 	}
 }
 
-// TestReadConsumerActionPinsRefusesAnUnreadableFile pins the
-// missing-file side of the structural failure.
 func TestReadConsumerActionPinsRefusesAnUnreadableFile(t *testing.T) {
 	if _, err := readConsumerActionPins("testdata/VERSION", "testdata/no-such.action.yml", "testdata/delete.action.yml", "testdata/self-test.yaml"); err == nil {
 		t.Fatal("readConsumerActionPins succeeded against a missing file, want a structural failure")
 	}
 }
 
-// TestReadConsumerActionPinsReadsTheRealActions checks the reader
-// against the repository's real consumer actions: the
-// kind_ocp_version input must be present with no default, the
-// go_version defaults must hold their values, and the remote action
-// references must be SHA-shaped. The values themselves are the
-// files' to hold, not duplicates here.
+// The values themselves are the files' to hold, not duplicates here.
 func TestReadConsumerActionPinsReadsTheRealActions(t *testing.T) {
 	pins, err := readConsumerActionPins(
 		"../../VERSION",

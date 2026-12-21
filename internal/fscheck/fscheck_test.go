@@ -21,7 +21,6 @@ func makeFile(t *testing.T, path string, mode os.FileMode) {
 	}
 }
 
-// makeDir creates a directory with exactly the requested mode.
 func makeDir(t *testing.T, path string, mode os.FileMode) string {
 	t.Helper()
 	if err := os.Mkdir(path, mode); err != nil {
@@ -33,7 +32,6 @@ func makeDir(t *testing.T, path string, mode os.FileMode) string {
 	return path
 }
 
-// wantErr asserts that err is non-nil and its message mentions the reason.
 func wantErr(t *testing.T, err error, reason string) {
 	t.Helper()
 	if err == nil {

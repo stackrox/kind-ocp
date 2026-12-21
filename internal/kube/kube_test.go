@@ -212,9 +212,8 @@ func TestEndpointAnsweredPinsTheRealTransport(t *testing.T) {
 	t.Run("an answer whose body dies mid-transmission is an answer", func(t *testing.T) {
 		// TLS with a kubeconfig that trusts the server's CA, the shape
 		// a real apiserver endpoint has: the server sends 403 headers,
-		// the start of a Status body, then kills the connection. The
-		// typed client cannot turn that into a read; the probe never
-		// needed to — the headers already arrived.
+		// the start of a Status body, then kills the connection — a
+		// typed client cannot turn that into a read.
 		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Content-Length", "1024")
@@ -535,8 +534,6 @@ func TestWaitForNodesReady(t *testing.T) {
 				t.Errorf("error %q does not mention %q", err, substr)
 			}
 		}
-		// The poll must wake at the deadline, not the next interval
-		// (a prior revision waited a full second past a 50 ms timeout).
 		if elapsed := time.Since(start); elapsed > 2*time.Second {
 			t.Errorf("50 ms timeout took %s; the wait is not bounded by its deadline", elapsed)
 		}
@@ -824,9 +821,6 @@ func TestNewClientsetRefusalDisclosesNoTarget(t *testing.T) {
 			t.Errorf("error = %v, want %q named in the refusal (the status is not secret)", err, want)
 		}
 	}
-	// The refusal names the original request's method and path only
-	// (/collect is the target's path; the original request's is
-	// /api/v1/namespaces/<namespace>).
 	for _, secret := range []string{targetUser, targetPassword, targetQuery, "redirect-target.example", "serviceaccount_token", "/collect"} {
 		if strings.Contains(err.Error(), secret) {
 			t.Errorf("error = %v, want no trace of the redirect target (%q found)", err, secret)
@@ -905,7 +899,6 @@ func TestNewNoRedirectClientFromConfigWireMatchesTheTypedCreate(t *testing.T) {
 	}
 	raw := bundle.Clientset.CoreV1().RESTClient()
 
-	// wirePod builds the probe-shaped pod.
 	wirePod := func(name, token string) *corev1.Pod {
 		runAsNonRoot := true
 		return &corev1.Pod{
@@ -960,8 +953,6 @@ func TestNewNoRedirectClientFromConfigWireMatchesTheTypedCreate(t *testing.T) {
 		t.Errorf("query strings differ: typed %q, raw %q", typed.rawQuery, rawReq.rawQuery)
 	}
 
-	// Same-length fixtures leave a real Content-Length difference
-	// observable.
 	for _, req := range []wireReq{typed, rawReq} {
 		if req.contentLength != int64(len(req.body)) {
 			t.Errorf("Content-Length %d does not match the %d-byte body of %s %s",
@@ -972,8 +963,6 @@ func TestNewNoRedirectClientFromConfigWireMatchesTheTypedCreate(t *testing.T) {
 		t.Errorf("Content-Length differs: typed %d, raw %d", typed.contentLength, rawReq.contentLength)
 	}
 
-	// The bodies must serialize identically modulo the attempt's own
-	// values.
 	if normTyped, normRaw := normalizeWireBody(t, typed.body), normalizeWireBody(t, rawReq.body); normTyped != normRaw {
 		t.Errorf("bodies differ beyond the attempt's own values:\ntyped: %s\nraw:   %s", normTyped, normRaw)
 	}
@@ -991,8 +980,6 @@ func TestNewNoRedirectClientFromConfigWireMatchesTheTypedCreate(t *testing.T) {
 	diffWireHeaders(t, typed.headers, rawReq.headers)
 }
 
-// normalizeWireBody blanks the pod's name and attempt token so the two
-// creates' bodies compare byte for byte.
 func normalizeWireBody(t *testing.T, body string) string {
 	t.Helper()
 	var obj unstructured.Unstructured

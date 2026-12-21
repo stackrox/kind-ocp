@@ -51,15 +51,6 @@ var (
 	controlPlaneLabel = "node-role.kubernetes.io/control-plane"
 )
 
-// TestCreateWithConfigOpenshiftAndNodeLabels exercises both layers end
-// to end on a real Docker daemon: create with exactly those two
-// layers, verify passes, and the postconditions hold independently of
-// their own Verify — the 13 CRDs established, the three singletons
-// present, Infrastructure/cluster carrying platformStatus, every
-// control-plane node master-labeled with the empty-string value. A
-// re-run reconciles (server-side applies are no-ops), and a corrupted
-// non-empty master label FAILs verify naming the node and converges
-// back to "".
 func TestCreateWithConfigOpenshiftAndNodeLabels(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -152,7 +143,7 @@ func TestCreateWithConfigOpenshiftAndNodeLabels(t *testing.T) {
 		}
 	}
 
-	// 4. Re-running create reconciles: the server-side applies are no-ops.
+	// Re-running create reconciles: the server-side applies are no-ops.
 	retryRecords, err := client.Create(ctx)
 	if err != nil {
 		t.Fatalf("reconcile create: %v", err)
@@ -171,7 +162,7 @@ func TestCreateWithConfigOpenshiftAndNodeLabels(t *testing.T) {
 	}
 	requireAllPassAndLayerChecks(t, results, configOpenshiftProfileLayers, "after reconcile")
 
-	// 6. The label-tamper regression: a non-empty master label (what a
+	// The label-tamper regression: a non-empty master label (what a
 	// stray `kubectl label node` produces) schedules master-selected
 	// Deployments nowhere while a presence-only check reports PASS.
 	// Verify must FAIL naming the node, and a re-run must converge it

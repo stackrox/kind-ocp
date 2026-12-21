@@ -31,14 +31,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// gateFileKey names one body the statics check reads. Each of the
-// five YAML files is named individually (a directory scan could
-// lose files); the sixth body is the operative lib.sh the actions
-// source, the seventh the harness lib whose step arrays the
-// drivers iterate, and the remaining nine the dispatcher and the
-// scenario files it sources — every bash body that runs inside
-// the gate's shell, so the step-array write scan below covers
-// them all.
+// gateFileKey names one body the statics check reads. Each file is
+// named individually — a directory scan could lose files — and the
+// set covers every bash body that runs inside the gate's shell, so
+// the step-array write scan below covers them all.
 type gateFileKey string
 
 const (
@@ -62,10 +58,10 @@ const (
 	gateInstallerRef             = "../../install.sh"
 )
 
-// gateBashFiles lists every gate bash body in the dispatcher's own
-// source order. The step arrays are global to the gate's shell, so
-// a write from any of these files would change the sequence the
-// drivers iterate; the write scan reads them all.
+// gateBashFiles lists every gate bash body. The step arrays are
+// global to the gate's shell, so a write from any of these files
+// would change the sequence the drivers iterate; the write scan
+// reads them all.
 var gateBashFiles = []gateFileKey{
 	gateDispatcher,
 	gateHarnessLib,
@@ -79,8 +75,6 @@ var gateBashFiles = []gateFileKey{
 	gateLB,
 }
 
-// gateStepArrayNames are the four harness step arrays, in
-// declaration order; gateOfArray maps each to its gate.
 var gateStepArrayNames = []string{
 	"CREATE_RUN_STEPS",
 	"DELETE_RUN_STEPS",
@@ -117,13 +111,12 @@ var (
 // gateLibRunSteps parses the four step arrays out of the harness
 // lib body — the arrays the drivers iterate, so the check compares
 // each action.yml against what actually drives the scenarios. The
-// readonly marker after each block is part of the format: it is
-// what makes the runtime arrays equal to the parsed declarations
-// (a later write fails the gate instead of changing the sequence),
-// and each array must be read back as "${NAME[@]}" somewhere in
-// the body, or the drivers do not follow it. decl returns the
-// verbatim declaration lines — opener, items, closing paren,
-// marker — for the runtime immutability probe.
+// readonly marker makes the runtime arrays equal to the parsed
+// declarations (a later write fails the gate instead of changing
+// the sequence), and each array must be read back as "${NAME[@]}"
+// somewhere in the body, or the drivers do not follow it. decl
+// returns the verbatim declaration lines for the runtime
+// immutability probe.
 func gateLibRunSteps(body string) (map[string][]string, string, error) {
 	lines := strings.Split(body, "\n")
 	arrays := map[string][]string{}
@@ -176,15 +169,10 @@ func gateLibRunSteps(body string) (map[string][]string, string, error) {
 
 // gateStepArrayWrites returns each line of a gate bash body that
 // references a step array outside the shapes the format contract
-// allows: a comment line; a "${NAME[@]}" read; and, in the harness
-// lib alone, the declaration opener and the readonly marker (the
-// parser owns those there). Everything else — an assignment, an
-// unset, a declare, a re-declaration block in another file — is
-// reported: the arrays are global to the gate's shell, readonly
-// makes the live gate refuse the write, and this scan refuses the
-// same text under make test, where nothing runs. A new legitimate
-// shape must extend the allowlist deliberately; an unrecognized
-// line is never passed over silently.
+// allows. The arrays are global to the gate's shell, readonly makes
+// the live gate refuse the write, and this scan refuses the same
+// text under make test, where nothing runs; a new legitimate shape
+// must extend the allowlist deliberately.
 func gateStepArrayWrites(harnessLib bool, body string) []string {
 	var bad []string
 	for i, line := range strings.Split(body, "\n") {
@@ -412,10 +400,6 @@ var gateActionFiles = []struct {
 	{"stop-load-balancer", gateStopYML},
 }
 
-// readGateStatics loads the sixteen bodies — the five action and
-// workflow YAML files, the operative lib, and the ten gate bash
-// files — fail-closed: a missing file is an error naming it, never
-// a vacuous pass.
 func readGateStatics(t *testing.T) map[gateFileKey]string {
 	t.Helper()
 	bodies := map[gateFileKey]string{}
@@ -473,9 +457,8 @@ func gateYAMLScalar(n yaml.Node) string {
 	}
 }
 
-// checkGateStatics asserts every ported invariant and returns each
-// violation it finds. It takes the bodies so the mutation test can
-// feed deliberate breaks; the real-files test passes the tree's own.
+// checkGateStatics asserts every ported invariant, returning each
+// violation it finds.
 func checkGateStatics(bodies map[gateFileKey]string) []string {
 	var violations []string
 	addf := func(format string, args ...any) {
@@ -527,9 +510,6 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 		addf("%s: %s", path(gateActionLib), errText)
 	}
 
-	// The trigger and pin checks run over the five files
-	// EXPLICITLY: the named files are the whole set a directory scan
-	// could lose.
 	for _, key := range []gateFileKey{gateCreateYML, gateDeleteYML, gateStartYML, gateStopYML, gateSelfTest} {
 		for _, line := range strings.Split(bodies[key], "\n") {
 			if strings.Contains(line, "pull_request_target") && !gateCommentRe.MatchString(line) {
@@ -709,9 +689,6 @@ func gateCheckStep(action string, step gateStepShape, yml string, declaredInputs
 	if !equalStrings(gotEnv, wantEnv) {
 		addf("%s: step '%s' env mapping differs from the gate's recorded expectation:\n--- recorded ---\n%s\n--- declared ---\n%s", yml, step.Name, strings.Join(wantEnv, "\n"), strings.Join(gotEnv, "\n"))
 	}
-	// Every INPUT_* the script references is a key of the recorded
-	// env — an unmapped reference would be an unset variable on a
-	// real runner.
 	recordedKeys := map[string]bool{}
 	for _, kv := range recordedEnv {
 		recordedKeys[strings.SplitN(kv, "=", 2)[0]] = true
@@ -760,7 +737,6 @@ func gateCheckStep(action string, step gateStepShape, yml string, declaredInputs
 	}
 }
 
-// equalStrings reports order-sensitive equality.
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -773,8 +749,6 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// TestLocalGateStaticsHolds pins the real tree to every ported
-// static check.
 func TestLocalGateStaticsHolds(t *testing.T) {
 	for _, ref := range []string{gateVersionRef, gateInstallerRef} {
 		fi, err := os.Stat(ref)
@@ -834,9 +808,7 @@ fi
 // case is a deliberate break of the real files, and the check must
 // refuse it naming the broken invariant — parity with the bash
 // checks the statics replaced is recorded in
-// docs/agent-worklog/local-gate-testinfra.md. A case whose anchor
-// no longer matches the file is caught too, so the table's anchors
-// cannot rot silently.
+// docs/agent-worklog/local-gate-testinfra.md.
 var gateStaticsMutations = []struct {
 	name string
 	file gateFileKey

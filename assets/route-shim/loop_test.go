@@ -2,10 +2,7 @@ package main
 
 // The loop's tests: the real reconcile path driven against a fake
 // apiserver over HTTP — the same wire shape the in-cluster client
-// speaks. What is proven here is the I/O half of the reconcile: the
-// owned Service's lifecycle (create, converge, remove), the status
-// writes through the subresource, the collision refusals, and the
-// idempotence that keeps a settled cluster free of writes.
+// speaks.
 
 import (
 	"context"
@@ -19,15 +16,14 @@ import (
 	"time"
 )
 
-// fakeAPI stores the objects the shim touches and records every
-// request, so the tests can assert not just state but the writes that
-// did (or did not) happen.
+// fakeAPI records every request, so the tests can assert not just
+// state but the writes that did (or did not) happen.
 type fakeAPI struct {
 	mu       sync.Mutex
 	objects  map[string]map[string]any // object path → object
 	calls    []string                  // "METHOD path" of every request, in order
 	nextPort int64
-	// serviceDeletePrecondition, when set, is checked on every Service
+	// checkDeletePreconditions, when set, is checked on every Service
 	// delete: a body whose preconditions.uid disagrees with the stored
 	// uid is refused, the way the real apiserver refuses.
 	checkDeletePreconditions bool
@@ -224,7 +220,6 @@ func (a *fakeAPI) write(w http.ResponseWriter, obj any) {
 	_ = json.NewEncoder(w).Encode(obj)
 }
 
-// seedRoute stores one Route the list will return.
 func (a *fakeAPI) seedRoute(r route) {
 	body, _ := json.Marshal(r)
 	var obj map[string]any
@@ -234,11 +229,8 @@ func (a *fakeAPI) seedRoute(r route) {
 	a.objects[fmt.Sprintf("/apis/route.openshift.io/v1/namespaces/%s/routes/%s", r.Metadata.Namespace, r.Metadata.Name)] = obj
 }
 
-// testNamespace is the namespace every loop test reconciles in.
 const testNamespace = "stackrox"
 
-// routeStatus reads the central Route's stored status back as a route
-// value — every loop test reconciles the same Route.
 func (a *fakeAPI) routeStatus() route {
 	a.mu.Lock()
 	obj := a.objects[fmt.Sprintf("/apis/route.openshift.io/v1/namespaces/%s/routes/central", testNamespace)]
@@ -249,30 +241,23 @@ func (a *fakeAPI) routeStatus() route {
 	return r
 }
 
-// service returns the owned Service's raw object, or nil.
 func (a *fakeAPI) service() map[string]any {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.objects[fmt.Sprintf(servicePath, testNamespace, "central-route-shim")]
 }
 
-// seedService stores one Service (a Route's backend or a planted
-// collision).
 func (a *fakeAPI) seedService(obj map[string]any) {
 	name, _ := obj["metadata"].(map[string]any)["name"].(string)
 	a.objects[fmt.Sprintf(servicePath, testNamespace, name)] = obj
 }
 
-// removeService deletes one stored Service: the apiserver side of a
-// backend the Route's author removed.
 func (a *fakeAPI) removeService(name string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	delete(a.objects, fmt.Sprintf(servicePath, testNamespace, name))
 }
 
-// seedIngressController stores the domain source; a nil obj removes
-// it (the no-domain case).
 func (a *fakeAPI) seedIngressController(domain string) {
 	if domain == "" {
 		delete(a.objects, ingressControllerPath)
@@ -286,7 +271,6 @@ func (a *fakeAPI) seedIngressController(domain string) {
 	}
 }
 
-// callsSince returns the requests recorded after a marker count.
 func (a *fakeAPI) callsSince(marker int) []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -299,7 +283,6 @@ func (a *fakeAPI) callCount() int {
 	return len(a.calls)
 }
 
-// targetServiceJSON is the Route backend the tests plant.
 func targetServiceJSON() map[string]any {
 	return map[string]any{
 		"apiVersion": "v1",
@@ -312,9 +295,8 @@ func targetServiceJSON() map[string]any {
 	}
 }
 
-// runPass drives one full pass the way runLoop does: list, then
-// reconcile every Route. Driving the pieces directly (rather than the
-// timed loop) keeps each test's assertions synchronous.
+// runPass drives one pass the way runLoop does, without the timed
+// loop, keeping each test's assertions synchronous.
 func runPass(ctx context.Context, s *shim) error {
 	routes, err := s.listRoutes(ctx, testNamespace)
 	if err != nil {
@@ -390,7 +372,6 @@ func TestLoopCreatesAndConverges(t *testing.T) {
 		t.Errorf("condition = %+v, want Admitted/True", cond)
 	}
 
-	// The status write went through the subresource path.
 	found := false
 	for _, call := range api.callsSince(0) {
 		if call == "PUT /apis/route.openshift.io/v1/namespaces/stackrox/routes/central/status" {
@@ -401,7 +382,6 @@ func TestLoopCreatesAndConverges(t *testing.T) {
 		t.Error("the status was not written through the status subresource")
 	}
 
-	// A settled cluster costs nothing but reads.
 	marker := api.callCount()
 	for i := 0; i < 3; i++ {
 		if err := runPass(ctx, s); err != nil {
@@ -415,10 +395,6 @@ func TestLoopCreatesAndConverges(t *testing.T) {
 	}
 }
 
-// The no-domain refusal must leave no owned NodePort: the exposure is
-// removed, the status says False naming the missing source. This is
-// the increment's defined refusal for a route-shim without
-// platform-objects.
 func TestLoopNoDomainRefusalRemovesTheOwnedNodePort(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.kind-platform.example.com")
@@ -435,7 +411,7 @@ func TestLoopNoDomainRefusalRemovesTheOwnedNodePort(t *testing.T) {
 	}
 
 	// The domain source goes away (a custom profile without
-	// platform-objects): the next pass must refuse and remove.
+	// platform-objects).
 	api.seedIngressController("")
 	if err := runPass(ctx, s); err != nil {
 		t.Fatal(err)
@@ -453,9 +429,6 @@ func TestLoopNoDomainRefusalRemovesTheOwnedNodePort(t *testing.T) {
 	}
 }
 
-// A foreign Service under the derived name is never modified: the
-// Route is refused with the collision reason and the stored object is
-// byte-identical.
 func TestLoopForeignServiceCollisionIsNeverTouched(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -484,9 +457,6 @@ func TestLoopForeignServiceCollisionIsNeverTouched(t *testing.T) {
 	}
 }
 
-// A Service owned by a previous Route instance of the same name is the
-// garbage collector's to remove: the shim refuses and waits, never
-// deletes what this Route does not own.
 func TestLoopStaleOwnedServiceWaitsForGC(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -519,8 +489,6 @@ func TestLoopStaleOwnedServiceWaitsForGC(t *testing.T) {
 	}
 }
 
-// An edge-terminated Route that used to be admitted loses its NodePort:
-// the refusal path removes the owned exposure, not just the status.
 func TestLoopEdgeRefusalRemovesTheOwnedNodePort(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -536,7 +504,6 @@ func TestLoopEdgeRefusalRemovesTheOwnedNodePort(t *testing.T) {
 		t.Fatal("setup: the owned Service was not created")
 	}
 
-	// The Route is edited to edge termination: refused, exposure gone.
 	edge := testRoute("central", func(r *route) {
 		r.Spec.Host = "central.example.com"
 		r.Spec.TLS = &struct {
@@ -557,11 +524,10 @@ func TestLoopEdgeRefusalRemovesTheOwnedNodePort(t *testing.T) {
 	}
 }
 
-// A malformed backend name never reaches the wire: spec.to.name is
-// the one Route field the CRD leaves unvalidated beyond nonempty, and
-// the backend lookup interpolates it into the request path — the
-// reconcile refuses the name before the GET, so no request carries it
-// and no other path is ever addressed through it.
+// spec.to.name is the one Route field the CRD leaves unvalidated beyond
+// nonempty, and the backend lookup interpolates it into the request
+// path — the reconcile refuses the name before the GET, so no request
+// carries it and no other path is ever addressed through it.
 func TestLoopMalformedBackendNameNeverReachesTheWire(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -586,9 +552,8 @@ func TestLoopMalformedBackendNameNeverReachesTheWire(t *testing.T) {
 	}
 }
 
-// A zero-weight Route never gets an exposure in the first place: the
-// API's contract sends no traffic to that backend, and nothing is
-// created for it.
+// The Route API's contract sends no traffic to a zero-weight backend,
+// so nothing may be created for it.
 func TestLoopZeroWeightRouteIsNeverAdmitted(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -616,9 +581,6 @@ func TestLoopZeroWeightRouteIsNeverAdmitted(t *testing.T) {
 	}
 }
 
-// An enabled-to-disabled transition loses its exposure: the Route's
-// weight drops to zero, and the refusal path removes the owned NodePort
-// the next pass — never admitted with a disabled backend standing.
 func TestLoopZeroWeightRefusalRemovesTheOwnedNodePort(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -636,7 +598,6 @@ func TestLoopZeroWeightRefusalRemovesTheOwnedNodePort(t *testing.T) {
 		t.Fatal("setup: the owned Service was not created while the backend was enabled")
 	}
 
-	// The Route is edited to weight 0: disabled, exposure gone.
 	disabled := testRoute("central", func(r *route) {
 		r.Spec.Host = "central.example.com"
 		r.Spec.To.Weight = int64Ptr(0)
@@ -658,10 +619,9 @@ func TestLoopZeroWeightRefusalRemovesTheOwnedNodePort(t *testing.T) {
 	}
 }
 
-// A 50/50 Route never gets an exposure in the first place: splitting
-// traffic by weight is router behavior the NodePort shim cannot
-// provide, and admitting the Route primary-only would silently drop
-// the split its spec promises.
+// Splitting traffic by weight is router behavior the NodePort shim
+// cannot provide, and admitting the Route primary-only would silently
+// drop the split its spec promises.
 func TestLoopAlternateBackendsRouteIsNeverAdmitted(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -693,10 +653,6 @@ func TestLoopAlternateBackendsRouteIsNeverAdmitted(t *testing.T) {
 	}
 }
 
-// An enabled-to-split transition loses its exposure: the Route gains
-// alternateBackends, and the refusal path removes the owned NodePort
-// the next pass — never admitted with a split the NodePort cannot
-// serve standing.
 func TestLoopAlternateBackendsRefusalRemovesTheOwnedNodePort(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -714,7 +670,6 @@ func TestLoopAlternateBackendsRefusalRemovesTheOwnedNodePort(t *testing.T) {
 		t.Fatal("setup: the owned Service was not created while the Route was primary-only")
 	}
 
-	// The Route is edited to split its traffic: refused, exposure gone.
 	split := testRoute("central", func(r *route) {
 		r.Spec.Host = "central.example.com"
 		r.Spec.To.Weight = int64Ptr(50)
@@ -737,11 +692,8 @@ func TestLoopAlternateBackendsRefusalRemovesTheOwnedNodePort(t *testing.T) {
 	}
 }
 
-// A disabled hostless Route is revoked without consulting the domain
-// read: the verdict names spec.to.weight alone, so a domain read that
-// fails for its own reasons (the Role deleted, a 403 — the Service and
-// Route permissions still working) cannot leave the exposure standing
-// until the read heals.
+// The verdict names spec.to.weight alone, so a failing read cannot
+// leave the exposure standing until it heals.
 func TestLoopDisabledHostlessRouteIsRevokedWhenTheDomainReadFails(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -757,9 +709,6 @@ func TestLoopDisabledHostlessRouteIsRevokedWhenTheDomainReadFails(t *testing.T) 
 		t.Fatal("setup: the owned Service was not created while the Route was admitted")
 	}
 
-	// The domain read starts failing and the Route disables its
-	// backend: the refusal must not wait on the read it no longer
-	// needs.
 	api.failDomainReads = true
 	disabled := testRoute("central", func(r *route) { r.Spec.To.Weight = int64Ptr(0) })
 	disabled.Status = api.routeStatus().Status
@@ -785,10 +734,6 @@ func TestLoopDisabledHostlessRouteIsRevokedWhenTheDomainReadFails(t *testing.T) 
 	}
 }
 
-// A malformed backend name on a hostless Route is likewise refused
-// without the domain read: the name is refused on the Route's face, and
-// a failing read of a source that cannot change the verdict must not
-// keep the Route's old exposure standing.
 func TestLoopMalformedHostlessNameRefusedWhenTheDomainReadFails(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -828,14 +773,9 @@ func TestLoopMalformedHostlessNameRefusedWhenTheDomainReadFails(t *testing.T) {
 	}
 }
 
-// An admitted hostless Route whose backend Service is deleted is
-// revoked even while the domain read fails: the owned NodePort carries
-// a copy of the old selector and is owned by the Route, not the
-// backend, so nothing but the shim's refusal path would ever remove
-// it — and the backend's refusal is conclusive without the domain, so
-// revocation must not wait on an unrelated read to recover. Both
-// failures healing converges the Route back: the early resolution
-// leaves no wedge behind.
+// The owned NodePort carries a copy of the old selector and is owned
+// by the Route, not the backend: nothing but the shim's refusal path
+// would ever remove it after the backend is deleted.
 func TestLoopBackendLossIsRevokedWhenTheDomainReadFails(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -851,8 +791,6 @@ func TestLoopBackendLossIsRevokedWhenTheDomainReadFails(t *testing.T) {
 		t.Fatal("setup: the owned Service was not created while the Route was admitted")
 	}
 
-	// The domain read starts failing and the backend Service goes
-	// away: the refusal must not wait on the read it does not need.
 	api.failDomainReads = true
 	api.removeService("web")
 	marker := api.callCount()
@@ -872,8 +810,6 @@ func TestLoopBackendLossIsRevokedWhenTheDomainReadFails(t *testing.T) {
 		}
 	}
 
-	// Both failures heal: the domain read recovers, the backend
-	// returns, and the Route is admitted again.
 	api.failDomainReads = false
 	api.seedService(targetServiceJSON())
 	current := api.routeStatus()
@@ -892,10 +828,6 @@ func TestLoopBackendLossIsRevokedWhenTheDomainReadFails(t *testing.T) {
 	}
 }
 
-// The same ordering holds when the backend is invalidated rather than
-// deleted: a selectorless backend is refused on its shape, with the
-// domain read failing throughout and the previously owned NodePort
-// gone.
 func TestLoopSelectorlessBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -911,9 +843,9 @@ func TestLoopSelectorlessBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 		t.Fatal("setup: the owned Service was not created while the Route was admitted")
 	}
 
-	// The domain read starts failing and the backend loses its
-	// selector (an Endpoints-managed Service): the shim routes by
-	// selector, so the backend is unusable whatever the domain says.
+	// The backend loses its selector (an Endpoints-managed Service):
+	// the shim routes by selector, so the backend is unusable
+	// whatever the domain says.
 	api.failDomainReads = true
 	selectorless := targetServiceJSON()
 	selectorless["spec"] = map[string]any{
@@ -938,12 +870,9 @@ func TestLoopSelectorlessBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 	}
 }
 
-// The same failed read over an UNCHANGED backend is not a revocation:
-// the standing NodePort still serves exactly what the Route selects,
-// so the reconcile reports the read's own failure for the next pass
-// to retry and writes nothing — the admission stands. The revocation
-// the changed-backend regression pins is drift-gated, not
-// read-failure-gated.
+// The standing NodePort still serves what the Route selects, so the
+// pass reports the read's own failure for the next pass to retry and
+// writes nothing. Revocation is drift-gated, not read-failure-gated.
 func TestLoopUnchangedBackendKeepsItsNodePortWhenTheDomainReadFails(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -978,8 +907,6 @@ func TestLoopUnchangedBackendKeepsItsNodePortWhenTheDomainReadFails(t *testing.T
 		}
 	}
 
-	// The read recovers: the settled Route still costs nothing but
-	// reads.
 	api.failDomainReads = false
 	marker = api.callCount()
 	if err := runPass(ctx, s); err != nil {
@@ -992,22 +919,16 @@ func TestLoopUnchangedBackendKeepsItsNodePortWhenTheDomainReadFails(t *testing.T
 	}
 }
 
-// An admitted hostless Route whose backend CHANGES to another valid
-// Service is revoked even while the domain read fails: the read gates
-// only the replacement's admission, and the old exposure must not
-// survive to serve a backend the Route no longer selects. The resolved
-// backend is in hand before the read, so the mismatch on the owned
-// NodePort is drift this pass can see: it is revoked through the
-// ownership-checked removal, the status records the failed read as
-// its own refusal (distinct from NoDomainSource — the source was
-// never read), and nothing is admitted until the read recovers, at
-// which point the Route converges on the NEW backend's selector and
-// port. The revocation pass's status write can lose a conflict, and
-// the stale admission that leaves behind (the NodePort gone, the
-// status still claiming it) must not outlive it: a later pass
-// re-derives the refusal from current state — no owned exposure plus
-// a stored admission — instead of deferring to the removal that
-// already happened.
+// The read gates only the replacement's admission, and the old
+// exposure must not survive to serve a backend the Route no longer
+// selects — the resolved backend is in hand before the read, so the
+// mismatch on the owned NodePort is drift this pass can see. The
+// revocation's status write can lose a conflict, and the stale
+// admission it leaves behind (the NodePort gone, the status still
+// claiming it) must not outlive it: a later pass re-derives the
+// refusal from current state instead of deferring to the removal
+// that already happened. The refusal is the read's own failure,
+// distinct from NoDomainSource: the source was never read.
 func TestLoopChangedBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -1023,18 +944,10 @@ func TestLoopChangedBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 	if owned == nil {
 		t.Fatal("setup: the owned Service was not created while the Route was admitted")
 	}
-	// The admitted exposure serves the original backend web.
 	if sel := owned["spec"].(map[string]any)["selector"].(map[string]any); sel["app"] != "web" {
 		t.Fatalf("setup: the owned Service's selector = %v, want the original backend's", sel)
 	}
 
-	// The domain read starts failing and the Route's backend changes
-	// to a different, valid Service: the mismatch on the owned
-	// NodePort is already decidable, so the reconcile must resolve it
-	// instead of dying on the read. The status write that follows the
-	// removal loses one conflict, so the finding's stale state is live
-	// at the end of this pass: the exposure is gone while the status
-	// still admits it.
 	api.failDomainReads = true
 	changedBackend := map[string]any{
 		"apiVersion": "v1",
@@ -1060,10 +973,6 @@ func TestLoopChangedBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 		t.Fatalf("premise broken: condition = %+v, want the stale admission still standing after the conflicted status write", cond)
 	}
 
-	// A later pass, the domain read still failing and no conflict
-	// injected: the refusal must be re-derived — no owned exposure, a
-	// stored admission — so the stale claim does not survive the
-	// outage it was revoked in.
 	if err := runPass(ctx, s); err != nil {
 		t.Fatalf("reconciling the stale-admitted Route over the failed domain read: %v", err)
 	}
@@ -1075,8 +984,6 @@ func TestLoopChangedBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 		t.Fatalf("condition = %+v, want Admitted=False naming the failed domain read — a lost status write must not leave the admission standing", cond)
 	}
 
-	// The refusal settles: the next pass costs only reads and the
-	// read's own failure, never another status write.
 	marker := api.callCount()
 	err := runPass(ctx, s)
 	if err == nil || !strings.Contains(err.Error(), "reading the domain source") {
@@ -1088,8 +995,6 @@ func TestLoopChangedBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 		}
 	}
 
-	// The domain read recovers: the Route is admitted again, now on
-	// the new backend's selector and port.
 	api.failDomainReads = false
 	if err := runPass(ctx, s); err != nil {
 		t.Fatal(err)
@@ -1115,8 +1020,6 @@ func TestLoopChangedBackendIsRevokedWhenTheDomainReadFails(t *testing.T) {
 	}
 }
 
-// A backend change (the target Service's selector and port) converges
-// onto the owned Service, carrying the allocated nodePort.
 func TestLoopBackendUpdateConverges(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -1133,7 +1036,6 @@ func TestLoopBackendUpdateConverges(t *testing.T) {
 	}
 	allocated, _ := asInt64(api.service()["spec"].(map[string]any)["ports"].([]any)[0].(map[string]any)["nodePort"])
 
-	// The backend rolls: a new selector and a new port set.
 	rolled := targetServiceJSON()
 	rolled["spec"] = map[string]any{
 		"selector": map[string]any{"app": "web", "tier": "v2"},
@@ -1171,11 +1073,10 @@ func TestLoopBackendUpdateConverges(t *testing.T) {
 	}
 }
 
-// A backend that drifts to a non-TCP port loses its exposure: the
-// verdict refuses (the shim forwards TCP only), the owned NodePort
-// goes, and the status says why. A target that returns to TCP is
-// admitted again — and a stored owned Service whose protocol was
-// corrupted is rewritten, because the transport is part of the match.
+// The shim forwards TCP only — a backend that drifts to a non-TCP
+// port loses its exposure — and the transport is part of the match,
+// so a stored owned Service whose protocol was corrupted is rewritten,
+// not left as a settled wrong-transport exposure.
 func TestLoopProtocolRefusalAndDrift(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")
@@ -1197,7 +1098,6 @@ func TestLoopProtocolRefusalAndDrift(t *testing.T) {
 		t.Fatalf("the owned Service's port protocol = %v, want TCP", proto)
 	}
 
-	// The backend drifts to UDP: refused, exposure removed.
 	rolled := targetServiceJSON()
 	rolled["spec"] = map[string]any{
 		"selector": map[string]any{"app": "web"},
@@ -1215,8 +1115,6 @@ func TestLoopProtocolRefusalAndDrift(t *testing.T) {
 		t.Fatalf("condition = %+v, want Admitted/False naming the unsupported protocol", cond)
 	}
 
-	// The backend returns to TCP: admitted again, with a fresh
-	// exposure whose protocol is TCP.
 	api.seedService(targetServiceJSON())
 	current := api.routeStatus()
 	r := testRoute("central", func(r *route) {
@@ -1233,8 +1131,6 @@ func TestLoopProtocolRefusalAndDrift(t *testing.T) {
 		t.Fatal("the Route did not converge back onto the TCP backend")
 	}
 
-	// A corrupted protocol under the shim's own Service is drift the
-	// next pass repairs, not a settled wrong-transport exposure.
 	corrupted := api.service()
 	corrupted["spec"].(map[string]any)["ports"].([]any)[0].(map[string]any)["protocol"] = "UDP"
 	api.seedService(corrupted)
@@ -1246,9 +1142,6 @@ func TestLoopProtocolRefusalAndDrift(t *testing.T) {
 	}
 }
 
-// The delete is preconditioned on the owned Service's UID: a name
-// reused by another object between the read and the delete is refused
-// by the apiserver, never removed by the shim.
 func TestLoopOwnedServiceDeleteIsPreconditioned(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.checkDeletePreconditions = true
@@ -1261,9 +1154,6 @@ func TestLoopOwnedServiceDeleteIsPreconditioned(t *testing.T) {
 	if err := runPass(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	// The name is reused under the controller's read: the delete that
-	// follows must fail the UID precondition, and the failure must
-	// surface from the pass instead of silently succeeding.
 	api.onDeleteSwap = func(path string) {
 		api.objects[path] = map[string]any{
 			"apiVersion": "v1",
@@ -1297,14 +1187,13 @@ func TestLoopOwnedServiceDeleteIsPreconditioned(t *testing.T) {
 	}
 }
 
-// The drift revocation deletes the Service on the shape the pass
-// inspected, and the inspection is the pass's only read of it. A
-// rewrite under the read — the uid keeps the object's identity, the
-// resourceVersion moves, and the spec is repaired onto the backend
-// the Route now selects — must fail the delete's precondition instead
-// of removing an exposure that no longer drifts: the error propagates
-// for the next pass, which re-reads the current shape, finds the
-// matching NodePort the concurrent repair left, and keeps it.
+// One read of the owned Service drives both the drift decision and
+// its delete. A rewrite under that read — the uid keeps the object's
+// identity, the resourceVersion moves, and the spec is repaired onto
+// the backend the Route now selects — must fail the delete's
+// precondition instead of removing an exposure that no longer drifts;
+// the error propagates for the next pass, which re-reads the current
+// shape and keeps the matching NodePort the concurrent repair left.
 func TestLoopDriftDeleteIsPreconditionedOnTheInspectedShape(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.checkDeletePreconditions = true
@@ -1322,9 +1211,6 @@ func TestLoopDriftDeleteIsPreconditionedOnTheInspectedShape(t *testing.T) {
 		t.Fatal("setup: the owned Service was not created while the Route was admitted")
 	}
 
-	// The retarget under a failing domain read: the owned NodePort
-	// drifts, and between its inspection and the delete it is repaired
-	// onto the new backend — same uid, moved resourceVersion.
 	api.failDomainReads = true
 	changedBackend := map[string]any{
 		"apiVersion": "v1",
@@ -1356,9 +1242,6 @@ func TestLoopDriftDeleteIsPreconditionedOnTheInspectedShape(t *testing.T) {
 		}
 	}
 
-	// The delete is refused on the inspected version and the failure
-	// is named; one read of the owned Service drove both the drift
-	// decision and the deletion it preconditioned.
 	marker := api.callCount()
 	err := runPass(ctx, s)
 	if err == nil || !strings.Contains(err.Error(), "deleting the owned Service") {
@@ -1381,9 +1264,6 @@ func TestLoopDriftDeleteIsPreconditionedOnTheInspectedShape(t *testing.T) {
 		t.Fatalf("the surviving Service's selector = %v, want the repaired shape", sel)
 	}
 
-	// The next pass re-reads the current shape: the exposure matches
-	// the resolved backend, so it stands — the read's own failure
-	// propagates and nothing is written.
 	marker = api.callCount()
 	err = runPass(ctx, s)
 	if err == nil || !strings.Contains(err.Error(), "reading the domain source") {
@@ -1403,9 +1283,6 @@ func TestLoopDriftDeleteIsPreconditionedOnTheInspectedShape(t *testing.T) {
 	}
 }
 
-// A missing backend Service is a transient refusal (the Route was
-// created before its Service); the next pass after the Service lands
-// converges.
 func TestLoopMissingBackendThenConverges(t *testing.T) {
 	api, client := newFakeAPI(t)
 	api.seedIngressController("apps.example.com")

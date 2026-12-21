@@ -19,14 +19,10 @@ const testKindLibrary = "v0.33.0"
 // fabricated full 64-hex digest different from every real one.
 var kindRebuiltDigest = strings.Repeat("b", 64)
 
-// kindTestTransport serves the given notes and release listing for
-// the test library's release.
 func kindTestTransport(notes string, listing []githubRelease) *fakeTransport {
 	return &fakeTransport{files: kindFiles(notes, testKindLibrary, listing)}
 }
 
-// checkKindResult runs the kind check over one transport and fails
-// the test on a structural error, returning the classified result.
 func checkKindResult(t *testing.T, tr *fakeTransport) result {
 	t.Helper()
 	c, _ := kindTestClient(tr)
@@ -40,7 +36,7 @@ func checkKindResult(t *testing.T, tr *fakeTransport) result {
 // The fast path: the compatible release's notes list the real pinned
 // node image at its pinned digest — twice, the two places the real
 // notes name an image — and that release is the listing's newest
-// stable release. Exactly the two releases-API requests run.
+// stable release.
 func TestCheckKindCurrent(t *testing.T) {
 	tr := kindTestTransport(kindCurrentNotes(), kindCurrentListing(testKindLibrary))
 	res := checkKindResult(t, tr)
@@ -73,10 +69,6 @@ func TestCheckKindCurrent(t *testing.T) {
 	}
 }
 
-// TestCheckKindSameTagDigestDrift pins the re-publish drift: the
-// compatible release's notes listing the pinned tag at a different
-// digest is a same-tag digest change naming both digests — and only
-// that drift, because no newer release exists.
 func TestCheckKindSameTagDigestDrift(t *testing.T) {
 	_, tag, pinned, err := splitPinnedImage(config.DefaultKindNodeImage)
 	if err != nil {
@@ -98,10 +90,8 @@ func TestCheckKindSameTagDigestDrift(t *testing.T) {
 	}
 }
 
-// TestCheckKindNewerReleaseDrift pins the newer-release drift: a
-// stable kind release above the pin in the listing is reported even
-// though the pinned release's notes still match, because the library
-// and node image bump together.
+// The library and the node image bump together — a newer release is drift
+// even when the pinned release's notes still match.
 func TestCheckKindNewerReleaseDrift(t *testing.T) {
 	newer := newerThanPin(t, testKindLibrary)
 	res := checkKindResult(t, kindTestTransport(kindCurrentNotes(), []githubRelease{
@@ -133,9 +123,6 @@ func newerThanPin(t *testing.T, pin string) string {
 	return fmt.Sprintf("v%d.%d.%d", v[0], v[1]+1, v[2])
 }
 
-// TestCheckKindBothDriftKindsTogether pins the accumulation: a
-// re-published image and a newer release both report, each as its own
-// drift kind.
 func TestCheckKindBothDriftKindsTogether(t *testing.T) {
 	_, tag, _, err := splitPinnedImage(config.DefaultKindNodeImage)
 	if err != nil {
@@ -178,10 +165,6 @@ func TestCheckKindOlderLinePatchIsNotNewer(t *testing.T) {
 	}
 }
 
-// TestCheckKindUnknownOnOutage pins the outage rule: a source that
-// fails after its bounded retries is an unknown result with the
-// reason, never drift and never a failed run — and the retry budget
-// was actually spent.
 func TestCheckKindUnknownOnOutage(t *testing.T) {
 	tr := kindTestTransport(kindCurrentNotes(), kindCurrentListing(testKindLibrary))
 	tr.files[kindReleasesAPI+"/tags/"+testKindLibrary] = fakeResponse{status: 503, body: "down"}
@@ -204,10 +187,6 @@ func TestCheckKindUnknownOnOutage(t *testing.T) {
 	}
 }
 
-// TestCheckKindUnknownOnAListingFailure pins the second source's
-// outage: the pinned release's payload answering but the release
-// listing failing is an unknown result naming that stage — an
-// incomplete check never classifies as current or drifted.
 func TestCheckKindUnknownOnAListingFailure(t *testing.T) {
 	tr := kindTestTransport(kindCurrentNotes(), kindCurrentListing(testKindLibrary))
 	tr.files[releasesListingURL(kindReleasesAPI, 1)] = fakeResponse{status: 503, body: "down"}
@@ -223,13 +202,9 @@ func TestCheckKindUnknownOnAListingFailure(t *testing.T) {
 	}
 }
 
-// TestCheckKindListingWalk pins the walk behind the newest-release
-// determination: a full page is followed to the next and an empty
-// page ends the walk; a null page is refused (JSON null unmarshals
-// into a nil slice, which would end the walk early); a listing still
-// full at the page bound cannot prove a semantic maximum, so it is
-// unknown — and a listing with no stable release is unknown too,
-// never a vacuous current.
+// A null listing page unmarshals into a nil slice, which would end the
+// walk early; a listing still full at the page bound cannot prove a
+// semantic maximum.
 func TestCheckKindListingWalk(t *testing.T) {
 	v, ok := releaseTagVersion(testKindLibrary)
 	if !ok {
@@ -339,13 +314,6 @@ func fullListingPage(v [3]int) []githubRelease {
 	return page
 }
 
-// TestCheckKindUnknownOnUnexpectedShapes pins the shape rule: a
-// payload or notes body the checker cannot reduce to the reviewed
-// source's shape is unknown, never a guess. The notes cases pin the
-// token read (glued references, short digest runs, conflicting
-// references sharing a separator); the listing cases pin the walk's
-// own shape rule (a page that is not a JSON array, an entry omitting
-// the fields the determination reads).
 func TestCheckKindUnknownOnUnexpectedShapes(t *testing.T) {
 	_, tag, _, err := splitPinnedImage(config.DefaultKindNodeImage)
 	if err != nil {
@@ -481,13 +449,9 @@ func TestCheckKindUnknownOnUnexpectedShapes(t *testing.T) {
 	}
 }
 
-// TestCheckKindRefusesNonReleaseTags pins the structural side of the
-// library pin: a go.mod sigs.k8s.io/kind requirement that is not a
-// plain vX.Y.Z release tag cannot name the compatible release, so the
-// check refuses before any request exists to issue — a
-// pseudo-version pin (what `go get sigs.k8s.io/kind@main` would
-// write), a pre-release, an unprefixed, and a partial version all
-// fail the run with the policy named.
+// A pseudo-version pin (what `go get sigs.k8s.io/kind@main` would write)
+// cannot name the compatible release, so the check refuses before any
+// request.
 func TestCheckKindRefusesNonReleaseTags(t *testing.T) {
 	for _, library := range []string{
 		"v0.33",
@@ -512,9 +476,6 @@ func TestCheckKindRefusesNonReleaseTags(t *testing.T) {
 	}
 }
 
-// TestReleaseTagVersion pins the release-tag parser directly: plain
-// vX.Y.Z tags parse into comparable triples, and everything else —
-// unprefixed, partial, pre-release, and uppercase shapes — does not.
 func TestReleaseTagVersion(t *testing.T) {
 	for _, tc := range []struct {
 		tag  string
@@ -538,10 +499,6 @@ func TestReleaseTagVersion(t *testing.T) {
 	}
 }
 
-// TestSplitPinnedImage pins the pinned-image parser directly: the two
-// real enforcing constants round-trip, and every malformed shape — a
-// missing digest, a non-sha256 or short digest, a missing tag, an
-// empty name, a second @, and a tag with a slash — is refused.
 func TestSplitPinnedImage(t *testing.T) {
 	for _, ref := range []string{config.DefaultKindNodeImage, olm.DefaultConfigmapRegistryImage} {
 		name, tag, digest, err := splitPinnedImage(ref)

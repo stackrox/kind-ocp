@@ -102,7 +102,6 @@ func TestDecodeSettings(t *testing.T) {
 	})
 
 	t.Run("an override carrying the operand namespace without service-ca is kept verbatim", func(t *testing.T) {
-		// The composition only ever adds; it never removes.
 		env := envWithSettings(t, "scc-admission:\n  watchedNamespaces: [stackrox, "+serviceca.OperandNamespace+"]\n")
 		env.LayerNames = compositionWithoutServiceCA
 		s, err := decodeSettings(env)
@@ -251,12 +250,6 @@ func TestDecodeSettings(t *testing.T) {
 	})
 }
 
-// TestDedupRendersEachWatchedNamespaceOnce carries the dedup contract
-// through the whole render: a watched list with non-adjacent repeats
-// (under a service-ca composition, so the appended operand namespace
-// rides along) renders one selector entry and one namespace object per
-// name, and the registration drift check accepts the layer's own
-// render.
 func TestDedupRendersEachWatchedNamespaceOnce(t *testing.T) {
 	env := envWithSettings(t, "scc-admission:\n  watchedNamespaces: [team-b, team-a, team-b]\n")
 	env.LayerNames = []string{"node-labels", serviceca.Name, Name}
@@ -583,8 +576,6 @@ func TestTLSFingerprint(t *testing.T) {
 	if len(got) != 64 {
 		t.Fatalf("tlsFingerprint = %q, want a 64-hex-character SHA-256", got)
 	}
-	// Same content under a rebuilt map (different backing order) is
-	// the same fingerprint.
 	rebuilt := map[string][]byte{"tls.key": []byte("key"), "tls.crt": []byte("crt"), secretCAKey: []byte("ca")}
 	if tlsFingerprint(rebuilt) != got {
 		t.Error("tlsFingerprint depends on map iteration order, not just content")
@@ -601,8 +592,6 @@ func TestTLSFingerprint(t *testing.T) {
 	}
 }
 
-// fromUnstructured converts a rendered object back to its typed form
-// for field-by-field assertions.
 func fromUnstructured(t *testing.T, obj *unstructured.Unstructured, into any) {
 	t.Helper()
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj.Object, into); err != nil {

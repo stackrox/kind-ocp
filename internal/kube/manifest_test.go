@@ -130,7 +130,6 @@ func (t *replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// namespaceManifest is a minimal decodable manifest body.
 const namespaceManifest = "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: olm\n"
 
 // testFetchTimeout bounds unit-test fetches; only the timeout subtest
@@ -216,8 +215,6 @@ func TestFetchManifest(t *testing.T) {
 	})
 
 	t.Run("the timeout bounds a stalled fetch", func(t *testing.T) {
-		// A transport that never answers must not outlive the fetch's
-		// timeout.
 		tr := stallingTransport{stall: 3 * time.Second}
 		start := time.Now()
 		_, err := FetchManifest(context.Background(), tr, 50*time.Millisecond, url)
@@ -474,8 +471,6 @@ func reqURLs(reqs []*http.Request) []string {
 	return urls
 }
 
-// stallingTransport never answers, to prove the fetch timeout bounds a
-// transport that would otherwise hang forever.
 type stallingTransport struct{ stall time.Duration }
 
 func (t stallingTransport) RoundTrip(req *http.Request) (*http.Response, error) {

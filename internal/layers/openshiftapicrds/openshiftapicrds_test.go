@@ -140,7 +140,6 @@ func (t *urlTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// roundTripFunc adapts a function to http.RoundTripper.
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
@@ -196,7 +195,6 @@ func cacheEnv(t *testing.T) layers.Env {
 	}
 }
 
-// cacheDir returns the cache directory cacheEnv serves for the pin.
 func cacheDir(t *testing.T, env layers.Env) string {
 	t.Helper()
 	dir, err := env.CacheDir(ModuleCommit)
@@ -262,7 +260,6 @@ func TestLoadCRDs(t *testing.T) {
 		if _, _, err := loadCRDs(ctx, env, moduleTransport(t)); err != nil {
 			t.Fatal(err)
 		}
-		// Corrupt one cached byte — same shape, different bytes.
 		victim := CRDSources[0]
 		path := filepath.Join(cacheDir(t, env), fileName(victim.Name))
 		b, err := os.ReadFile(path)
@@ -285,8 +282,6 @@ func TestLoadCRDs(t *testing.T) {
 		if len(objs) != len(CRDSources) {
 			t.Fatalf("loaded %d objects, want %d", len(objs), len(CRDSources))
 		}
-		// Exactly the corrupt entry was refetched — never the whole
-		// cache.
 		wantURL, err := ManifestURL(ModuleCommit, victim.Path)
 		if err != nil {
 			t.Fatal(err)
@@ -294,8 +289,6 @@ func TestLoadCRDs(t *testing.T) {
 		if len(tr.requests) != 1 || tr.requests[0] != wantURL {
 			t.Errorf("refetched %v, want exactly [%s]", tr.requests, wantURL)
 		}
-		// The replacement carries the pin's bytes: a second load now
-		// verifies without fetching.
 		cold := &urlTransport{bodies: map[string][]byte{}}
 		if _, cached, err := loadCRDs(ctx, env, cold); err != nil || !cached {
 			t.Fatalf("load after replacement = (cached %v, %v), want a verifying warm cache", cached, err)
@@ -332,8 +325,6 @@ func TestLoadCRDs(t *testing.T) {
 		if len(objs) != len(CRDSources) {
 			t.Fatalf("loaded %d objects, want %d", len(objs), len(CRDSources))
 		}
-		// Exactly the oversized entry was refetched — one replacement,
-		// never the whole cache.
 		wantURL, err := ManifestURL(ModuleCommit, victim.Path)
 		if err != nil {
 			t.Fatal(err)
@@ -341,8 +332,6 @@ func TestLoadCRDs(t *testing.T) {
 		if len(tr.requests) != 1 || tr.requests[0] != wantURL {
 			t.Errorf("refetched %v, want exactly [%s]", tr.requests, wantURL)
 		}
-		// The replacement carries the pin's bytes: a second load now
-		// verifies without fetching.
 		cold := &urlTransport{bodies: map[string][]byte{}}
 		if _, cached, err := loadCRDs(ctx, env, cold); err != nil || !cached {
 			t.Fatalf("load after replacement = (cached %v, %v), want a verifying warm cache", cached, err)
@@ -391,8 +380,6 @@ func TestLoadCRDs(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "do not match the pinned digest") {
 			t.Fatalf("loadCRDs(wrong bytes served) = %v, want a digest refusal", err)
 		}
-		// Nothing was written for the refused download: the cache still
-		// has no entry, and nothing half-installed looks cached.
 		if _, err := os.Stat(filepath.Join(cacheDir(t, env), fileName(victim.Name))); !os.IsNotExist(err) {
 			t.Errorf("a file exists for the refused download: %v", err)
 		}
@@ -430,10 +417,6 @@ func TestLoadCRDs(t *testing.T) {
 		if _, _, err := loadCRDs(ctx, env, moduleTransport(t)); err != nil {
 			t.Fatal(err)
 		}
-		// Replace one cached file with a symlink to a private,
-		// caller-owned file outside the cache. The read must refuse
-		// it, and the replacement fetch must not write through the
-		// link.
 		victim := CRDSources[0]
 		path := filepath.Join(cacheDir(t, env), fileName(victim.Name))
 		outside := filepath.Join(t.TempDir(), "outside.yaml")
@@ -451,8 +434,6 @@ func TestLoadCRDs(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "symlink") {
 			t.Fatalf("loadCRDs(symlinked cache file) = %v, want a symlink refusal", err)
 		}
-		// And the file behind the link is untouched: the refusal never
-		// wrote through it.
 		got, err := os.ReadFile(outside)
 		if err != nil {
 			t.Fatal(err)
@@ -464,7 +445,6 @@ func TestLoadCRDs(t *testing.T) {
 
 	t.Run("a cache with no files at all fetches everything (nothing half-staged looks cached)", func(t *testing.T) {
 		env := cacheEnv(t)
-		// The directory exists (CacheDir created it) but holds nothing.
 		tr := moduleTransport(t)
 		objs, cached, err := loadCRDs(ctx, env, tr)
 		if err != nil {
@@ -497,8 +477,6 @@ func TestLoadCRDs(t *testing.T) {
 				t.Fatalf("concurrent cold loadCRDs %d: %v", i, err)
 			}
 		}
-		// Exactly one fetch per source: the wave must not download the
-		// pin's manifests once per cluster.
 		want := make([]string, 0, len(CRDSources))
 		for _, src := range CRDSources {
 			url, err := ManifestURL(ModuleCommit, src.Path)
@@ -514,8 +492,6 @@ func TestLoadCRDs(t *testing.T) {
 			t.Errorf("fetched %d URLs for %d concurrent cold loads, want one per source (%d):\ngot  %v\nwant %v",
 				len(got), callers, len(want), got, want)
 		}
-		// Exactly one caller performed the fetch; the rest waited and
-		// served from the cache it populated.
 		fetchers := 0
 		for _, c := range cached {
 			if !c {
@@ -664,7 +640,6 @@ func stageLocalDir(t *testing.T) string {
 	return resolved
 }
 
-// stageInto stages the 33 pinned manifests into dir.
 func stageInto(t *testing.T, dir string) string {
 	t.Helper()
 	for _, src := range CRDSources {
@@ -867,8 +842,6 @@ func TestLoadCRDsLocalManifests(t *testing.T) {
 func TestCacheLoadClassification(t *testing.T) {
 	ctx := context.Background()
 
-	// stage returns a warm cache (every entry fetched and installed
-	// from the pinned module's bytes) over its own environment.
 	stage := func(t *testing.T) crdCache {
 		t.Helper()
 		env := cacheEnv(t)
@@ -1006,9 +979,6 @@ func TestVerifyDistinguishesRealCRDsFromPlaceholders(t *testing.T) {
 			name, annotations, version)
 	}
 
-	// allRealExcept serves every CRD in the real shape — schema and
-	// marker — except the names in overrides, which get the given
-	// bodies verbatim.
 	allRealExcept := func(overrides map[string]string) map[string]string {
 		bodies := make(map[string]string, len(CRDSources))
 		for _, src := range CRDSources {

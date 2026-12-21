@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// The decision core's tests: every refusal, the host derivation, the
-// port resolution, and the rendered shapes — no I/O anywhere.
+// The decision core's tests: no I/O anywhere — the loop's tests carry
+// the I/O half.
 
 func testRoute(name string, mutate func(*route)) route {
 	r := route{}
@@ -279,10 +279,6 @@ func TestDecide(t *testing.T) {
 			svc: testService(), wantReason: reasonBackendShape,
 		},
 		{
-			// The Route's own refusal outranks the input-dependent one:
-			// a disabled backend is refused on the Route's face, before
-			// the domain read the loop no longer needs — which is what
-			// lets the loop revoke it without that read.
 			name: "a zero weight outranks a missing domain source",
 			route: testRoute("offhostless", func(r *route) {
 				r.Spec.To.Weight = int64Ptr(0)
@@ -290,9 +286,6 @@ func TestDecide(t *testing.T) {
 			svc: testService(), wantReason: reasonBackendShape,
 		},
 		{
-			// The apiserver stores the CRD's default (100) on every
-			// Route created without a weight; a present nonzero weight
-			// must not refuse.
 			name: "a stored default weight of 100 is admitted",
 			route: testRoute("defaulted", func(r *route) {
 				r.Spec.Host = "d.example.com"
@@ -302,9 +295,6 @@ func TestDecide(t *testing.T) {
 			wantPort: 80, wantTarget: intOrString{IsString: true, Str: "webhttp"},
 		},
 		{
-			// The zero-weight entry's mirror one level down: a verdict
-			// the backend's own state settles needs no domain read,
-			// which is what lets the loop revoke it without that read.
 			name:       "a missing backend outranks a missing domain source",
 			route:      testRoute("nobackendhostless", nil),
 			svc:        nil,
@@ -320,10 +310,8 @@ func TestDecide(t *testing.T) {
 			wantPort: 80, wantTarget: intOrString{IsString: true, Str: "webhttp"},
 		},
 		{
-			// A primary weighted against an alternate.
-			// The split is router behavior the shim cannot
-			// provide, so the Route is refused rather than admitted
-			// primary-only with the split silently dropped.
+			// Admitting primary-only would silently drop the split
+			// its spec promises.
 			name: "a 50/50 Route is refused: weighted splitting is router behavior",
 			route: testRoute("split", func(r *route) {
 				r.Spec.Host = "split.example.com"
@@ -395,8 +383,6 @@ func TestNoDomainRefusalNamesTheDomainSource(t *testing.T) {
 	}
 }
 
-// The edge refusal must name the termination mode it refuses, and never
-// mention anything else under spec.tls.
 func TestEdgeRefusalNamesTheTermination(t *testing.T) {
 	v := decide(testRoute("edge", func(r *route) {
 		r.Spec.TLS = &struct {
@@ -431,10 +417,6 @@ func TestProtocolRefusalNamesTheTransport(t *testing.T) {
 	}
 }
 
-// The two backend-reference refusals must name their cause: the weight
-// refusal names the field and the no-traffic contract, and the name
-// refusal names the field and the rule the name broke — a Route author
-// can act on either.
 func TestBackendShapeRefusalsNameTheirCause(t *testing.T) {
 	zero := decide(testRoute("off", func(r *route) {
 		r.Spec.Host = "off.example.com"
@@ -463,9 +445,6 @@ func TestBackendShapeRefusalsNameTheirCause(t *testing.T) {
 	}
 }
 
-// The alternateBackends refusal must name the field and the behavior
-// it cannot provide, so a Route author can act on it: remove the
-// field, or split traffic elsewhere.
 func TestAlternateBackendsRefusalNamesTheCause(t *testing.T) {
 	v := decide(testRoute("split", func(r *route) {
 		r.Spec.Host = "split.example.com"
@@ -482,10 +461,10 @@ func TestAlternateBackendsRefusalNamesTheCause(t *testing.T) {
 	}
 }
 
-// routeOnlyRefusal is decide's head: the refusals the Route's own
-// fields name, nothing that needs a cluster input. The loop resolves
-// these before any read, so the boundary itself is a pinned contract:
-// an input-dependent refusal must not become a face refusal (the loop
+// decide's head: the refusals the Route's own fields name, nothing
+// that needs a cluster input. The loop resolves these before any
+// read, so the boundary itself is a pinned contract: an
+// input-dependent refusal must not become a face refusal (the loop
 // would refuse without reading the inputs that could yet heal), nor a
 // face refusal input-dependent (a failed read could leave its
 // exposure standing).
@@ -581,12 +560,12 @@ func TestRouteOnlyRefusal(t *testing.T) {
 	}
 }
 
-// backendRefusal is decide's middle: the refusals the Route's backend
-// names, nothing that needs the domain read. The loop resolves these
-// before that read, so the boundary itself is a pinned contract: the
-// no-domain refusal must not become a backend refusal (the loop would
-// refuse a Route whose backend is fine without reading the domain that
-// could yet admit it), nor a backend refusal depend on the domain (a
+// decide's middle: the refusals the Route's backend names, nothing
+// that needs the domain read. The loop resolves these before that
+// read, so the boundary itself is a pinned contract: the no-domain
+// refusal must not become a backend refusal (the loop would refuse a
+// Route whose backend is fine without reading the domain that could
+// yet admit it), nor a backend refusal depend on the domain (a
 // failing domain read could leave its exposure standing).
 func TestBackendRefusal(t *testing.T) {
 	cases := []struct {
@@ -782,9 +761,6 @@ func TestServiceMatches(t *testing.T) {
 		{raw: map[string]any{"spec": map[string]any{"type": "NodePort", "selector": map[string]any{"app": "other"}, "ports": []any{map[string]any{"port": 80, "targetPort": "webhttp", "protocol": "TCP"}}}}},
 		{raw: map[string]any{"spec": map[string]any{"type": "NodePort", "selector": map[string]any{"app": "web"}, "ports": []any{map[string]any{"port": 8080, "targetPort": "webhttp", "protocol": "TCP"}}}}},
 		{raw: map[string]any{"spec": map[string]any{"type": "NodePort", "selector": map[string]any{"app": "web"}, "ports": []any{map[string]any{"port": 80, "targetPort": "other", "protocol": "TCP"}}}}},
-		// The transport is part of the match: a stored non-TCP port
-		// under the shim's own Service is drift the update repairs,
-		// not a settled exposure.
 		{raw: map[string]any{"spec": map[string]any{"type": "NodePort", "selector": map[string]any{"app": "web"}, "ports": []any{map[string]any{"port": 80, "targetPort": "webhttp", "protocol": "UDP"}}}}},
 		{raw: map[string]any{"spec": map[string]any{"type": "NodePort", "selector": map[string]any{"app": "web"}, "ports": []any{
 			map[string]any{"port": 80, "targetPort": "webhttp", "protocol": "TCP"}, map[string]any{"port": 443, "targetPort": 8443}}}}},
@@ -819,8 +795,6 @@ func TestStatusJSONAndMatches(t *testing.T) {
 		t.Errorf("condition = %+v, want Admitted/True with the fresh time", cond)
 	}
 
-	// The same verdict against a Route already carrying that status
-	// must be a no-op, and a status flip must refresh the time.
 	var live route
 	if err := json.Unmarshal(body, &live); err != nil {
 		t.Fatal(err)
@@ -846,8 +820,6 @@ func TestStatusJSONAndMatches(t *testing.T) {
 		t.Errorf("flipped condition = %+v, want False, the reason, and a fresh time", cond)
 	}
 
-	// A status flip that does not change the condition's status keeps
-	// the recorded transition time.
 	steady, err := statusJSON(flipped, refused, "2026-12-01T11:00:00Z")
 	if err != nil {
 		t.Fatal(err)

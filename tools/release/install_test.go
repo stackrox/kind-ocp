@@ -18,26 +18,12 @@ import (
 )
 
 // installScript is the repository-root installer the README's
-// quickstart pipes to bash. The contract it must hold is the
-// README-rework roadmap item's: platform detection over the four
-// published artifacts, newest-release resolution through the
-// releases/latest/download redirect — once, so the binary and its
-// manifest come from one release even across a mid-install rollover
-// (no API token, no gh), checksum verification against that release's
-// SHA256SUMS before anything is installed, a bin directory defaulting
-// to ~/.local/bin (created if missing, never group-writable: it is an
-// ancestor of kind-ocp's state root, whose safety checks refuse
-// group-writable ancestors) with a PATH hint when it is not on PATH,
-// --version and --bin-dir overrides, refusal — never guessing — on
-// unknown platforms, and no privilege escalation anywhere. The tests
-// run the real script under sh against a fixture release tree served
-// from localhost; the only knob they need is KIND_OCP_INSTALL_BASE,
-// the script's documented test hook.
+// quickstart pipes to bash. The tests run the real script under sh
+// against a fixture release tree served from localhost; the only
+// knob they need is KIND_OCP_INSTALL_BASE, the script's documented
+// test hook.
 const installScript = "../../install.sh"
 
-// readmeFile, readmeScriptURL, and readmePinnedVersion locate the
-// README's install examples — the quickstart's interactive pipe and
-// the CI example beside it — and the release tag that example pins.
 const (
 	readmeFile          = "../../README.md"
 	readmeScriptURL     = "https://raw.githubusercontent.com/stackrox/kind-ocp/main/install.sh"
@@ -56,9 +42,7 @@ var fixtureAssets = []string{
 // fixtureRelease serves a release tree shaped like the repository's
 // GitHub releases: one tree per tag under /releases/download/<tag>/,
 // and /releases/latest/download/<asset> redirecting to the newest
-// tag — the redirect GitHub serves for "latest". Every request path
-// is recorded so the tests can assert which artifact was fetched and
-// through which URL shape.
+// tag — the redirect GitHub serves for "latest".
 type fixtureRelease struct {
 	mu       sync.Mutex
 	requests []string
@@ -90,9 +74,8 @@ func newFixtureRelease() *fixtureRelease {
 	return f
 }
 
-// setArtifact replaces one asset's bytes in a tag's tree and rebuilds
-// that tag's manifest, so a test can serve an artifact its assertions
-// can execute.
+// setArtifact replaces one asset's bytes and keeps the tag's manifest
+// valid.
 func (f *fixtureRelease) setArtifact(tag, name string, body []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -141,27 +124,20 @@ func (f *fixtureRelease) handler() http.Handler {
 	})
 }
 
-// installResult is one completed run of the real script: the run's
-// HOME (so a test can assert where the default bin directory landed),
-// both output streams, and the run error.
+// installResult is one completed run of the real script.
 type installResult struct {
-	home   string
+	home   string // the run's HOME: the default bin dir lands under it
 	stdout string
 	stderr string
 	err    error
 }
 
-// installRun is one run of the real install.sh: the platform uname
-// reports (a shim always shadows the real uname), the script's
-// arguments, one directory prepended to PATH (empty: none), the umask
-// the run inherits (empty: the test process's own), and the contents
-// of the run's ~/.curlrc (empty: none).
 type installRun struct {
-	unameS, unameM string
+	unameS, unameM string // the platform a shim reports; the real uname is always shadowed
 	args           []string
-	pathPrepend    string
-	umask          string
-	curlrc         string
+	pathPrepend    string // empty: none
+	umask          string // empty: the test process's own
+	curlrc         string // contents of the run's ~/.curlrc; empty: none
 }
 
 func (r installRun) run(t *testing.T, base string) installResult {
@@ -209,13 +185,6 @@ func (r installRun) run(t *testing.T, base string) installResult {
 	return installResult{home: home, stdout: out.String(), stderr: errOut.String(), err: err}
 }
 
-// TestInstallScriptPlatformMapping runs the real installer for every
-// uname pair that maps to a published artifact, against a fixture
-// tree whose newest tag is v0.2.0: the mapped artifact is fetched
-// from the resolved tag's download path (the tag resolved once
-// through the latest/download redirect), checksum-verified, and
-// installed executable into --bin-dir, with the PATH hint printed for
-// a bin directory that is not on PATH.
 func TestInstallScriptPlatformMapping(t *testing.T) {
 	for _, tc := range []struct{ unameS, unameM, asset string }{
 		{"Darwin", "x86_64", "kind-ocp-darwin-amd64"},
@@ -263,10 +232,6 @@ func TestInstallScriptPlatformMapping(t *testing.T) {
 	}
 }
 
-// TestInstallScriptChecksumRefusal corrupts the artifact the run
-// requests — its bytes no longer match the SHA256SUMS served beside
-// it — and requires the refusal: a non-zero exit naming the checksum
-// mismatch, and nothing installed.
 func TestInstallScriptChecksumRefusal(t *testing.T) {
 	f := newFixtureRelease()
 	f.trees[f.latest]["kind-ocp-linux-amd64"] = []byte("tampered bytes\n")
@@ -285,11 +250,6 @@ func TestInstallScriptChecksumRefusal(t *testing.T) {
 	}
 }
 
-// TestInstallScriptVersionPinning pins an older tag with --version and
-// requires the pinned tree to be what installs, fetched directly from
-// its download path with no latest-redirect resolution — and, with no
-// --bin-dir, that the default (~/.local/bin under the run's HOME) is
-// created and used.
 func TestInstallScriptVersionPinning(t *testing.T) {
 	f := newFixtureRelease()
 	srv := httptest.NewServer(f.handler())
@@ -316,12 +276,10 @@ func TestInstallScriptVersionPinning(t *testing.T) {
 	}
 }
 
-// TestInstallScriptEmptyVersionRefused pins the refusal of an
-// explicitly empty --version value: it is a mistake (an unquoted
-// empty variable, a failed substitution), and silently resolving the
-// newest release would install something the caller did not ask for.
-// The refusal names the flag, fetches nothing, and installs nothing;
-// an absent flag still resolves latest (TestInstallScriptPlatformMapping).
+// An explicitly empty --version is a mistake (an unquoted empty
+// variable, a failed substitution), and silently resolving the newest
+// release would install something the caller did not ask for; an
+// absent flag still resolves latest (TestInstallScriptPlatformMapping).
 func TestInstallScriptEmptyVersionRefused(t *testing.T) {
 	f := newFixtureRelease()
 	srv := httptest.NewServer(f.handler())
@@ -342,11 +300,9 @@ func TestInstallScriptEmptyVersionRefused(t *testing.T) {
 	}
 }
 
-// TestInstallScriptEmptyBinDirRefused pins the refusal of an explicitly
-// empty --bin-dir value — the same explicitly-empty mistake class as
-// an empty --version. Silently falling back to the default would
-// install into a location the caller did not ask for; the refusal
-// names the flag, fetches nothing, and creates nothing.
+// The same explicitly-empty mistake class as an empty --version:
+// silently falling back to the default would install into a location
+// the caller did not ask for.
 func TestInstallScriptEmptyBinDirRefused(t *testing.T) {
 	f := newFixtureRelease()
 	srv := httptest.NewServer(f.handler())
@@ -383,10 +339,6 @@ func TestInstallScriptPathHint(t *testing.T) {
 	}
 }
 
-// TestInstallScriptRefusals requires the two guess-free refusals: an
-// unknown platform (operating system or architecture) names it and
-// fetches nothing, and an unknown argument names it and fetches
-// nothing.
 func TestInstallScriptRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -434,36 +386,26 @@ func TestInstallScriptStaticContract(t *testing.T) {
 	}
 }
 
-// readmeShBlocks returns the contents of every fenced sh block in
-// the README, in document order.
 func readmeShBlocks(t *testing.T) []string {
 	t.Helper()
 	return readmeFencedBlocks(t, readmeFile, "sh")
 }
 
 // TestReadmeCIInstallExampleFailsClosed runs the README's pinned CI
-// install example against a fixture that refuses the script fetch —
-// the script URL 404s until the branch serving it lands on main. The example must fail closed both
-// as a standalone script and composed into a CI step with commands
-// after it. A POSIX pipeline reports only the last process's status,
-// so piping the fetch can exit 0 with nothing installed, and a CI job
-// then runs a previously installed binary instead of the pin. And
-// `set -e` exempts the left side of `&&`, so a `curl … && sh …` block
-// does not stop a step with commands after it — the step runs them
-// and exits 0 after a failed fetch. The block is extracted from the
-// README so the test cannot drift from the documented text, and its
-// URL is rewritten onto the fixture only after the test proves the
-// documented URL is the one rewritten. With -f, curl exits 22 on a
-// 404 and writes no body, but mktemp has already created the output
-// file — so every regression that stops gating the invocation on
-// curl's success exits 0: the pipe form reports the empty-reading
-// shell's status, and an ungated sh runs the empty file as a no-op
-// script. Only curl's own 22 proves the gate held, and only a
+// install example against a fixture that refuses the script fetch.
+// A POSIX pipeline reports only the last process's status, so piping
+// the fetch can exit 0 with nothing installed, and a CI job then runs
+// a previously installed binary instead of the pin; `set -e`
+// likewise exempts the left side of `&&`. With -f, curl exits 22 on
+// a 404 and writes no body, but mktemp has already created the
+// output file — only curl's own 22 proves the gate held, and only a
 // follow-on command that never ran proves the step stopped. The
-// composed script runs under plain sh — no errexit to lean on, the
-// block must stop itself — and, when bash is installed, under
-// `bash -e -o pipefail -c`, the CI step shape the composition
-// failure was demonstrated in.
+// block is extracted from the README so the test cannot drift from
+// the documented text, and its URL is rewritten onto the fixture only
+// after the test proves the documented URL is the one rewritten. The
+// composed script runs under plain sh — no errexit to lean on — and,
+// when bash is installed, under `bash -e -o pipefail -c`, the CI
+// step shape the composition failure was demonstrated in.
 func TestReadmeCIInstallExampleFailsClosed(t *testing.T) {
 	f := newFixtureRelease()
 	srv := httptest.NewServer(f.handler())
@@ -489,10 +431,8 @@ func TestReadmeCIInstallExampleFailsClosed(t *testing.T) {
 	}
 	block = strings.ReplaceAll(block, readmeScriptURL, srv.URL+"/main/install.sh")
 
-	// A CI step composes the block with the commands that follow it.
 	// Each runner gets its own HOME and marker file, so one runner's
-	// follow-on cannot leak into the other's assertions — the marker
-	// must never exist after a failed fetch.
+	// follow-on cannot leak into the other's assertions.
 	type shellRunner struct {
 		name string
 		argv func(script string) []string
@@ -550,22 +490,12 @@ func TestReadmeCIInstallExampleFailsClosed(t *testing.T) {
 
 // TestReadmeCIInstallExampleRunsThePin holds the other half of the
 // CI example's contract: what a later kind-ocp in the same step runs.
-// The block installs a pinned release into ~/.local/bin, but the
-// installer cannot change its caller's PATH — a kind-ocp already on
-// the runner, preinstalled on the image or left by an earlier setup
-// step, sits earlier on PATH than the fresh install, so a bare
-// kind-ocp after the block runs the stale binary with the pin unused
-// beside it. The block's export PATH line is the fix. The test
-// extracts the block with the fail-closed test's rule, proves the
-// documented URL and pin are present, and rewrites only the URL onto
-// a fixture that serves the real install.sh beside a release tree
-// whose pinned artifact is an executable script — the pin's
-// observable effect. A decoy kind-ocp is planted on PATH ahead of the
-// install directory (which is not on PATH at all until the export
-// puts it there), a follow-on bare kind-ocp is appended, and the
-// composed script runs under plain sh: the follow-on must run the
-// pin, never the decoy. Dropping the export line from the README
-// makes the decoy win and the test fail.
+// The installer cannot change its caller's PATH, so a kind-ocp
+// already on the runner — preinstalled on the image or left by an
+// earlier setup step — sits earlier on PATH than the fresh install,
+// and a bare kind-ocp after the block runs the stale binary with the
+// pin unused beside it; the block's export PATH line is the fix.
+// Dropping it from the README makes the decoy win and the test fail.
 func TestReadmeCIInstallExampleRunsThePin(t *testing.T) {
 	f := newFixtureRelease()
 	f.setArtifact(readmePinnedVersion, "kind-ocp-linux-amd64",
@@ -626,8 +556,7 @@ func TestReadmeCIInstallExampleRunsThePin(t *testing.T) {
 	cmd := exec.Command("sh", "-c", block+"kind-ocp\n")
 	// Same isolation as installRun: KIND_OCP_INSTALL_BASE keeps the
 	// installer on the fixture, and the pinned-down PATH carries the
-	// uname shim and the decoy ahead of the ambient PATH — the
-	// install directory joins it only through the block's export.
+	// uname shim and the decoy ahead of the ambient PATH.
 	cmd.Env = append(cmd.Environ(),
 		"HOME="+home,
 		"CURL_HOME="+home,
@@ -715,10 +644,8 @@ func TestInstallScriptUmaskSafety(t *testing.T) {
 }
 
 // TestInstallScriptStagesInsideBinDir pins the staging location: the
-// private staging directory is created inside the chosen bin
-// directory, so the final mv is a same-filesystem rename — atomic,
-// all-or-nothing — and the run leaves the bin directory holding only
-// the installed binary.
+// staging directory is created inside the chosen bin directory, so
+// the final mv is a same-filesystem rename — atomic, all-or-nothing.
 func TestInstallScriptStagesInsideBinDir(t *testing.T) {
 	f := newFixtureRelease()
 	srv := httptest.NewServer(f.handler())
@@ -762,12 +689,8 @@ func TestInstallScriptStagesInsideBinDir(t *testing.T) {
 	}
 }
 
-// TestInstallScriptFailedStagingWritePreservesExisting pins the
-// failure half of the staging contract: a download that fails partway
-// (a curl shim writes a truncated artifact into staging and exits the
-// way curl does on a mid-transfer error) must leave an
-// already-installed binary untouched in content and mode, and leave
-// no staging residue.
+// The failure half of the staging contract: a download that fails
+// partway must leave an already-installed binary untouched.
 func TestInstallScriptFailedStagingWritePreservesExisting(t *testing.T) {
 	f := newFixtureRelease()
 	srv := httptest.NewServer(f.handler())
@@ -827,11 +750,9 @@ func TestInstallScriptFailedStagingWritePreservesExisting(t *testing.T) {
 	}
 }
 
-// TestInstallScriptLeavesExistingDirsAlone pins the other half of the
-// mkdir contract: directories that already exist keep their modes.
-// The installer must not chmod a user's directories — not even a
-// group-writable one, which is the user's to fix (the README's
-// prerequisites say how).
+// The other half of the mkdir contract: existing directories keep
+// their modes. The installer must not chmod a user's directories —
+// not even a group-writable one, which is the user's to fix.
 func TestInstallScriptLeavesExistingDirsAlone(t *testing.T) {
 	f := newFixtureRelease()
 	srv := httptest.NewServer(f.handler())
@@ -856,14 +777,10 @@ func TestInstallScriptLeavesExistingDirsAlone(t *testing.T) {
 	}
 }
 
-// TestInstallScriptRefusesDirectoryTarget pins the install-step
-// refusal for a directory at the destination path: mv would move the
-// artifact inside it and report success. The refusal must hold both
-// when the directory is there before the run and when it appears
-// while the artifact downloads. Either way the run exits nonzero
-// naming the directory and leaves it empty — mv preserves the
-// artifact's platform basename (kind-ocp-<os>-<arch>), so emptiness
-// is asserted, not any one name.
+// A directory at the destination path: mv would move the artifact
+// inside it and report success. The refusal leaves it empty — mv
+// preserves the artifact's platform basename, so emptiness is
+// asserted, not any one name.
 func TestInstallScriptRefusesDirectoryTarget(t *testing.T) {
 	assertRefused := func(t *testing.T, res installResult, target string) {
 		t.Helper()
@@ -913,13 +830,11 @@ func TestInstallScriptRefusesDirectoryTarget(t *testing.T) {
 	})
 }
 
-// TestInstallScriptResolvesLatestOnce proves the single-resolution
-// contract against a mid-install release rollover: the fixture flips
-// its latest pointer right after serving the first redirect, so a
-// script that followed latest per asset would fetch the binary and
-// the manifest from two different releases and fail the checksum.
-// The resolved run installs exactly the release the resolution saw,
-// with one request through latest.
+// The single-resolution contract against a mid-install release
+// rollover: the fixture flips its latest pointer right after the
+// first redirect, so a script that followed latest per asset would
+// fetch the binary and the manifest from two releases and fail the
+// checksum.
 func TestInstallScriptResolvesLatestOnce(t *testing.T) {
 	f := newFixtureRelease()
 	inner := f.handler()
@@ -959,8 +874,7 @@ func TestInstallScriptResolvesLatestOnce(t *testing.T) {
 // The probe reads the tag out of %{redirect_url}; a curl that follows
 // the redirect itself lands on the manifest body and reports an empty
 // redirect_url, failing the install. The probe's --no-location
-// overrides the config file — command-line options win — so the
-// install succeeds.
+// overrides the config file — command-line options win.
 func TestInstallScriptLatestProbeIgnoresCurlrcRedirects(t *testing.T) {
 	f := newFixtureRelease()
 	srv := httptest.NewServer(f.handler())
