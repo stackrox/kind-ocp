@@ -89,17 +89,14 @@ const (
 	specFilter  = "<shard-filter>"
 )
 
-// proofNames are the two product proofs the split design names — the
-// Compliance Operator fitness proof and the StackRox consumer proof.
-// The proofs' filter must select exactly these two, anchored, so a
+// proofNames must stay exactly the two proofs the split names: a
 // rename or a third proof is a contract change that moves this
 // table and the Makefile's PROOF_TESTS together, never a silent
 // partition drift.
 var proofNames = []string{"TestComplianceOperatorFitness", "TestStackRoxSensorRoleDiscovery"}
 
-// proofPattern is the filter value the proofs recipe must carry,
-// built from proofNames so the anchored pattern and the name list
-// cannot drift apart.
+// proofPattern is built from proofNames so the anchored pattern and
+// the name list cannot drift apart.
 var proofPattern = anchoredAlternation(proofNames)
 
 func anchoredAlternation(names []string) string {
@@ -153,18 +150,16 @@ var goTestTargets = []goTestTargetSpec{
 // target while an `if:` skips it on the nightly, or two targets
 // collapsed into one job, must be refusals naming the job — a mention
 // would pass while breaking the split the nightly exists to cover.
-// integration-tls is a worker by the same rules (budget, steps,
-// triggers) but is deliberately absent from wrapperNeeds: it is a
-// non-required lane, so the wrappers aggregate the battery without
-// it. preRun is the exact single run step a worker must run BEFORE
-// its target command (empty = no pre-step): it exists only for the
-// stale runner-image Docker Hub credential (actions/runner-images
-// #15549, 2026-12-16) and is removed with the future-work item once
-// GitHub fixes the image. Changing a job or what it runs means
-// changing this table in the same commit. goTargets are the make
-// targets whose Go deadlines the job's budget must cover — summed for
-// a plain job, and the maximum for the matrix job, whose every leg
-// runs exactly one.
+// integration-tls is a worker by the same rules but is deliberately
+// absent from wrapperNeeds: it is a non-required lane, so the
+// wrappers aggregate the battery without it. preRun is the exact
+// single run step a worker must run BEFORE its target command (empty
+// = no pre-step): it exists only for the stale runner-image Docker
+// Hub credential (actions/runner-images #15549, 2026-12-16) and is
+// removed with the future-work item once GitHub fixes the image.
+// goTargets are the make targets whose Go deadlines the job's budget
+// must cover — summed for a plain job, and the maximum for the
+// matrix job, whose every leg runs exactly one.
 const logoutPreRun = "docker logout"
 
 var workerJobs = []struct {
@@ -188,9 +183,7 @@ const coreShardName = "integration core shard ${{ matrix.shard }} (Docker)"
 // wrapperJobs own the three required contexts (ruleset 29592739):
 // each wrapper reports its context as the whole battery's verdict, so
 // no worker failure, cancellation, or unexpected skip can leave a
-// required check green or unreported. The wrappers are identical
-// except the pinned display name; changing one means changing this
-// table and the workflow together.
+// required check green or unreported.
 var wrapperJobs = []struct {
 	job     string
 	context string
@@ -270,7 +263,6 @@ type ciJobShape struct {
 	Steps           []ciStepShape    `yaml:"steps"`
 }
 
-// ciShape is the subset of a workflow document the guard asserts.
 type ciShape struct {
 	On          map[string]any        `yaml:"on"`
 	Permissions map[string]string     `yaml:"permissions"`
@@ -279,13 +271,10 @@ type ciShape struct {
 
 // expandedTarget is one pinned Makefile target as make itself expands
 // it: the deadline the anchor extracted, and — for a shard target —
-// the test names its -run alternation selects. A target the guard
-// does not pin as a go-test target expands to the zero value.
+// the test names its -run alternation selects.
 type expandedTarget struct {
-	hasGoTest bool
-	goTimeout time.Duration
-	// filterNames are the names a shard target's -run alternation
-	// selects, in written order. Empty for every other target.
+	hasGoTest   bool
+	goTimeout   time.Duration
 	filterNames []string
 }
 
@@ -341,10 +330,6 @@ func goTestSpec(target string) ([]string, bool) {
 	return nil, false
 }
 
-// validateExpandedRecipe checks one pinned target's expansion against
-// its exact token sequence: same length, same tokens, the -timeout
-// slot a positive unit-ful duration, the shard-filter slot a
-// single-quoted anchored alternation.
 func validateExpandedRecipe(target string, lines []string, spec []string) (*expandedTarget, error) {
 	if len(lines) != 1 {
 		return nil, fmt.Errorf("target %s must expand to exactly one recipe line, got %d — the guard pins one command per go-test target", target, len(lines))
@@ -410,9 +395,6 @@ func parseShardFilter(target, token string) ([]string, error) {
 	return names, nil
 }
 
-// recipeShapeError names the target, the pinned shape, and the
-// expansion that broke it — the message a contract change must carry
-// to be fixable.
 func recipeShapeError(target string, spec []string, line string) error {
 	return fmt.Errorf("target %s: the recipe must expand to exactly `%s` — got `%s`; only the -timeout value may vary, every other token is pinned", target, strings.Join(spec, " "), line)
 }
@@ -429,10 +411,8 @@ func runsGoTest(line string) bool {
 	return false
 }
 
-// parseGoDuration reads a go test -timeout spelling: time.ParseDuration
-// forms with a unit ("60m", "1h30m", "90s"). A bare integer is legal Go
-// (seconds) but reads exactly like a unit-typo, so it is refused rather
-// than guessed.
+// A bare integer is legal Go (seconds) but reads exactly like a
+// unit-typo, so it is refused rather than guessed.
 func parseGoDuration(s string) (time.Duration, error) {
 	if d, err := time.ParseDuration(s); err == nil {
 		return d, nil
@@ -569,13 +549,9 @@ func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []
 	}
 
 	// The workflow must hold exactly the seven jobs of the sharded
-	// design: four workers, each running exactly its mapped make
-	// invocation (three battery workers plus the non-required TLS
-	// lane), and three wrappers owning the required contexts. A
-	// job the guard does not know is a refusal too: every job must be
-	// one the guard validates (its budget, its steps, its triggers),
-	// so adding or renaming a job means updating these tables in the
-	// same commit, in the open.
+	// design. A job the guard does not know is a refusal too: every
+	// job must be one the guard validates, so adding or renaming a
+	// job means updating these tables in the same commit, in the open.
 	for _, w := range workerJobs {
 		if _, ok := ci.Jobs[w.job]; !ok {
 			addf("ci.yaml: job %s is missing — it must run `%s`; the split must stay wired into the workflow", w.job, w.command)
@@ -626,10 +602,6 @@ func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []
 		if job.ContinueOnError != nil {
 			addf("ci.yaml job %s: carries continue-on-error — nothing may mask a worker failure; the wrappers must be the ones to report it", w.job)
 		}
-		// Workers are independent: the wrappers alone aggregate the
-		// battery. A worker that needs another is skipped when it
-		// burns, so a red run reports less of what broke and the
-		// battery no longer runs the same tests always.
 		if len(job.Needs) > 0 {
 			addf("ci.yaml job %s: a worker must carry no `needs:` — the wrappers alone aggregate the battery, and a worker that needs another is skipped when it burns, dropping its tests from a red run; got %v", w.job, job.Needs)
 		}
@@ -645,10 +617,6 @@ func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []
 				}
 			}
 		} else if job.Strategy != nil {
-			// The matrix job is the only fan-out: one on a plain
-			// worker runs its steps once per leg, running the
-			// worker's tests twice and breaking the exact-once
-			// partition.
 			addf("ci.yaml job %s: a plain worker must carry no `strategy:` — only the shard job is a matrix, and one here runs its steps once per leg, breaking the exact-once suite partition", w.job)
 		}
 		// Every job gets an explicit integer budget, whatever it runs:
@@ -692,9 +660,6 @@ func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []
 		if mismatch {
 			continue
 		}
-		// The job's Go budget: the sum over the targets a plain job
-		// runs, the maximum over the targets a matrix leg runs (each
-		// leg runs exactly one shard).
 		goTotal := time.Duration(0)
 		for _, targetName := range w.goTargets {
 			et := expand(targetName)
@@ -720,12 +685,6 @@ func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []
 		}
 	}
 
-	// The wrappers: each owns one required context, so the guard pins
-	// its whole shape — the display name the ruleset binds, the exact
-	// three-worker needs, the two always() literals, and the one
-	// verdict step's text. A wrapper must RUN its verdict whatever the
-	// workers reported: GitHub accepts conditionally skipped required
-	// jobs, so expressing the verdict as a skip false-greens.
 	for _, wr := range wrapperJobs {
 		job, ok := ci.Jobs[wr.job]
 		if !ok {
@@ -842,11 +801,9 @@ func knownIntegrationTests(t *testing.T) map[string]bool {
 
 // readPlacedWorkflow returns the workflow bytes a contract guard
 // validates: the placed file, the one GitHub runs. Any entry at the
-// pre-placement authoring path — a file, a directory, even a
-// dangling symlink, which a read would report as absence — is a
-// refusal naming both paths, whether the placed file exists or not:
-// the placement git mv removed the staging copy, so an entry there
-// now is a leftover or a reappearance that must never silently
+// staging path — a file, a directory, even a dangling symlink, which
+// a read would report as absence — is a refusal naming both paths,
+// whether the placed file exists or not: it must never silently
 // shadow the live workflow. The probe is os.Lstat, so only a clean
 // ErrNotExist falls through; any other lookup error is the same
 // refusal, also naming both paths. Neither file present is an error
@@ -1075,9 +1032,8 @@ const mutationWorkers = `  lint-unit:
       - run: make integration-tls
 `
 
-// wrapperFixture renders one wrapper job for the workflow fixture,
-// verbatim in the shape the guard pins, so the fixture cannot drift
-// from verdictStepRun.
+// wrapperFixture renders one wrapper job embedding verdictStepRun
+// verbatim, so the fixture cannot drift from it.
 func wrapperFixture(job, context string) string {
 	return fmt.Sprintf(`  %s:
     name: %s
@@ -1180,7 +1136,6 @@ func TestCIContractMutations(t *testing.T) {
 		{name: "shard -run dropped from the recipe", mk: strings.Replace(mutationMakefile, " -run '$(SHARD_1_TESTS)'", "", 1), want: "target integration-core-1: the recipe must expand to exactly"},
 		{name: "an empty shard", mk: strings.Replace(mutationMakefile, "-run '$(SHARD_3_TESTS)'", "-run ''", 1), want: "the -run filter is empty"},
 		{name: "proofs filter diverges from the pinned pattern", mk: strings.Replace(mutationMakefile, "-run '$(PROOF_TESTS)'", "-run '^TestOther$$'", 1), want: "target integration-proofs: the recipe must expand to exactly"},
-		// The shard partition.
 		{name: "a test in two shards", mk: strings.Replace(mutationMakefile, "SHARD_2_TESTS := ", "SHARD_2_TESTS := ^TestShardFour$$|", 1), want: "is assigned to both"},
 		{name: "a test in no shard", mk: strings.Replace(mutationMakefile, "|^TestShardTwoB$$", "", 1), want: "is in no shard"},
 		{name: "a shard naming no real test", mk: strings.Replace(mutationMakefile, "^TestShardThree$$", "^TestNoSuchTest$$", 1), want: "which is no test in this package"},

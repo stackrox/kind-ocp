@@ -41,8 +41,8 @@ Cross-run variance is bounded: between nightlies 50580021703 and
 
 ## The balance: seven shards
 
-No single test bounds the shard count: the 961 s red machine-config
-override now refuses at plan time (0.4 s), and the heaviest test is
+No single test bounds the shard count: the red machine-config
+override refuses at plan time (0.4 s), and the heaviest test is
 the air-gap full-profile create at 459.6 s.
 
 Longest-processing-time over the measured durations — sort
@@ -217,12 +217,11 @@ The slowest shard carries ~8.3 m of content (8.5 m cross-run view)
 plus ~1.2 m of job overhead (checkout, setup-go, compile, teardown)
 and the cold-start allowance: expected ~10 m, upper ~14 m of wall.
 The proofs (15.5 m) finish above every shard, so they bound the
-battery: expected ~16 m, upper ~19 m, against the four-shard
-battery's expected ~19 m. These are estimates over measured content;
-a single test's hosted variance can move a run past them — the
-recorded proof run took 19 m on one shard and 25 m 08 s on the
-battery, the head run 15 m 44 s (both in the worklog). The release
-guard's unmeasured duration sits outside them. The three
+battery: expected ~16 m, upper ~19 m. These are estimates over
+measured content; a single test's hosted variance can move a run
+past them — run 50895051255 took 19 m on one shard and 25 m 08 s
+on the battery, run 50900401300 15 m 44 s (both in the worklog).
+The release guard's unmeasured duration sits outside them. The three
 contexts report together at battery end, so merge latency drops with
 the battery; the proofs cap further gains — the long pole a faster
 core cannot move.

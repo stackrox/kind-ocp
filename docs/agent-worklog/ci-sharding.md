@@ -3,6 +3,49 @@
 Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 (§19). This file records the change events.
 
+## 2026-12-21 — concise P1: the commentary sweep's cuts re-applied to the folded contract file (run_00mxxp038n_a7ebc631d1be, branch ci-core-reshard)
+
+**Status:** Committed on the round branch; PR #52 moves to the new
+head. Concise P1 on the gate cycle: the main fold (492e587) resolved
+test/integration/ci_contract_test.go to the branch's pre-sweep-derived
+version, and 4860d4d's re-application of PR #51's cuts was partial —
+every divergent comment block matched the pre-sweep text. This commit
+restores main's swept wording for the blocks the gate enumerated:
+what-narrating docs on readable code, comments duplicating their own
+addf messages or the tables they sit beside, and the placement-history
+sentence in readPlacedWorkflow (main states the timeless shadow
+hazard). The round's re-anchors stay untouched — the 21 m floor
+comment and diagnostic, the seven-shard counts, the verdict echo,
+the matrix literals, the mutation fixtures, and the test-invariant
+doc pins.
+
+### What
+- test/integration/ci_contract_test.go: main's wording restored for
+  the proofNames, proofPattern, workerJobs, wrapperJobs,
+  expandedTarget, checkCIContract workflow-jobs, readPlacedWorkflow,
+  and wrapperFixture doc blocks; the ciShape and
+  validateExpandedRecipe/recipeShapeError doc comments, the
+  parseGoDuration first sentence, the expandedTarget field comment,
+  the needs/strategy/go-budget/wrapper-loop comments, and the
+  "The shard partition." label dropped — main has none of them.
+- docs/design/ci-sharding.md (concise P3 folded in): the four-shard
+  comparison clause dropped — the merge-latency sentence beside it
+  carries the why; the round-relative "recorded proof run"/"head run"
+  referents name runs 50895051255 and 50900401300; the 961 s
+  duration naming of the machine-config override dropped.
+
+### Testing / verification
+- `make test` green; `make lint` 0 issues; gofmt clean;
+  `go vet ./...` and `go vet -tags integration ./...` clean;
+  `go build -tags integration ./...` green.
+- `go test -tags integration -run 'TestCIContractHolds|
+  TestPlacedWorkflowResolutionPaths|TestCIContractMutations'` green,
+  57/57 mutation subtests — comment-only change: the fixtures pin
+  workflow and Makefile strings, not this file's comments.
+
+### Follow-ups
+- None for this round.
+
 ## 2026-12-21 — review P1 fix: the shard content floor stays 21 m (run_00mxxp038n_a7ebc631d1be, branch ci-core-reshard)
 
 **Status:** Committed on the round branch; PR #52 moves to the new
