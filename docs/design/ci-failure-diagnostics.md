@@ -24,14 +24,14 @@ backstop.
 | job | runs | Go deadline | job timeout-minutes |
 |---|---|---|---|
 | lint-unit | `make build test` | 10m (explicit default, per package) | 15 |
-| core-shard (×4) | `make integration-core-N` | 30m | 35 |
+| core-shard (×7) | `make integration-core-N` | 30m | 35 |
 | integration-proofs | `make integration-proofs` | 150m | 155 |
 | lint-verdict, core-verdict, proofs-verdict | the battery verdict, no go test | — | 5 |
 
-The core row is §19's: the measured 63.7 m serial share now runs as
-four ~16 m shards, each on a 30 m Go deadline under a 35 m job
-budget, with three wrapper jobs (5 m each, no go test) reporting the
-battery verdict. The proofs' 150 m is sized by the local worst case,
+The core row is §19's: the measured 57.2 m serial share now runs as
+seven shards of 8.1–8.3 m of content, each on a 30 m Go deadline
+under a 35 m job budget, with three wrapper jobs (5 m each, no go
+test) reporting the battery verdict. The proofs' 150 m is sized by the local worst case,
 not the hosted number: the StackRox proof alone is budgeted 120 m
 locally. `make integration` (the full local suite, one binary) keeps
 its 180 m; CI does not run it. Retune a budget only with a recorded
@@ -41,7 +41,7 @@ contract test refuses any other shape.
 ### The proof split
 
 (§19 supersedes the core half of this split: the core now runs as
-four shard targets with parsed `-run` filters, and the wrappers §19
+seven shard targets with parsed `-run` filters, and the wrappers §19
 adds are the one sanctioned `if:` carriers — a pinned `always()`,
 since a wrapper must run its verdict even when a worker fails.
 Everything below still describes the proofs' half and the partition

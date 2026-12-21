@@ -3,6 +3,235 @@
 Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 (§19). This file records the change events.
 
+## 2026-12-21 — concise P1: the commentary sweep's cuts re-applied to the folded contract file (run_00mxxp038n_a7ebc631d1be, branch ci-core-reshard)
+
+**Status:** Committed on the round branch; PR #52 moves to the new
+head. Concise P1 on the gate cycle: the main fold (492e587) resolved
+test/integration/ci_contract_test.go to the branch's pre-sweep-derived
+version, and 4860d4d's re-application of PR #51's cuts was partial —
+every divergent comment block matched the pre-sweep text. This commit
+restores main's swept wording for the blocks the gate enumerated:
+what-narrating docs on readable code, comments duplicating their own
+addf messages or the tables they sit beside, and the placement-history
+sentence in readPlacedWorkflow (main states the timeless shadow
+hazard). The round's re-anchors stay untouched — the 21 m floor
+comment and diagnostic, the seven-shard counts, the verdict echo,
+the matrix literals, the mutation fixtures, and the test-invariant
+doc pins.
+
+### What
+- test/integration/ci_contract_test.go: main's wording restored for
+  the proofNames, proofPattern, workerJobs, wrapperJobs,
+  expandedTarget, checkCIContract workflow-jobs, readPlacedWorkflow,
+  and wrapperFixture doc blocks; the ciShape and
+  validateExpandedRecipe/recipeShapeError doc comments, the
+  parseGoDuration first sentence, the expandedTarget field comment,
+  the needs/strategy/go-budget/wrapper-loop comments, and the
+  "The shard partition." label dropped — main has none of them.
+- docs/design/ci-sharding.md (concise P3 folded in): the four-shard
+  comparison clause dropped — the merge-latency sentence beside it
+  carries the why; the round-relative "recorded proof run"/"head run"
+  referents name runs 50895051255 and 50900401300; the 961 s
+  duration naming of the machine-config override dropped.
+
+### Testing / verification
+- `make test` green; `make lint` 0 issues; gofmt clean;
+  `go vet ./...` and `go vet -tags integration ./...` clean;
+  `go build -tags integration ./...` green.
+- `go test -tags integration -run 'TestCIContractHolds|
+  TestPlacedWorkflowResolutionPaths|TestCIContractMutations'` green,
+  57/57 mutation subtests — comment-only change: the fixtures pin
+  workflow and Makefile strings, not this file's comments.
+
+### Follow-ups
+- None for this round.
+
+## 2026-12-21 — review P1 fix: the shard content floor stays 21 m (run_00mxxp038n_a7ebc631d1be, branch ci-core-reshard)
+
+**Status:** Committed on the round branch; PR #52 moves to the new
+head. Review P1 on the round close: the 13 m floor (fe5238b, set
+from the re-derived ~8.5 m content bound) admitted a 15 m shard-6 Go
+deadline — 15 m clears the headroom rule under a 35 m job budget —
+but hosted run 50895051255 spent 1069.142 s in Go on that shard,
+green; its two serial machine-config tests alone ran 1019.79 s. A
+deadline that would cut off a known green run greens nothing, so the
+floor returns to its pre-reshard 21 m, which no live budget touches
+(30 m Go deadline under a 35 m job); the reshard changes no workflow
+budget.
+
+### What
+- test/integration/ci_contract_test.go:
+  `shardContentFloorMinutes` 13 → 21, its comment and the floor
+  diagnostic re-derived from the hosted green-run evidence instead
+  of the content bound; the floor mutation now sets shard 6 to
+  15 m — the exact deadline the 13 m floor let through, headroom
+  intact, so the case proves the floor is the check that bites.
+- Makefile, docs/design/ci-sharding.md, docs/PLAN.md round item:
+  the 13 m floor references aligned to 21 m.
+- docs/design/ci-sharding.md: the wall-clock section distinguishes
+  its estimates from the recorded actuals (proof run 19 m shard /
+  25 m 08 s battery vs head run 15 m 44 s — review P2); the
+  staged-placement section drops its derived-number restatement
+  (concise P3). The round entry below links the head run
+  50900401300 beside the proof run.
+
+### Testing / verification
+- `go test ./test/integration/ -run 'TestCIContractHolds|
+  TestCIContractMutations'` green: the holds check validates the
+  placed seven-shard workflow against the real Makefile (30 m shard
+  deadlines clear the 21 m floor), and all 57 mutation subtests
+  refuse their breaks — the re-anchored floor case refuses its
+  15 m shard-6 deadline on the floor alone.
+- `make build test` green; `go vet ./...` and
+  `go vet -tags integration ./...` clean; `make lint` 0 issues;
+  gofmt clean.
+- Hosted on the new head: run 50905548016 (b71df46, `pull_request`
+  on draft PR #52) green — 13/13 job instances, wall 16 m 32 s
+  (21:40:03Z → 21:56:35Z). lint-unit 161 s runs the new floor and
+  its mutation case; the shard legs wall 6 m 21 s – 16 m 13 s with
+  shard 6 at 9 m 51 s, the proofs 14 m 03 s — the long pole moved
+  to shard 7 this run, the per-run variance the records state.
+
+### Follow-ups
+- None for this round.
+
+## 2026-12-21 — integration-core rebalance: 4 → 7 shards (run_00mxxd725k, branch ci-core-reshard)
+
+**Status:** Closed out as draft PR #52 — opened on the gate-approved
+head plus the review-correction docs commit (985a586), never marked
+ready, never merged by this round; the merge turn is the
+orchestrator's. The orchestrator placed the staged `ci.yaml.staged`
+byte-identical into `.github/workflows/` mid-verify; the placement
+commit carries the placed workflow with the commentary-gate folds.
+Main is folded at the branch head: 492e587 merges fba95d4 (PR #51,
+the commentary sweep). On the folded head verify and concise
+approved; review's P1 — the 13 m floor admitted a 15 m shard
+deadline a green hosted run already exceeded — is folded in as the
+entry above, and the cycle re-runs from that head. The hosted green
+proof is recorded below.
+
+### What
+- Makefile: `SHARD_1..7_TESTS` (LPT over nightly 50727352225's 60
+  per-test durations, 57.2 m of content), `integration-core-1..7`
+  targets, `.PHONY`, and the header re-derived (worst-shard content
+  8.5 m cross-run, cold-start costs, the 13 m floor, the
+  least-loaded rule for new tests).
+- test/integration/ci_contract_test.go: `shardTargets` 4 → 7,
+  `shardContentFloorMinutes` 21 → 13 (cross-run worst 8.48 m plus the
+  4 m cold-start allowance), the `verdictStepRun` echo "all seven
+  core shards", the matrix diagnostic re-anchored, and the mutation
+  fixtures rebuilt (`SHARD_5..7` patterns, TestShardFive/Six/Seven,
+  "an eighth matrix value"). Comment blocks the commentary sweep
+  already rewrites are taken at the sweep's wording, so the main fold
+  stays trivial.
+- `ci.yaml.staged` (repo root, untracked): byte-identical to the
+  placed `.github/workflows/ci.yaml`. Against the old four-shard
+  workflow its five changed spots are the matrix [1..7], the three
+  count-worded comments (header, core-shard, integration-proofs),
+  and the verdict echo.
+- Stale count claims: docs/PLAN.md CI-cadence row plus the new §7
+  round item; docs/design/ci-sharding.md (measurement, balance,
+  budgets, concurrency/wall clock, staged placement, per-test
+  assignment table); docs/design/ci-failure-diagnostics.md;
+  lifecycle_test.go's package comment.
+
+### Why
+The 4-shard balance was shaped around a 961 s test that now refuses
+at plan time (0.4 s), leaving shard 1 at 9.4 m of wall while shards
+2–4 ran 16–19 m (nightly 50727352225: 563/1038/952/1132 s). Seven is
+the smallest count whose worst shard meets the ~10 m per-shard wall
+bar with margin: six balances at 9.67 m of content ≈ 10.9 m of wall
+before pull variance adds minutes; eight buys 0.6 m for one more
+runner per PR.
+
+### How
+LPT (sort descending, equal-duration tests keeping measurement
+order; fill the least-loaded, ties to the lowest shard) over run
+50727352225's durations, cross-checked by evaluating
+the same partition on run 50580021703's durations for the 54 tests
+the two runs share. TestOLMDigestMapCoversLatestReleasedTag (PR #49,
+landed after the measured run) has no duration — a network-bound
+release-side guard, no Docker — and lands in the least-loaded shard
+(4). The deadline hierarchy keeps `-timeout 30m` under
+`timeout-minutes` 35; the floor constant moves to 13 m, above the
+re-derived content bound and far under the Go deadline.
+
+Per-shard content (seconds; run-A = 50727352225, run-B view =
+50580021703 durations where present, run-A for the six it predates):
+
+| shard | tests | run-A | run-B view |
+|---|---:|---:|---:|
+| 1 | 2 | 490.62 | 490.62 |
+| 2 | 4 | 495.65 | 508.52 |
+| 3 | 5 | 496.21 | 468.42 |
+| 4 | 31 | 487.80 | 485.28 |
+| 5 | 5 | 488.68 | 487.00 |
+| 6 | 8 | 488.01 | 494.01 |
+| 7 | 6 | 488.02 | 481.34 |
+
+Caps: max 496.21 s run-A (≤ 510), max 508.52 s run-B view (≤ 525).
+
+### Testing / verification
+- Post-placement, commentary folds in (umask 0022): `make test` green
+  — every package ok, TestCIContractHolds validating the placed
+  seven-shard matrix against the real Makefile, all 57 mutation
+  subtests refusing their breaks — `make lint` 0 issues, gofmt clean,
+  `go vet` untagged and `-tags integration` clean, `go build` green.
+- The verify node re-derived both nightlies' per-test durations from
+  the live `gh` logs and recomputed the balance and partition
+  independently: identical to the tables above.
+- Pre-placement: TestCIContractMutations green (every case refuses
+  its break); TestSelfTestContractHolds/Mutations and
+  TestPlacedWorkflowResolutionPaths green; TestCIContractHolds red
+  with exactly the four placement-pending violations (matrix values,
+  verdict echo × 3) and no Makefile-side violation — the partition
+  (union of shards plus proofs = all 63 package tests, pairwise
+  disjoint, no shard empty) passes against the real Makefile.
+- A scratch probe ran the full contract check against the staged
+  bytes: the only violation was the probe's own phantom test name,
+  so the staged workflow satisfies every invariant and placement
+  will go green (probe preserved at
+  /tmp/opencode/staged-scratch-verify_test.go).
+- `make -n integration-core-N` expands to the pinned one-line recipe
+  for all seven shards; gofmt clean; `go vet` untagged and
+  `-tags integration` clean; `go build ./...` green.
+- Balance recomputed independently from the measurement files
+  (/tmp/opencode/lpt.py cross-check): same partition, same sums.
+
+### Hosted proof — run 50895051255 on PR #52
+
+Green, `pull_request` on draft PR #52 at 985a586:
+https://github.com/stackrox/kind-ocp/actions/runs/50895051255.
+All 13 job instances green — nine battery workers (lint, seven
+shard legs, proofs) plus the TLS lane and the three wrappers — wall
+clock 25 m 08 s (20:45:06Z createdAt → 21:10:14Z final job
+completed_at). The three required contexts report SUCCESS at the
+head SHA beside the ten worker checks.
+
+All seven shard legs started together, 20:45:12–20:45:14Z — inside
+2 s, far inside the ~1 m bar. Per-job walls: shard 1 8 m 42 s,
+shard 2 9 m 59 s, shard 3 8 m 57 s, shard 4 9 m 31 s, shard 5
+9 m 04 s, shard 6 19 m 00 s, shard 7 9 m 48 s; lint-unit 2 m 29 s;
+integration-tls 16 s; integration-proofs 24 m 50 s; the wrappers
+2–3 s each, reporting after every worker.
+
+Six of seven legs sit on the ~10 m bar. Shard 6's 19 m is one
+test's variance, not the balance: TestMachineConfigLayer ran
+739.90 s against 195.15 s measured (223.29 s cross-run view) — the
+MCO rollout-wait behavior — and the leg's `ok` line is 1069.142 s
+against 488.01 s of measured content, far under the 30 m Go
+deadline. The proofs bound the battery as the design states:
+TestStackRoxSensorRoleDiscovery ran 1004.49 s against the 563.06 s
+cross-run max (`ok` 1422.358 s), so the battery wall is the proofs'
+variance; the rebalanced core itself walls at ~9–10 m a leg. The
+head run 50900401300 (6437f45) is the estimate side confirmed:
+13/13 green, wall 15 m 44 s with the proofs at 15 m 28 s, per-leg
+walls 6 m 38 s – 14 m 34 s — the long pole moves between runs; the
+battery is bounded by the proofs either way.
+
+### Follow-ups
+- None for this round.
+
 ## 2026-12-16 — force-cancel probe: the wrappers never report, merging blocked by the unsatisfied ruleset (run_00mxq4lkp9_69590fc958de, branch ci-parallel)
 
 **Status:** Committed on the round branch. Review P1 on the prior

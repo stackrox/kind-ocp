@@ -59,14 +59,13 @@ const (
 	jobHeadroomMinutes = 5
 
 	// shardContentFloorMinutes is the minimum Go deadline a core
-	// shard target may carry: the cross-run worst shard content
-	// (16.84 m, runs 49757584125 and 49688400819) plus the
-	// cold-start allowance a serial run never paid (the ~1 m
-	// node-image pull every shard makes, plus up to 3 m of re-pulled
-	// layer families where its tests overlap another leg's) — 21 m.
-	// A deadline under its own content greens nothing: the shard
-	// would die mid-content on every red-leaning run while its job
-	// budget cleared the headroom rule.
+	// shard target may carry. The balance targets ~8.5 m of content
+	// per shard, but a green hosted run already paid more in Go:
+	// run 50895051255's shard 6 ran 1069 s (17.8 m), its two serial
+	// machine-config tests alone 1020 s — per-test durations move
+	// between hosted runs. A deadline that would cut off a known
+	// green run greens nothing, so the floor stays at 21 m, which
+	// every live budget clears (30 m Go deadline, 35 m job).
 	shardContentFloorMinutes = 21
 
 	// alwaysIf is the one sanctioned `if:` literal: every wrapper
@@ -108,12 +107,12 @@ func anchoredAlternation(names []string) string {
 	return strings.Join(anchored, "|")
 }
 
-// shardTargets are the four Makefile targets the core-shard matrix
+// shardTargets are the seven Makefile targets the core-shard matrix
 // legs run, one shard each, in shard-number order. The guard pins the
 // count and the names: re-sharding to another count is a contract
 // change that moves this list, the workflow's matrix, and the
 // Makefile together.
-var shardTargets = []string{"integration-core-1", "integration-core-2", "integration-core-3", "integration-core-4"}
+var shardTargets = []string{"integration-core-1", "integration-core-2", "integration-core-3", "integration-core-4", "integration-core-5", "integration-core-6", "integration-core-7"}
 
 // shardSpec is the pinned shape every shard target expands to: the
 // same token spine as the proofs' recipe, with the -run filter as the
@@ -137,11 +136,12 @@ var goTestTargets = []goTestTargetSpec{
 	{shardTargets[1], shardSpec},
 	{shardTargets[2], shardSpec},
 	{shardTargets[3], shardSpec},
+	{shardTargets[4], shardSpec},
+	{shardTargets[5], shardSpec},
+	{shardTargets[6], shardSpec},
 	{proofsTarget, []string{"go", "test", "-tags", "integration", "-count=1", "-v", "-timeout", specTimeout, "-run", "'" + proofPattern + "'", "./test/integration/..."}},
 	{"integration-tls", []string{"go", "test", "-tags", "integration", "-count=1", "-v", "-timeout", specTimeout, "./internal/provider/kind"}},
 }
-
-const logoutPreRun = "docker logout"
 
 // workerJobs is the fixed job-to-command mapping the workflow must
 // hold: the jobs that run the battery's make invocations, each
@@ -160,6 +160,8 @@ const logoutPreRun = "docker logout"
 // goTargets are the make targets whose Go deadlines the job's budget
 // must cover — summed for a plain job, and the maximum for the
 // matrix job, whose every leg runs exactly one.
+const logoutPreRun = "docker logout"
+
 var workerJobs = []struct {
 	job       string
 	command   string
@@ -199,7 +201,7 @@ var wrapperNeeds = []string{"lint-unit", coreShardJob, "integration-proofs"}
 // verdictStepRun is the one verdict step every wrapper runs, pinned
 // verbatim: it fails unless every worker's aggregate result is
 // exactly success. The results are GitHub's own needs.* aggregates
-// (for the matrix, over all four legs) — never a matrix output, a
+// (for the matrix, over all seven legs) — never a matrix output, a
 // last-written output being no proof of anything. `failure`,
 // `cancelled`, and `skipped` all fail it: the empty-selection
 // allowance is deliberately absent because sharding always runs all
@@ -216,7 +218,7 @@ if [ "${{ needs.integration-proofs.result }}" != "success" ]; then
   echo "battery red: the integration proofs worker reported ${{ needs.integration-proofs.result }}" >&2
   exit 1
 fi
-echo "battery green: lint and unit tests, all four core shards, both product proofs"
+echo "battery green: lint and unit tests, all seven core shards, both product proofs"
 `
 
 // ciStepShape is the subset of a workflow step the guard asserts. If
@@ -397,6 +399,8 @@ func recipeShapeError(target string, spec []string, line string) error {
 	return fmt.Errorf("target %s: the recipe must expand to exactly `%s` — got `%s`; only the -timeout value may vary, every other token is pinned", target, strings.Join(spec, " "), line)
 }
 
+// runsGoTest reports whether a recipe line invokes go test anywhere in
+// it — as the command or behind a shell tail (`… && go test …`).
 func runsGoTest(line string) bool {
 	fields := strings.Fields(line)
 	for i := 0; i+1 < len(fields); i++ {
@@ -426,7 +430,9 @@ func firstStderrLine(b []byte) string {
 }
 
 // checkCIContract asserts the whole contract, returning every
-// violation it finds.
+// violation it finds. knownTests is the test-name oracle the
+// partition is checked against: the real-files test passes the
+// package's own tests, the mutation test the fixture's names.
 func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []string {
 	var violations []string
 	addf := func(format string, args ...any) {
@@ -485,7 +491,7 @@ func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []
 		addf("ci.yaml permissions: the workflow-level grant must be exactly contents: read, got %v", ci.Permissions)
 	}
 
-	// The suite partition: the four shard targets plus the proofs must
+	// The suite partition: the seven shard targets plus the proofs must
 	// be this package's whole test set, each test in exactly one
 	// place. The guard reads the shard contents from the recipes make
 	// expands — never a pinned table — so re-balancing edits the
@@ -505,7 +511,7 @@ func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []
 			assignedTo[name] = append(assignedTo[name], fmt.Sprintf("shard %d", i+1))
 		}
 		if et.goTimeout < time.Duration(shardContentFloorMinutes)*time.Minute {
-			addf("Makefile: shard %d (%s): the go test -timeout %s is under the %d m shard content floor — the cross-run worst shard content (16.84 m) plus the cold-start allowance a serial run never paid; a deadline under its own content greens nothing", i+1, target, et.goTimeout, shardContentFloorMinutes)
+			addf("Makefile: shard %d (%s): the go test -timeout %s is under the %d m shard content floor — a green hosted run already spent 1069 s (17.8 m) in Go on one shard (run 50895051255); a deadline that would cut off a green run greens nothing", i+1, target, et.goTimeout, shardContentFloorMinutes)
 		}
 	}
 	if expand(proofsTarget) == nil {
@@ -539,7 +545,7 @@ func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []
 	}
 	sort.Strings(unassigned)
 	for _, name := range unassigned {
-		addf("Makefile: %s is in no shard — union over the four shards plus the proofs must be every test in the package; new tests land in the least-loaded shard", name)
+		addf("Makefile: %s is in no shard — union over the seven shards plus the proofs must be every test in the package; new tests land in the least-loaded shard", name)
 	}
 
 	// The workflow must hold exactly the seven jobs of the sharded
@@ -607,7 +613,7 @@ func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []
 					addf("ci.yaml job %s: strategy.fail-fast must be `false` — the default true cancels the other legs on the first failure, and a red battery must report every failing shard", w.job)
 				}
 				if !isShardMatrix(job.Strategy.Matrix) {
-					addf("ci.yaml job %s: the matrix must be exactly one key `shard` with the values [1 2 3 4] — a dropped value strands a shard's tests, a fifth names a target that need not exist, and an exclude entry removes a leg without changing the list; got %v", w.job, job.Strategy.Matrix)
+					addf("ci.yaml job %s: the matrix must be exactly one key `shard` with the values [1 2 3 4 5 6 7] — a dropped value strands a shard's tests, an eighth names a target that need not exist, and an exclude entry removes a leg without changing the list; got %v", w.job, job.Strategy.Matrix)
 				}
 			}
 		} else if job.Strategy != nil {
@@ -744,6 +750,9 @@ func sameMembers(a, b []string) bool {
 	return true
 }
 
+// isShardMatrix reports whether the decoded matrix is exactly one
+// key, shard, whose values are the shard numbers 1..N — no exclusions
+// removing a leg, no extra keys adding one.
 func isShardMatrix(matrix map[string]any) bool {
 	if len(matrix) != 1 {
 		return false
@@ -827,6 +836,10 @@ func requireMake(t *testing.T) {
 	}
 }
 
+// TestCIContractHolds pins the CI configuration — the placed workflow
+// readPlacedWorkflow returns and the real Makefile, expanded by make
+// itself — to the deadline hierarchy, the proof split, and the
+// state-root upload ban.
 func TestCIContractHolds(t *testing.T) {
 	requireMake(t)
 	ciBody, err := readPlacedWorkflow(stagedWorkflowPath, placedWorkflowPath)
@@ -838,6 +851,15 @@ func TestCIContractHolds(t *testing.T) {
 	}
 }
 
+// TestPlacedWorkflowResolutionPaths pins the placed-file-only
+// resolution — readPlacedWorkflow, shared by both workflow guards —
+// against temp directories instead of the repository's real files: a
+// staging copy is a refusal naming both paths whether the placed
+// file exists (the shadow shape) or not, the placed file alone
+// serves, and neither present fails the same way. The staging probe
+// is pinned beyond a plain file: a dangling symlink (a read would
+// report absence) and a directory are refusals too — only a missing
+// entry falls through.
 func TestPlacedWorkflowResolutionPaths(t *testing.T) {
 	dir := t.TempDir()
 	staged := filepath.Join(dir, "workflow-staging.yaml")
@@ -900,16 +922,16 @@ func TestPlacedWorkflowResolutionPaths(t *testing.T) {
 }
 
 // mutationMakefile is the smallest Makefile in the real file's shape:
-// the seven go-test targets with the guard's pinned recipes, the
-// pinned proof pattern and four synthetic shard patterns, and the
-// build target a lint job runs. The shard names are fixture-local on
-// purpose: the partition check runs against whatever known-tests
-// oracle the caller passes, so this fixture never goes stale when the
-// real package gains a test — only mutationKnown below must list what
-// it names.
+// every go-test target the guard pins, with the pinned proof pattern
+// and seven synthetic shard patterns (make-escaped: $$ expands to $),
+// and the build target a lint job runs. The shard names are
+// fixture-local on purpose: the partition check runs against
+// whatever known-tests oracle the caller passes, so this fixture
+// never goes stale when the real package gains a test — only
+// mutationKnown below must list what it names.
 var mutationMakefile = `GO ?= go
 
-.PHONY: build test integration integration-core-1 integration-core-2 integration-core-3 integration-core-4 integration-proofs integration-tls
+.PHONY: build test integration integration-core-1 integration-core-2 integration-core-3 integration-core-4 integration-core-5 integration-core-6 integration-core-7 integration-proofs integration-tls
 
 build:
 	$(GO) build -o bin/x ./cmd/x
@@ -926,6 +948,9 @@ SHARD_1_TESTS := ` + makeEscape(anchoredAlternation([]string{"TestShardOne"})) +
 SHARD_2_TESTS := ` + makeEscape(anchoredAlternation([]string{"TestShardTwoA", "TestShardTwoB"})) + `
 SHARD_3_TESTS := ` + makeEscape(anchoredAlternation([]string{"TestShardThree"})) + `
 SHARD_4_TESTS := ` + makeEscape(anchoredAlternation([]string{"TestShardFour"})) + `
+SHARD_5_TESTS := ` + makeEscape(anchoredAlternation([]string{"TestShardFive"})) + `
+SHARD_6_TESTS := ` + makeEscape(anchoredAlternation([]string{"TestShardSix"})) + `
+SHARD_7_TESTS := ` + makeEscape(anchoredAlternation([]string{"TestShardSeven"})) + `
 
 integration-core-1:
 	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_1_TESTS)' ./test/integration/...
@@ -938,6 +963,15 @@ integration-core-3:
 
 integration-core-4:
 	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_4_TESTS)' ./test/integration/...
+
+integration-core-5:
+	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_5_TESTS)' ./test/integration/...
+
+integration-core-6:
+	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_6_TESTS)' ./test/integration/...
+
+integration-core-7:
+	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_7_TESTS)' ./test/integration/...
 
 integration-proofs:
 	$(GO) test -tags integration -count=1 -v -timeout 150m -run '$(PROOF_TESTS)' ./test/integration/...
@@ -961,6 +995,9 @@ var mutationKnown = map[string]bool{
 	"TestShardTwoB":                   true,
 	"TestShardThree":                  true,
 	"TestShardFour":                   true,
+	"TestShardFive":                   true,
+	"TestShardSix":                    true,
+	"TestShardSeven":                  true,
 }
 
 // mutationWorkers is the workflow fixture's four workers, in the
@@ -978,7 +1015,7 @@ const mutationWorkers = `  lint-unit:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - run: docker logout
       - run: make integration-core-${{ matrix.shard }}
@@ -1037,6 +1074,10 @@ jobs:
 	wrapperFixture("core-verdict", "integration core (Docker)") +
 	wrapperFixture("proofs-verdict", "integration proofs (Docker)")
 
+// withMakefile writes body to a scratch Makefile and calls fn with its
+// path: each mutation case gets its own file, so cases cannot leak
+// into each other, and the mutated recipes expand exactly like the
+// real ones do.
 func withMakefile(t *testing.T, body string, fn func(mkPath string)) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "Makefile")
@@ -1049,7 +1090,9 @@ func withMakefile(t *testing.T, body string, fn func(mkPath string)) {
 // TestCIContractMutations proves every invariant the contract check
 // asserts actually bites: each case is a deliberate break of the
 // fixture — the Makefile through make -n, the workflow as bytes — and
-// the check must refuse it naming the broken invariant.
+// the check must refuse it naming the broken invariant. A case whose
+// break leaves the fixtures unchanged is caught too, so the table's
+// anchors cannot rot silently.
 func TestCIContractMutations(t *testing.T) {
 	requireMake(t)
 
@@ -1097,12 +1140,16 @@ func TestCIContractMutations(t *testing.T) {
 		{name: "a test in no shard", mk: strings.Replace(mutationMakefile, "|^TestShardTwoB$$", "", 1), want: "is in no shard"},
 		{name: "a shard naming no real test", mk: strings.Replace(mutationMakefile, "^TestShardThree$$", "^TestNoSuchTest$$", 1), want: "which is no test in this package"},
 		{name: "a dropped shard target", mk: strings.Replace(mutationMakefile, "integration-core-2:\n\t$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_2_TESTS)' ./test/integration/...\n\n", "", 1), want: "shard 2 is missing its target"},
-		{name: "shard deadline under the content floor, headroom intact", mk: strings.Replace(mutationMakefile, "-timeout 30m -run '$(SHARD_2_TESTS)'", "-timeout 10m -run '$(SHARD_2_TESTS)'", 1), want: "shard content floor"},
+		// 15 m on shard 6 clears the headroom rule and would clear
+		// any content-derived floor (~8.5 m), but hosted run
+		// 50895051255 spent 1069 s in Go on that shard, green — the
+		// floor must reject what a green run already paid.
+		{name: "shard deadline under the content floor, headroom intact", mk: strings.Replace(mutationMakefile, "-timeout 30m -run '$(SHARD_6_TESTS)'", "-timeout 15m -run '$(SHARD_6_TESTS)'", 1), want: "shard content floor"},
 		{name: "a proof the guard pins is no real test", known: lostProof, want: "the guard's proofNames and the package's tests must move together"},
 		{name: "split target renamed in the Makefile", mk: strings.Replace(mutationMakefile, "integration-core-2:", "integration-lite:", 1), want: "shard 2 is missing its target"},
-		{name: "dropped matrix value", ci: strings.Replace(mutationCI, "shard: [1, 2, 3, 4]", "shard: [1, 2, 3]", 1), mk: mutationMakefile, want: "the matrix must be exactly one key"},
-		{name: "a fifth matrix value", ci: strings.Replace(mutationCI, "shard: [1, 2, 3, 4]", "shard: [1, 2, 3, 4, 5]", 1), mk: mutationMakefile, want: "the matrix must be exactly one key"},
-		{name: "a matrix exclusion removes a leg", ci: strings.Replace(mutationCI, "shard: [1, 2, 3, 4]", "shard: [1, 2, 3, 4]\n        exclude:\n          - shard: 4", 1), mk: mutationMakefile, want: "the matrix must be exactly one key"},
+		{name: "dropped matrix value", ci: strings.Replace(mutationCI, "shard: [1, 2, 3, 4, 5, 6, 7]", "shard: [1, 2, 3, 4, 5, 6]", 1), mk: mutationMakefile, want: "the matrix must be exactly one key"},
+		{name: "an eighth matrix value", ci: strings.Replace(mutationCI, "shard: [1, 2, 3, 4, 5, 6, 7]", "shard: [1, 2, 3, 4, 5, 6, 7, 8]", 1), mk: mutationMakefile, want: "the matrix must be exactly one key"},
+		{name: "a matrix exclusion removes a leg", ci: strings.Replace(mutationCI, "shard: [1, 2, 3, 4, 5, 6, 7]", "shard: [1, 2, 3, 4, 5, 6, 7]\n        exclude:\n          - shard: 7", 1), mk: mutationMakefile, want: "the matrix must be exactly one key"},
 		{name: "fail-fast flips to true", ci: strings.Replace(mutationCI, "fail-fast: false", "fail-fast: true", 1), mk: mutationMakefile, want: "strategy.fail-fast must be `false`"},
 		{name: "a shard leg gains a step-level if:", ci: strings.Replace(mutationCI, "      - run: make integration-core-${{ matrix.shard }}", "      - if: github.event_name != 'schedule'\n        run: make integration-core-${{ matrix.shard }}", 1), mk: mutationMakefile, want: "the nightly must keep covering the full suite"},
 		{name: "a worker needs another worker", ci: strings.Replace(mutationCI, "  lint-unit:\n    runs-on: ubuntu-latest", "  lint-unit:\n    needs: [core-shard]\n    runs-on: ubuntu-latest", 1), mk: mutationMakefile, want: "a worker must carry no `needs:`"},
@@ -1150,7 +1197,9 @@ func TestCIContractMutations(t *testing.T) {
 			if tc.ci == mutationCI && tc.mk == mutationMakefile && tc.known == nil {
 				t.Fatal("the mutation did not change either fixture — the table's target text drifted; update the mutation with the contract")
 			}
-			// A one-sided case runs the other side's fixture unmutated.
+			// A case that mutates one side runs the other side's
+			// fixture unmutated: a Makefile-only break still faces the
+			// workflow's jobs, and vice versa.
 			ci, mk := tc.ci, tc.mk
 			if ci == "" {
 				ci = mutationCI

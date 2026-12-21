@@ -11,14 +11,14 @@ RELEASE_NAMES := kind-ocp-linux-amd64 kind-ocp-linux-arm64 kind-ocp-darwin-amd64
 
 # PROOF_TESTS is the proofs' half of the suite split. The ci contract
 # test expands the recipes through `make -n` and enforces the partition
-# against the package's real test functions: union over the four
+# against the package's real test functions: union over the seven
 # SHARD_*_TESTS below plus this pattern is every test, each exactly
 # once. It also refuses a pattern that is not the two proofs the guard
 # itself carries — a new proof or a rename moves
 # test/integration/ci_contract_test.go's proofNames in the same commit.
 PROOF_TESTS := ^TestComplianceOperatorFitness$$|^TestStackRoxSensorRoleDiscovery$$
 
-.PHONY: build test lint lint-shell integration integration-core-1 integration-core-2 integration-core-3 integration-core-4 integration-proofs generate regenerate pin-compliance-catalog pin-strimzi-catalog pin-monitoring-catalog check-pins release release-linux release-darwin release-checksums all
+.PHONY: build test lint lint-shell integration integration-core-1 integration-core-2 integration-core-3 integration-core-4 integration-core-5 integration-core-6 integration-core-7 integration-proofs generate regenerate pin-compliance-catalog pin-strimzi-catalog pin-monitoring-catalog check-pins release release-linux release-darwin release-checksums all
 all: build test lint
 
 ## build: compile the kind-ocp binary to $(BIN)
@@ -87,18 +87,16 @@ integration:
 integration-tls:
 	$(GO) test -tags integration -count=1 -v -timeout 10m ./internal/provider/kind
 
-## integration-core-1 … integration-core-4: the every-PR share of the
-## integration suite, sharded across four CI runners — every
+## integration-core-1 … integration-core-7: the every-PR share of the
+## integration suite, sharded across seven CI runners — every
 ## Docker-gated test except the two product proofs (the Compliance
 ## Operator fitness proof and the StackRox consumer proof), each in
 ## exactly one shard: the same tests, never a weakened set. The
 ## balance is longest-processing-time over the measured per-test
-## durations (2026-12-19 main run 50458390191: shards of 1 m, 18 m,
-## 16.5 m, and 18.6 m; the 961 s red machine-config override now
-## refuses at plan time, 0.7 s, so shard 1 is the least-loaded and
-## carries the three air-gap tests, ~5.5 m warm locally).
-## Hosted,
-## the serial share once died two tests short of a 60m budget
+## durations (nightly run 50727352225, 2026-12-21: 60 tests, 57.2 m
+## of content, shards of 8.1–8.3 m; the cross-check nightly
+## 50580021703 puts the worst shard at 8.5 m). Hosted, the
+## serial share once died two tests short of a 60m budget
 ## (2026-12-16, run 49688400819: the deadline killed
 ## TestCreateWithDuplicatedWatchedNamespaces at 23 s mid-run;
 ## TestServiceCALayer never started). Re-balance by editing the
@@ -112,14 +110,19 @@ integration-tls:
 ## job's timeout-minutes (35, with headroom) and names the running
 ## test, so a red shard says what broke instead of dying to a GitHub
 ## job kill. The 30 m covers the cross-run worst shard content
-## (16.84 m) plus each shard's cold-start costs (the node-image pull
+## (8.5 m) plus each shard's cold-start costs (the node-image pull
 ## and re-pulled layer families its serial number never paid); the
 ## contract test refuses a deadline under the 21 m shard content
-## floor.
-SHARD_1_TESTS := ^TestImageOverridesRedMachineConfigOperatorCreate$$|^TestCIContractMutations$$|^TestCIContractHolds$$|^TestPlacedWorkflowResolutionPaths$$|^TestSelfTestContractHolds$$|^TestSelfTestContractMutations$$|^TestSelfTestVerifyConfinement$$|^TestSelfTestDiagnosticsScript$$|^TestSelfTestFalseGreenRefusal$$|^TestSelfTestLoadBalancerLegs$$|^TestLocalGateStaticsHolds$$|^TestLocalGateStaticsMutations$$|^TestGateStepArraysRefusePostDeclarationWrites$$|^TestAirGapLocalInputsFullProfileCreate$$|^TestAirGapOLMLocalManifestCorruptionRefused$$|^TestAirGapCRDLocalManifestCorruptionRefused$$|^TestOLMDigestMapCoversLatestReleasedTag$$
-SHARD_2_TESTS := ^TestCreateCountThreeConcurrent$$|^TestCreateDefaultCountFullProfileAndVerify$$|^TestCreateWithRouteShimLayer$$|^TestSameNameReplacementRejected$$|^TestRouteShimWithoutPlatformObjects$$|^TestCreateWithSCCAdmissionLayer$$|^TestInterruptedCreateReplacementRejected$$|^TestLayerFailureRetryConvergesSameInstance$$|^TestAssertRuleGroupLoadedRetriesTransientFailure$$|^TestAssertRuleGroupLoadedDeadlineNamesReadError$$|^TestAssertRuleGroupLoadedBoundsStalledRead$$
-SHARD_3_TESTS := ^TestImageOverridesGreenSidecarCreate$$|^TestMachineConfigLayer$$|^TestMachineConfigLayerWithWorkerNode$$|^TestCreateWithPlatformObjectsLayer$$|^TestCreateWithOpenshiftAPICRDsLayer$$|^TestCreateWithDuplicatedWatchedNamespaces$$|^TestSecondCreateWithoutCacheAndNetwork$$|^TestDaemonPreflightBoundedQueryFailsClosed$$|^TestFailureDiagnosticsBoundsAndOrder$$|^TestTruncateCutsAndMarks$$|^TestSummarizePodsNamesPullProblems$$|^TestSummarizePodsCannotHidePullFailures$$|^TestSummarizeEventsBoundsAndTruncates$$|^TestParseDockerSize$$|^TestHostDiskHeadroomAdvisory$$|^TestDaemonPreflightWarnsOnLowHostDisk$$|^TestDaemonPreflightWarnsOnForeignSuiteToken$$|^TestDaemonPreflightShortCircuitsOnOrphan$$|^TestDaemonPreflightOrphanRemedyRejectsUnscopedDelete$$|^TestDaemonPreflightIgnoresForeignPrefixes$$|^TestDaemonPreflightFailedVerdictNeverMutates$$|^TestDaemonHeadroomNamesVolumeRemedy$$
-SHARD_4_TESTS := ^TestCreateWithMonitoringLayer$$|^TestImageOverridesGreenServiceCAOperatorCreate$$|^TestServiceCALayer$$|^TestCreateDeleteLifecycleMinimal$$|^TestCreateWithConfigOpenshiftAndNodeLabels$$|^TestCreateWithOLMLayer$$|^TestFailedCreateCleanupLeavesNothing$$|^TestDaemonPreflightWedgedStoreQueryWarnsOnly$$|^TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups$$|^TestDeleteOutOfBandRemovalCleansRecords$$|^TestDeleteOverACorruptCacheHandsKindAScratchPath$$
+## floor — a green hosted run already spent 17.8 m in Go on one
+## shard, and a deadline that would cut off a green run greens
+## nothing.
+SHARD_1_TESTS := ^TestAirGapLocalInputsFullProfileCreate$$|^TestAirGapCRDLocalManifestCorruptionRefused$$
+SHARD_2_TESTS := ^TestCreateCountThreeConcurrent$$|^TestCreateWithSCCAdmissionLayer$$|^TestCreateWithOLMLayer$$|^TestDeleteOutOfBandRemovalCleansRecords$$
+SHARD_3_TESTS := ^TestImageOverridesGreenServiceCAOperatorCreate$$|^TestCreateDeleteLifecycleMinimal$$|^TestCreateWithConfigOpenshiftAndNodeLabels$$|^TestInterruptedCreateReplacementRejected$$|^TestLayerFailureRetryConvergesSameInstance$$
+SHARD_4_TESTS := ^TestCreateWithMonitoringLayer$$|^TestSameNameReplacementRejected$$|^TestSecondCreateWithoutCacheAndNetwork$$|^TestCreateWithOpenshiftAPICRDsLayer$$|^TestDaemonPreflightBoundedQueryFailsClosed$$|^TestSelfTestLoadBalancerLegs$$|^TestAssertRuleGroupLoadedRetriesTransientFailure$$|^TestAssertRuleGroupLoadedBoundsStalledRead$$|^TestSelfTestContractMutations$$|^TestSelfTestDiagnosticsScript$$|^TestSelfTestContractHolds$$|^TestLocalGateStaticsHolds$$|^TestCIContractHolds$$|^TestTruncateCutsAndMarks$$|^TestSummarizePodsNamesPullProblems$$|^TestSummarizePodsCannotHidePullFailures$$|^TestSummarizeEventsBoundsAndTruncates$$|^TestSelfTestVerifyConfinement$$|^TestSelfTestFalseGreenRefusal$$|^TestPlacedWorkflowResolutionPaths$$|^TestParseDockerSize$$|^TestHostDiskHeadroomAdvisory$$|^TestGateStepArraysRefusePostDeclarationWrites$$|^TestDaemonPreflightWarnsOnLowHostDisk$$|^TestDaemonPreflightWarnsOnForeignSuiteToken$$|^TestDaemonPreflightShortCircuitsOnOrphan$$|^TestDaemonPreflightOrphanRemedyRejectsUnscopedDelete$$|^TestDaemonPreflightIgnoresForeignPrefixes$$|^TestDaemonPreflightFailedVerdictNeverMutates$$|^TestDaemonHeadroomNamesVolumeRemedy$$|^TestOLMDigestMapCoversLatestReleasedTag$$
+SHARD_5_TESTS := ^TestImageOverridesGreenSidecarCreate$$|^TestCreateWithRouteShimLayer$$|^TestRouteShimWithoutPlatformObjects$$|^TestCreateWithPlatformObjectsLayer$$|^TestFailedCreateCleanupLeavesNothing$$
+SHARD_6_TESTS := ^TestMachineConfigLayerWithWorkerNode$$|^TestMachineConfigLayer$$|^TestCreateWithDuplicatedWatchedNamespaces$$|^TestDaemonPreflightWedgedStoreQueryWarnsOnly$$|^TestAssertRuleGroupLoadedDeadlineNamesReadError$$|^TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups$$|^TestCIContractMutations$$|^TestImageOverridesRedMachineConfigOperatorCreate$$
+SHARD_7_TESTS := ^TestCreateDefaultCountFullProfileAndVerify$$|^TestServiceCALayer$$|^TestDeleteOverACorruptCacheHandsKindAScratchPath$$|^TestFailureDiagnosticsBoundsAndOrder$$|^TestAirGapOLMLocalManifestCorruptionRefused$$|^TestLocalGateStaticsMutations$$
 integration-core-1:
 	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_1_TESTS)' ./test/integration/...
 integration-core-2:
@@ -128,12 +131,18 @@ integration-core-3:
 	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_3_TESTS)' ./test/integration/...
 integration-core-4:
 	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_4_TESTS)' ./test/integration/...
+integration-core-5:
+	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_5_TESTS)' ./test/integration/...
+integration-core-6:
+	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_6_TESTS)' ./test/integration/...
+integration-core-7:
+	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_7_TESTS)' ./test/integration/...
 
 ## integration-proofs: the two product proofs in their own binary and
 ## budget, split from the core so the core lifecycle contract reports
 ## first and cheap while the proofs' image pulls proceed in parallel.
 ## The ci contract test pins this recipe's filter to the proofs it
-## carries and enforces the partition — union over the four shards
+## carries and enforces the partition — union over the seven shards
 ## plus the proofs is every test in the package, each exactly once —
 ## so the nightly (which runs every job) still covers the full suite.
 ## The budget keeps the proofs' local worst case under Go's deadline: the
