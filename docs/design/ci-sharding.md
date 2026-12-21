@@ -38,14 +38,12 @@ of layer-image families another leg's tests pulled first.
 
 Cross-run variance is bounded: between nightlies 50580021703 and
 50727352225, no cluster-bound test (≥ 30 s) moved more than +19 %.
-The per-test table below records the assignment.
 
 ## The balance: seven shards
 
-No single test bounds the shard count any more: the 961 s red
-machine-config override that floored the four-shard design now
-refuses at plan time (0.4 s), and the heaviest test left is the
-air-gap full-profile create at 459.6 s.
+No single test bounds the shard count: the 961 s red machine-config
+override now refuses at plan time (0.4 s), and the heaviest test is
+the air-gap full-profile create at 459.6 s.
 
 Longest-processing-time over the measured durations — sort
 descending, fill the least-loaded shard — balances seven shards at
@@ -221,11 +219,11 @@ are the long pole a faster core cannot move.
 
 ## Nightly and determinism
 
-Unchanged. The union of the seven shard patterns plus the proofs
-pattern is every test in the package, each exactly once, so the
-nightly covers the full suite exactly as before. Its green remains the
-determinism signal for the pinned inputs (node image, OLM release, CO
-catalog), none of which sharding touches.
+The union of the seven shard patterns plus the proofs pattern is
+every test in the package, each exactly once; every job inherits
+every trigger, so the nightly covers the full suite. Its green remains
+the determinism signal for the pinned inputs (node image, OLM release,
+CO catalog), none of which sharding touches.
 
 ## Security posture
 
@@ -302,12 +300,8 @@ checkout are re-reviewed explicitly.
 Workflow nodes cannot edit `.github` — the session protection refuses
 it — so new workflow content stages at an unprotected path and a
 normal session places it byte-identical over the tracked file. The
-sharding round staged at `tools/ci/workflow-staging.yaml`; the guard
-refuses any entry reappearing there, naming both paths — never a
-silent shadow of the file GitHub runs. The re-balance round stages
-at `ci.yaml.staged` in the repo root (untracked, never committed, a
-path the guard does not watch); the orchestrator places it and a
-continuation run re-verifies the contract.
+guard refuses any entry at `tools/ci/workflow-staging.yaml`, naming
+both paths — never a silent shadow of the file GitHub runs.
 
 The hosted battery is the proof: green, per-shard wall ~10 m with the
 proofs bounding the battery at ~16 m, run URL and timings recorded in

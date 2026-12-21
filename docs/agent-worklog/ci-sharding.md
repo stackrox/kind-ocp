@@ -5,13 +5,12 @@ Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 
 ## 2026-12-21 — integration-core rebalance: 4 → 7 shards (run_00mxxd725k, branch ci-core-reshard)
 
-**Status:** Committed on the round branch. The workflow change is
-staged at `ci.yaml.staged` in the repo root (untracked, never
-committed); the orchestrator places it byte-identical into
-`.github/workflows/`, and TestCIContractHolds stays red against the
-placed four-shard matrix until then. Draft PR after the gates; lands
-after the commentary-sweep PR (run_00mxx0wej2), with a main fold and
-a contract re-verify expected.
+**Status:** Committed on the round branch. The orchestrator placed
+the staged `ci.yaml.staged` byte-identical into `.github/workflows/`
+mid-verify; the placement commit carries the placed workflow with
+the commentary-gate folds, and `make test` is green on the placed
+tree. Draft PR after the gates; lands after the commentary-sweep PR
+(run_00mxx0wej2), with a main fold and a contract re-verify expected.
 
 ### What
 - Makefile: `SHARD_1..7_TESTS` (LPT over nightly 50727352225's 60
@@ -73,6 +72,14 @@ Per-shard content (seconds; run-A = 50727352225, run-B view =
 Caps: max 496.21 s run-A (≤ 510), max 508.52 s run-B view (≤ 525).
 
 ### Testing / verification
+- Post-placement, commentary folds in (umask 0022): `make test` green
+  — every package ok, TestCIContractHolds validating the placed
+  seven-shard matrix against the real Makefile, all 57 mutation
+  subtests refusing their breaks — `make lint` 0 issues, gofmt clean,
+  `go vet` untagged and `-tags integration` clean, `go build` green.
+- The verify node re-derived both nightlies' per-test durations from
+  the live `gh` logs and recomputed the balance and partition
+  independently: identical to the tables above.
 - Pre-placement: TestCIContractMutations green (every case refuses
   its break); TestSelfTestContractHolds/Mutations and
   TestPlacedWorkflowResolutionPaths green; TestCIContractHolds red
@@ -92,9 +99,6 @@ Caps: max 496.21 s run-A (≤ 510), max 508.52 s run-B view (≤ 525).
   (/tmp/opencode/lpt.py cross-check): same partition, same sums.
 
 ### Follow-ups
-- Orchestrator: place ci.yaml.staged byte-identical; the
-  continuation run re-verifies (`make test` green) — never claim
-  green before the placement.
 - Fold main after the commentary-sweep PR lands, then re-verify the
   contract (the sweep touches this file's comment blocks; the
   overlapping regions already carry the sweep's wording).

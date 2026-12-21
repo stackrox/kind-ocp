@@ -1,6 +1,6 @@
 # kind-ocp CI: lint + unit + the Docker-gated integration suite on
 # every PR — all tests always, shift-left — with the core sharded
-# across four runners so the battery lands in tens of minutes, the
+# across seven runners so the battery lands in tens of minutes, the
 # two product proofs beside them, and three wrapper jobs reporting
 # the required contexts (ruleset 29592739) as the whole battery's
 # verdict. Manual dispatch and a nightly run on the default branch
@@ -67,7 +67,7 @@ jobs:
 
   core-shard:
     name: integration core shard ${{ matrix.shard }} (Docker)
-    # One shard of the every-PR core suite (the union of the four
+    # One shard of the every-PR core suite (the union of the seven
     # shards is every Docker-gated test except the two product
     # proofs, each exactly once — the contract test enforces the
     # partition). Each leg runs the PR's own code against a real
@@ -79,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,7 +109,7 @@ jobs:
   integration-proofs:
     # The two product proofs in their own binary and budget, split
     # from the core so the core reports first and cheap while the
-    # proofs' image pulls proceed in parallel. The union of the four
+    # proofs' image pulls proceed in parallel. The union of the seven
     # shards plus this job is every test in the package (the contract
     # test enforces the partition), so the nightly still covers the
     # full suite.
@@ -191,7 +191,7 @@ jobs:
             echo "battery red: the integration proofs worker reported ${{ needs.integration-proofs.result }}" >&2
             exit 1
           fi
-          echo "battery green: lint and unit tests, all four core shards, both product proofs"
+          echo "battery green: lint and unit tests, all seven core shards, both product proofs"
 
   core-verdict:
     name: integration core (Docker)

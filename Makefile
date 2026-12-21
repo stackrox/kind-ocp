@@ -95,11 +95,8 @@ integration-tls:
 ## balance is longest-processing-time over the measured per-test
 ## durations (nightly run 50727352225, 2026-12-21: 60 tests, 57.2 m
 ## of content, shards of 8.1–8.3 m; the cross-check nightly
-## 50580021703 puts the worst shard at 8.5 m). The 4-shard split this
-## replaces was shaped around the 961 s red machine-config override
-## that now refuses at plan time (0.4 s), so its shard 1 ran 9.4 m of
-## wall while shards 2–4 ran 16–19 m. Hosted,
-## the serial share once died two tests short of a 60m budget
+## 50580021703 puts the worst shard at 8.5 m). Hosted, the
+## serial share once died two tests short of a 60m budget
 ## (2026-12-16, run 49688400819: the deadline killed
 ## TestCreateWithDuplicatedWatchedNamespaces at 23 s mid-run;
 ## TestServiceCALayer never started). Re-balance by editing the
