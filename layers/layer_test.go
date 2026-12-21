@@ -57,12 +57,12 @@ func TestRegistry(t *testing.T) {
 func TestRegistryRejectsUnsafeNames(t *testing.T) {
 	for _, name := range []string{
 		"ACME-cache", // case variant of a valid name: the alias itself
-		"Acme-Cache", // mixed case
-		"acme_cache", // underscore
-		"acme.cache", // dot
-		"acme/cache", // path separator
-		"acmé",       // non-ASCII
-		"",           // nothing
+		"Acme-Cache",
+		"acme_cache",
+		"acme.cache",
+		"acme/cache",
+		"acmé",
+		"",
 	} {
 		reg := NewRegistry()
 		if err := reg.Register(fakeLayer{name: name}); err == nil {
@@ -109,7 +109,6 @@ func TestLayerNamesForProfile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Listed order is three,one — applied in registration order one,three.
 		if len(got) != 2 || got[0] != "one" || got[1] != "three" {
 			t.Errorf("got %v, want [one three] (registration order)", got)
 		}

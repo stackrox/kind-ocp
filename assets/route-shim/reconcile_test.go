@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// The decision core's tests: every refusal, the host derivation, the
-// port resolution, and the rendered shapes — no I/O anywhere.
+// The decision core's tests: no I/O anywhere — the loop's tests carry
+// the I/O half.
 
 func testRoute(name string, mutate func(*route)) route {
 	r := route{}
@@ -302,9 +302,9 @@ func TestDecide(t *testing.T) {
 			wantPort: 80, wantTarget: intOrString{IsString: true, Str: "webhttp"},
 		},
 		{
-			// The zero-weight entry's mirror one level down: a verdict
-			// the backend's own state settles needs no domain read,
-			// which is what lets the loop revoke it without that read.
+			// A verdict the backend's own state settles needs no
+			// domain read, which is what lets the loop revoke it
+			// without that read.
 			name:       "a missing backend outranks a missing domain source",
 			route:      testRoute("nobackendhostless", nil),
 			svc:        nil,
@@ -320,10 +320,8 @@ func TestDecide(t *testing.T) {
 			wantPort: 80, wantTarget: intOrString{IsString: true, Str: "webhttp"},
 		},
 		{
-			// A primary weighted against an alternate.
-			// The split is router behavior the shim cannot
-			// provide, so the Route is refused rather than admitted
-			// primary-only with the split silently dropped.
+			// Admitting primary-only would silently drop the split
+			// its spec promises.
 			name: "a 50/50 Route is refused: weighted splitting is router behavior",
 			route: testRoute("split", func(r *route) {
 				r.Spec.Host = "split.example.com"
@@ -395,8 +393,6 @@ func TestNoDomainRefusalNamesTheDomainSource(t *testing.T) {
 	}
 }
 
-// The edge refusal must name the termination mode it refuses, and never
-// mention anything else under spec.tls.
 func TestEdgeRefusalNamesTheTermination(t *testing.T) {
 	v := decide(testRoute("edge", func(r *route) {
 		r.Spec.TLS = &struct {
@@ -431,10 +427,6 @@ func TestProtocolRefusalNamesTheTransport(t *testing.T) {
 	}
 }
 
-// The two backend-reference refusals must name their cause: the weight
-// refusal names the field and the no-traffic contract, and the name
-// refusal names the field and the rule the name broke — a Route author
-// can act on either.
 func TestBackendShapeRefusalsNameTheirCause(t *testing.T) {
 	zero := decide(testRoute("off", func(r *route) {
 		r.Spec.Host = "off.example.com"
@@ -463,9 +455,6 @@ func TestBackendShapeRefusalsNameTheirCause(t *testing.T) {
 	}
 }
 
-// The alternateBackends refusal must name the field and the behavior
-// it cannot provide, so a Route author can act on it: remove the
-// field, or split traffic elsewhere.
 func TestAlternateBackendsRefusalNamesTheCause(t *testing.T) {
 	v := decide(testRoute("split", func(r *route) {
 		r.Spec.Host = "split.example.com"
@@ -819,8 +808,6 @@ func TestStatusJSONAndMatches(t *testing.T) {
 		t.Errorf("condition = %+v, want Admitted/True with the fresh time", cond)
 	}
 
-	// The same verdict against a Route already carrying that status
-	// must be a no-op, and a status flip must refresh the time.
 	var live route
 	if err := json.Unmarshal(body, &live); err != nil {
 		t.Fatal(err)
@@ -846,8 +833,6 @@ func TestStatusJSONAndMatches(t *testing.T) {
 		t.Errorf("flipped condition = %+v, want False, the reason, and a fresh time", cond)
 	}
 
-	// A status flip that does not change the condition's status keeps
-	// the recorded transition time.
 	steady, err := statusJSON(flipped, refused, "2026-12-01T11:00:00Z")
 	if err != nil {
 		t.Fatal(err)

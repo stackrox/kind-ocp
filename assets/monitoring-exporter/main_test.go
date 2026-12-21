@@ -1,9 +1,8 @@
 package main
 
-// The exporter's tests: its contract is the layer's assertion — the
-// exact exposition on /metrics (the content the scrape must deliver)
-// and a plain 200 on /healthz. The handler is exercised through the
-// real net/http machinery, the same path the cluster's scrape takes.
+// The exporter's tests: its contract is the layer's assertion, and
+// the handler is exercised through the real net/http machinery — the
+// same path the cluster's scrape takes.
 
 import (
 	"errors"
@@ -96,13 +95,11 @@ func TestTheGaugeIsTheAssertionShape(t *testing.T) {
 // produced: the live monitoring slice.
 
 func TestDialPassesAHeldBoundary(t *testing.T) {
-	// The held boundary's shape: a control target that connects (a
-	// live listener) and a verdict target the deadline cuts. The
-	// verdict dial is staged to fail with the deadline's own timeout
-	// error — the exact shape a NetworkPolicy drop produces once the
-	// bound cuts the dial — and the stage records the deadline it ran
-	// under, because that bound is what ends a dropped packet's
-	// silence in the pod.
+	// The verdict dial is staged to fail with the deadline's own
+	// timeout error — the shape a NetworkPolicy drop produces once
+	// the bound cuts the dial — and records the deadline it ran
+	// under: that bound is what ends a dropped packet's silence in
+	// the pod.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -147,8 +144,8 @@ func TestDialPassesAHeldBoundary(t *testing.T) {
 }
 
 func TestDialReportsAnOpenBoundary(t *testing.T) {
-	// Both targets connect: the verdict dial opening is the security
-	// finding itself, and the mode must name it, not pass it.
+	// The verdict dial opening is the security finding itself: the
+	// mode must name it, not pass it.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -169,10 +166,9 @@ func TestDialReportsAnOpenBoundary(t *testing.T) {
 }
 
 func TestDialReportsABrokenInstrument(t *testing.T) {
-	// The control target never resolves: the verdict dial must not
-	// run — a broken probe has no verdict to read. The staged
-	// lookup's error is the false-PASS probe: a DNS timeout whose
-	// raw text reads "i/o timeout".
+	// A broken control has no verdict to read: the verdict dial must
+	// not run. The staged lookup's error is the false-PASS shape — a
+	// DNS timeout whose raw text reads "i/o timeout".
 	controlAddr := "control-target.invalid:8080"
 	oldLookup := lookupHost
 	lookupHost = func(string) ([]string, error) {
@@ -194,11 +190,10 @@ func TestDialReportsABrokenInstrument(t *testing.T) {
 }
 
 func TestDialRefusesAResolutionFailureOnTheVerdictDial(t *testing.T) {
-	// The verdict target's name never resolves: a broken probe, never
-	// a policy verdict — the exit code must refuse it even though the
-	// raw DNS error reads "i/o timeout", the same text a dropped
-	// packet produces. The verdict is the exit code now, so this is
-	// the pin that a DNS timeout cannot pass as a closed listener.
+	// A resolution failure is a broken probe, never a policy verdict:
+	// the exit code must refuse it even though the raw DNS error
+	// reads "i/o timeout" — the same text a dropped packet produces —
+	// so a DNS timeout cannot pass as a closed listener.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

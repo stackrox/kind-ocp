@@ -148,8 +148,6 @@ func TestResolveRefusesFloatCount(t *testing.T) {
 	}
 }
 
-// One valid config exercising every field decodes with every value
-// intact.
 func TestLoadFileGoldenConfig(t *testing.T) {
 	file := writeConfig(t, `
 prefix: team-a

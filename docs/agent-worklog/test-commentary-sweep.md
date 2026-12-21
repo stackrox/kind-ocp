@@ -570,3 +570,72 @@ shrank to the truth, per the review's instruction.
   network" phrase and within-file repeats, and the name-restatement
   lead-ins in driver, helm, and waits tests, stay parked for
   increment 9's dedup pass as the gates routed them.
+
+## 2026-12-21 — Increment 8: assets, config, layers (round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** Implemented; gate cycle pending  **Commits:** this commit
+
+### What
+- 8 of the 9 in-scope files swept to the round's bar: 460 comment
+  lines → 279 (every changed line a comment, a blank, or a trailing
+  comment strip's realignment of its literal). layers/mirror_test.go
+  was already at the bar and is untouched. No Test renames, no
+  case-label folds, no Makefile change. Counting method: go/scanner
+  COMMENT-token lines (scratch/count); the raw `//` grep reads
+  463 → 282, the gap being three `"http://"` string literals in
+  main_test.go.
+
+### Why
+These nine files are the round's planned remainder — the per-layer
+test masses the earlier increments did not cover — swept after the
+patterns were set, so the sweep ends with the smallest, most
+patterned corpus before increment 9's cross-file dedup.
+
+### How
+- Cut wholesale: seeding-helper docs that unpacked their names
+  (loop's seedRoute/seedService/removeService/routeStatus/
+  callsSince/testNamespace/targetServiceJSON), header indexes
+  enumerating what the Test names carry (loop's proven-by list,
+  monitoring's /metrics-and-/healthz enumeration, main's contract
+  tail), Test docs restating their names, bodies, or assert messages
+  (the loop's refusal and transition docs, reconcile's NamesThe*
+  enumerations, strictint's golden doc), and within-file repeats
+  kept once at the load-bearing site (the domain-read family
+  invariant on TestLoopDisabledHostlessRouteIsRevokedWhenTheDomainReadFails,
+  the create-only boundary on TestResolveRejectsBadInput, the
+  transport-match why on TestLoopProtocolRefusalAndDrift).
+- Two stale claims fell with their docs: TestEdgeRefusalNamesTheTermination's
+  doc asserted the message "never mention[s] anything else under
+  spec.tls", a check the test does not make; seedIngressController's
+  doc said "a nil obj removes it" for a string parameter.
+- Kept: every fake-fidelity note (fakeAPI's knob docs, the apiserver
+  allocation and resourceVersion precondition semantics, the re-list
+  carries the stored status, TEST-NET-1, the JSON round-trip's
+  float64), the pinned ordering contracts (routeOnlyRefusal and
+  backendRefusal boundaries, the drift-gated revocation), calibration
+  and provenance (strictint's alias-heavy fixture sizing under the
+  alias-bomb limit, the CRD's stored default weight 100, int64Ptr's
+  omitted-vs-zero distinction), the table-case whys, and the
+  `hostless` markers.
+
+### Testing / verification
+- `go build ./...`, `go vet ./...`, `go vet -tags integration
+  ./test/...` clean; `go test -count=1 ./...` green (49 packages);
+  `gofmt -l assets/ config/ layers/` empty; TestCIContractHolds green
+  (nothing was renamed, so the shard partition needs no Makefile
+  change).
+- Token-level audit (go/scanner with comments dropped) over all 8
+  changed files: identical token streams — no directive, assertion,
+  literal, or coverage change. One mid-pass editing slip (an
+  executable line briefly removed with a cut comment) was caught and
+  restored before the first build; the final diff is comments-only.
+- Doc-comment misanchor check over all 9 files: no doc sits on a
+  wrong declaration; the subject-named Test docs (routeOnlyRefusal,
+  backendRefusal, fileGate, Resolve) are the round-wide parked
+  family awaiting increment 9's venue call.
+
+### Follow-ups
+- Increment 9 per PLAN §7's round item: the cross-file dedup pass
+  and the round close (push, draft PR, the chait kind-ocp room).
+  The carried P2/P3s from the earlier increments' gates still wait
+  for increment 9 or the next touch of their files.
