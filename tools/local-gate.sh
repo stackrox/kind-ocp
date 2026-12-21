@@ -9,11 +9,16 @@
 #
 # Design: the gate is NOT a runner emulator. It never resolves a
 # ${{ }} expression and never builds a runner context. It records,
-# for every run step of both actions, the EXACT wiring it expects
+# for every run step of the actions, the EXACT wiring it expects
 # that step to declare — id, shell, and the whole env mapping,
-# verbatim — and asserts each action.yml carries exactly that
-# wiring before anything runs (a purely static check: it fails with
-# empty default inputs and nothing supplied). It then runs each
+# verbatim — and the untagged Go statics
+# (test/integration/gate_statics_test.go, under make test) assert
+# each action.yml carries exactly that wiring before anything runs
+# (a purely static check: it fails with empty default inputs and
+# nothing supplied), over EVERY declared run step of all four
+# actions — a floor independent of which scenario runs.
+# run_step re-asserts the wiring per invocation before each script
+# it executes. It then runs each
 # named step's own script with test values supplied explicitly for
 # exactly those env keys. Step-to-step data flow — the scope step's
 # outputs feeding the later steps — is read from the scope step's
@@ -49,11 +54,11 @@
 #
 # The step arrays (CREATE_RUN_STEPS / DELETE_RUN_STEPS /
 # START_RUN_STEPS / STOP_RUN_STEPS) are the single source of the
-# gate's call sequence: the yaml scenario asserts each array equals
-# the action.yml's declared run steps, and the drivers iterate the
-# arrays, so a step the action declares is either missing from its
-# array (yaml fails) or has no driver branch (the run dies) — it
-# cannot silently never run.
+# gate's call sequence: the untagged Go statics assert each array
+# equals the action.yml's declared run steps, and the drivers
+# iterate the arrays, so a step the action declares is either
+# missing from its array (make test fails) or has no driver branch
+# (the run dies) — it cannot silently never run.
 #
 # Scenarios (argument; `all` runs them in order, tokenprobe
 # excepted — its two extra PASS lines would change the all run's
@@ -62,16 +67,16 @@
 # refusal it holds — lives in the header of its file under
 # tools/local-gate/; the one-line gists here keep the usage text
 # honest:
-#   yaml    A: the four actions and the self-test parse; remote pins
-#             resolve, a token from the environment riding the
-#             Authorization header; injection and step-sequence
-#             invariants hold
+#   yaml    A: every remote pin resolves on GitHub — a token from
+#             the environment riding the Authorization header; one
+#             SHA per repo across the actions and the self-test
+#             (the offline statics live under make test)
 #   tokenprobe  A: the yaml pin resolution hermetically under a curl
 #             shim, xtrace forced on — a planted token rides the
 #             stdin header alone, never argv or captured output;
 #             token-free, no Authorization, the anonymous curl's
 #             flags and trace kept
-#   smoke   A: exact per-step wiring and outputs; refusals; the
+#   smoke   A: supplied and default inputs; refusals; the
 #             allocator, VERSION-resolution, and installer
 #             contracts; inert diagnostics
 #   e2e     B+D: a default-input create of 2 full-profile clusters,
@@ -103,14 +108,27 @@ GATE_DIR="$SCRIPT_DIR/local-gate"
 
 # The harness first, then every scenario: sourcing only defines the
 # gate functions; nothing runs until the dispatch at the bottom.
+# The source directives mirror this graph for `make lint-shell`
+# (GATE_DIR is composed at run time, so the linter cannot find the
+# files itself); the Makefile's lint-shell block records the rest
+# of the design.
+# shellcheck source=local-gate/lib.sh
 source "$GATE_DIR/lib.sh"
+# shellcheck source=local-gate/yaml.sh
 source "$GATE_DIR/yaml.sh"
+# shellcheck source=local-gate/tokenprobe.sh
 source "$GATE_DIR/tokenprobe.sh"
+# shellcheck source=local-gate/smoke.sh
 source "$GATE_DIR/smoke.sh"
+# shellcheck source=local-gate/e2e.sh
 source "$GATE_DIR/e2e.sh"
+# shellcheck source=local-gate/failure.sh
 source "$GATE_DIR/failure.sh"
+# shellcheck source=local-gate/verifykill.sh
 source "$GATE_DIR/verifykill.sh"
+# shellcheck source=local-gate/spaced.sh
 source "$GATE_DIR/spaced.sh"
+# shellcheck source=local-gate/lb.sh
 source "$GATE_DIR/lb.sh"
 
 usage() {

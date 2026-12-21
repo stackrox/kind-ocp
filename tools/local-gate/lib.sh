@@ -3,6 +3,12 @@
 # the action drivers, and the shared fixtures. Sourced by
 # tools/local-gate.sh, which sets REPO and runs everything under its
 # own `set -euo pipefail`; never executed standalone.
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs. The disable: the recorded wiring quotes GitHub's
+# ${{ }} expressions verbatim in single quotes; expansion is
+# exactly the bug those literals exist to catch.
+# shellcheck shell=bash disable=SC2016
 
 # The operative action tree: create, delete, the LoadBalancer pair,
 # and the shared lib live here, and nothing remains under a
@@ -15,7 +21,10 @@ SELF_TEST_STAGED_YML="$REPO/tools/ci/action-self-test-staging.yaml"
 STAGED_ACTIONS="$REPO/tools/ci/action-staging"
 CREATE_YML="$OPERATIVE_ACTIONS/create/action.yml"
 DELETE_YML="$OPERATIVE_ACTIONS/delete/action.yml"
+# The linter checks one file at a time.
+# shellcheck disable=SC2034
 START_YML="$OPERATIVE_ACTIONS/start-load-balancer/action.yml"
+# shellcheck disable=SC2034
 STOP_YML="$OPERATIVE_ACTIONS/stop-load-balancer/action.yml"
 
 die() {
@@ -152,9 +161,11 @@ wait_plant() {
 }
 
 # The gate's step sequences: every run step of each action, by
-# name, in order — the single source of the call sequence. The
-# yaml scenario asserts each array equals the action.yml's run
-# steps; the drivers iterate the arrays.
+# name, in order. One quoted name per line, with the readonly
+# marker right after each block, is the shape the Go statics parse
+# (test/integration/gate_statics_test.go, under make test); the
+# marker makes a later write fail the gate instead of silently
+# changing the sequence the drivers iterate.
 CREATE_RUN_STEPS=(
   "Validate the inputs"
   "Resolve the scope"
@@ -163,20 +174,24 @@ CREATE_RUN_STEPS=(
   "Emit the clusters output"
   "Verify the clusters"
 )
+readonly CREATE_RUN_STEPS
 DELETE_RUN_STEPS=(
   "Validate the inputs"
   "Install kind-ocp"
   "Delete the clusters"
 )
+readonly DELETE_RUN_STEPS
 START_RUN_STEPS=(
   "Validate the inputs and unexclude the cluster nodes"
   "Install the cloud provider"
   "Start the cloud provider"
 )
+readonly START_RUN_STEPS
 STOP_RUN_STEPS=(
   "Stop the cloud provider"
   "Clean up the load balancer containers"
 )
+readonly STOP_RUN_STEPS
 
 # ------------------------------------------------- recorded expectations
 
@@ -275,27 +290,10 @@ expected_step_env() {
   esac
 }
 
-# expected_action_outputs ACTION — the exact outputs section the
-# action must declare (KEY=VALUE lines, the VALUE verbatim); the
-# delete action and the LoadBalancer pair declare none.
-expected_action_outputs() {
-  case "$1" in
-    create)
-      printf '%s\n' \
-        'prefix=${{ steps.scope.outputs.prefix }}' \
-        'state_root=${{ steps.scope.outputs.state_root }}' \
-        'clusters=${{ steps.clusters.outputs.clusters }}' \
-        'clusters_file=${{ steps.clusters.outputs.clusters_file }}'
-      ;;
-    delete | start-load-balancer | stop-load-balancer) : ;;
-  esac
-}
-
 # --------------------------------------------------------- static checks
 
 # check_step ACTION STEP_JSON YML — asserts ONE run step carries
-# exactly the gate's recorded wiring, before anything runs (it
-# fails with empty default inputs and nothing supplied):
+# exactly the gate's recorded wiring, before its script runs:
 #   - shell: bash exactly;
 #   - no `if:` condition, no `continue-on-error:` override, no
 #     `working-directory:` — the gate runs every step
@@ -394,23 +392,6 @@ $got"
   done < <(expected_step_env "$action" "$name" | sed 's/^[^=]*=//')
 }
 
-# check_action_outputs ACTION YML — the action's outputs section
-# equals the gate's recorded expectation, verbatim: this is the
-# mapping a consumer's steps.<id>.outputs.<name> reads, so a wrong
-# step id or key here breaks consumers while every step still runs
-# green.
-check_action_outputs() {
-  local expected got
-  expected="$(expected_action_outputs "$1" | LC_ALL=C sort)"
-  got="$(yq -r '(.outputs // {}) | to_entries[] | .key + "=" + .value.value' "$2" | LC_ALL=C sort)"
-  [ "$expected" = "$got" ] \
-    || die "$2: the outputs section differs from the gate's recorded expectation:
---- recorded ---
-$expected
---- declared ---
-$got"
-}
-
 # ------------------------------------------------------------ execution
 
 # github_output_get FILE KEY — prints KEY's value from a
@@ -427,7 +408,11 @@ github_output_get() {
 
 # gate_path WORK — the PATH a step runs with: GATE_PATH_BASE plus
 # everything earlier steps appended to WORK/github-path (prepended,
-# the way the runner applies it).
+# the way the runner applies it). The result is resolved into a
+# variable before the export that consumes it, the rule for any
+# gate helper feeding an export: export's own status is 0, so an
+# inline export would mask the helper's failure and hand the step
+# a half-built value.
 gate_path() {
   local p="$GATE_PATH_BASE" line
   if [ -f "$1/github-path" ]; then
@@ -511,7 +496,7 @@ run_step() {
   local action="$1" want="$2" work="$3" tag="$4"
   shift 4
   local yml step script id out log rc=0 kv
-  local expected_keys supplied_keys
+  local step_path expected_keys supplied_keys
   yml="$OPERATIVE_ACTIONS/$action/action.yml"
   # Name selection: ONE yq query by name — strenv reads GATE_STEP
   # from this command's environment. Wrapping the matches in an
@@ -591,7 +576,11 @@ $supplied_keys"
         export CLOUD_PROVIDER_KIND_REGISTRY_URL=ambient-registry.invalid
         ;;
     esac
-    export PATH="${GATE_PATH_PREPEND:+${GATE_PATH_PREPEND}:}$(gate_path "$work")"
+    # This subshell is the left operand of `|| rc=$?`, so set -e is
+    # off inside it: a failing gate_path must exit explicitly, or
+    # the step would run on a half-built PATH.
+    step_path="${GATE_PATH_PREPEND:+${GATE_PATH_PREPEND}:}$(gate_path "$work")" || exit $?
+    export PATH="$step_path"
     cd "$work" || exit 1
     bash -c "$script"
   ) >"$log" 2>&1 || rc=$?
@@ -604,9 +593,8 @@ $supplied_keys"
 
 # run_create_action WORK RUN_ID [WITH...] — the create action's run
 # steps, in CREATE_RUN_STEPS order. The array is the single source
-# of the call sequence (see its comment); this driver iterates it,
-# and a step of the array without a branch below dies instead of
-# never running. (Set up Go is uses:; the harness provides Go,
+# of the call sequence; this driver iterates it, and a step of the
+# array without a branch below dies instead of never running. (Set up Go is uses:; the harness provides Go,
 # standing in for actions/setup-go.) WITH entries (KEY=VALUE)
 # stand for a consumer's `with:`; inputs without an override fall
 # back to the action.yml's declared defaults. The scope step's own

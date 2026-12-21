@@ -2,11 +2,10 @@
 # (which carries the harness design and the usage text); this
 # file runs under that script's set -euo pipefail. Full record:
 #
-#   lb      E: the opt-in LoadBalancer pair. Static wiring of both
-#             staged actions; the runner-banner guard pinned by
-#             fixtures in every expression form and applied to the
-#             docs and the post-placement self-test workflow;
-#             clusters_file
+#   lb      E: the opt-in LoadBalancer pair. The runner-banner
+#             guard pinned by fixtures in every expression form
+#             and applied to the docs and the post-placement
+#             self-test workflow; clusters_file
 #             path/content refusals (empty, multiline, malformed,
 #             wrong shape, credential-looking in raw bytes AND in
 #             decoded values — a duplicate key jq would discard
@@ -36,10 +35,15 @@
 #             stripped) are probed in an ubuntu:24.04 container
 #             with THREE executables planted — the recorded path,
 #             an unrelated same-named one, and the spaced
-#             path-collision the review's P1 named (the old ps
+#             path-prefix lookalike (the old ps
 #             args= prefix compare is asserted to own the collider
-#             too, proving the fixture) — the hosted-runner image,
-#             where all share the truncated comm; then the
+#             too, proving the fixture) — by running the stop
+#             action's REAL Linux stop code, extracted from its
+#             action.yml and executed against the planted marker
+#             with its own binary unlinked (the " (deleted)"
+#             shape): only the recorded executable is signaled,
+#             with empty output; the hosted-runner image is where
+#             all share the truncated comm; then the
 #             lifecycle on one minimal cluster: create → start
 #             (with the exclusion label re-added gate-side so the
 #             removal runs for real; scope + marker recorded, the
@@ -80,25 +84,17 @@
 #             interrupted-between-writes shape: nothing signaled,
 #             nothing removed, the record untouched) → delete,
 #             clean
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs. The disable: the banner-guard and wiring patterns
+# quote ${{ }} expressions verbatim in single quotes; expansion is
+# exactly what they must not do.
+# shellcheck shell=bash disable=SC2016
 
 gate_lb() {
-  echo "=== lb: the opt-in LoadBalancer pair — wiring, refusals, probes, lifecycle, partial failure"
+  echo "=== lb: the opt-in LoadBalancer pair — refusals, probes, lifecycle, partial failure"
   local rid="${RUN_ID}4"
-  local action yml n i fakes rc=0
-
-  # 1. Static wiring, both new actions — purely structural, the same
-  #    check the smoke scenario runs over create/delete: every run
-  #    step must carry exactly the recorded wiring, and the (empty)
-  #    outputs sections must map exactly.
-  for action in start-load-balancer stop-load-balancer; do
-    yml="$OPERATIVE_ACTIONS/$action/action.yml"
-    n="$(yq '[.runs.steps[] | select(.run != null)] | length' "$yml")"
-    for ((i = 0; i < n; i++)); do
-      check_step "$action" "$(yq -o=json "[.runs.steps[] | select(.run != null)] | .[$i]" "$yml")" "$yml"
-    done
-    check_action_outputs "$action" "$yml"
-  done
-  pass "every run step of the LoadBalancer pair carries exactly the recorded wiring; the outputs sections map exactly"
+  local fakes rc=0
 
   # GitHub runner banners can expose resolved `with:` and `env:`
   # values before an action validates them, so raw clusters JSON
@@ -149,29 +145,17 @@ gate_lb() {
   pass "the runner-banner guard detects raw clusters JSON wiring in every expression form on both with: and env:; the clusters_file path wiring, the checked-in examples, and the self-test workflow pass"
 
   # 2. The provider process-name pattern and the ownership
-  #    verification: static consistency plus a Linux proof. Every
-  #    pgrep -x call in both action.yml files must carry the gate's
-  #    recorded pattern verbatim, and the pattern must match the
-  #    Linux comm shape — which this macOS gate host cannot
-  #    produce: the Linux kernel truncates comm to 15 characters,
-  #    so the provider's 19-character executable name never appears
-  #    in /proc/<pid>/comm in full, and a pattern that only matches
-  #    the macOS shape passes every host-side check. The probe goes
-  #    further, because a name is never ownership: THREE executables
-  #    are planted — one at the path a launch would record, one
-  #    unrelated same-named, and one whose PATH merely begins with
-  #    the recorded one (the review's spaced collision "<dir>/
-  #    cloud-provider-kind isolated/cloud-provider-kind") — all
-  #    reading the same truncated comm, and the stop action's
-  #    candidate scan (pgrep by name, then the kernel's own record
-  #    of the executable: /proc/<pid>/exe, " (deleted)" stripped)
-  #    must own exactly the recorded one, with an empty stderr,
-  #    because stop runs pgrep without redirecting stderr and a
-  #    procps warning would reach the runner log. The old ps args=
-  #    prefix compare is asserted to match the collider too — the
-  #    probe proves the fixture is the review's defect, not a
-  #    lookalike — and the unlinked-binary shape proves the strip.
-  local total recorded llog="$GATE_ROOT/lb-linux-comm.log"
+  #    verification: the static census, then the Linux probe the
+  #    header record carries. A name is never ownership: every
+  #    planted executable reads the same truncated comm, so only
+  #    the kernel's own record of the executable can pick the
+  #    right pid — and a procps warning would reach the runner
+  #    log, since stop never redirects pgrep's stderr. No
+  #    re-implementation: the ownership code under test is the
+  #    code a runner executes. The old ps args= prefix compare is
+  #    asserted to own the collider too, proving the fixture
+  #    reproduces the real defect, not a lookalike.
+  local total recorded action yml llog="$GATE_ROOT/lb-linux-comm.log" stop_script
   for action in start-load-balancer stop-load-balancer; do
     yml="$OPERATIVE_ACTIONS/$action/action.yml"
     total="$(grep -c "pgrep -x '" "$yml" || true)"
@@ -190,20 +174,45 @@ gate_lb() {
   total="$(grep -c 'kill -' "$STOP_YML" || true)"
   [ "$total" -eq 1 ] \
     || die "$STOP_YML: $total kill call site(s) found, expected exactly 1 — every signal must sit inside the re-verifying signal_owned helper"
+  # The real stop script, extracted the way run_step extracts step
+  # scripts: exactly one step of that name, or the probe refuses — a
+  # duplicated name must not silently hand it a merged script. The
+  # script crosses into the container as one quoted argument, and
+  # only the operative lib it sources through ACTION_LIB is mounted,
+  # read-only.
+  stop_script="$(GATE_STEP="Stop the cloud provider" yq -o=json \
+    '[.runs.steps[] | select(.name == strenv(GATE_STEP))]' "$STOP_YML")" \
+    || die "cannot read the steps of $STOP_YML"
+  [ "$(jq 'length' <<<"$stop_script")" -eq 1 ] \
+    || die "$STOP_YML: expected exactly one step named 'Stop the cloud provider' (found $(jq 'length' <<<"$stop_script"))"
+  # // empty: a null or missing run must die at the guard below,
+  # not cross into the container as the word "null".
+  stop_script="$(jq -r '.[0].run // empty' <<<"$stop_script")"
+  [ -n "$stop_script" ] \
+    || die "the stop action's 'Stop the cloud provider' step declares no run script — the probe has no real code to run"
   if ! docker run --rm -e PROVIDER_PATTERN="$PROVIDER_PATTERN" \
+      -v "$OPERATIVE_ACTIONS/lib.sh:/action-lib.sh:ro" \
       ubuntu:24.04 bash -c '
         set -euo pipefail
         apt-get -qq update
         apt-get -qq install -y procps
-        mkdir -p /tmp/runner "/tmp/runner/cloud-provider-kind isolated" /tmp/unrelated
-        cp /bin/sleep /tmp/runner/cloud-provider-kind
-        cp /bin/sleep "/tmp/runner/cloud-provider-kind isolated/cloud-provider-kind"
+        # The launch layout the real actions use: RUNNER_TEMP/
+        # cloud-provider-kind is the provider DIRECTORY, the
+        # executable and the launch marker live inside it, and the
+        # collider path begins with the executable path plus
+        # " isolated" — a path-prefix match on the executable
+        # would wrongly catch it; the real stop code must not.
+        mkdir -p /tmp/runner/cloud-provider-kind \
+          "/tmp/runner/cloud-provider-kind/cloud-provider-kind isolated" /tmp/unrelated
+        cp /bin/sleep /tmp/runner/cloud-provider-kind/cloud-provider-kind
+        cp /bin/sleep "/tmp/runner/cloud-provider-kind/cloud-provider-kind isolated/cloud-provider-kind"
         cp /bin/sleep /tmp/unrelated/cloud-provider-kind
-        chmod +x /tmp/runner/cloud-provider-kind \
-          "/tmp/runner/cloud-provider-kind isolated/cloud-provider-kind" /tmp/unrelated/cloud-provider-kind
-        exe=/tmp/runner/cloud-provider-kind
+        chmod +x /tmp/runner/cloud-provider-kind/cloud-provider-kind \
+          "/tmp/runner/cloud-provider-kind/cloud-provider-kind isolated/cloud-provider-kind" \
+          /tmp/unrelated/cloud-provider-kind
+        exe=/tmp/runner/cloud-provider-kind/cloud-provider-kind
         "$exe" 30 & owned=$!
-        "/tmp/runner/cloud-provider-kind isolated/cloud-provider-kind" 30 & collider=$!
+        "/tmp/runner/cloud-provider-kind/cloud-provider-kind isolated/cloud-provider-kind" 30 & collider=$!
         /tmp/unrelated/cloud-provider-kind 30 & foreign=$!
         [ "$(cat /proc/$owned/comm)" = "cloud-provider-" ] || {
           echo "FAIL: owned comm is not the 15-char truncation: $(cat /proc/$owned/comm)"
@@ -217,7 +226,7 @@ gate_lb() {
           echo "FAIL: owned /proc/exe is not the exact path: $(readlink /proc/$owned/exe)"
           exit 1
         }
-        [ "$(readlink /proc/$collider/exe)" = "/tmp/runner/cloud-provider-kind isolated/cloud-provider-kind" ] || {
+        [ "$(readlink /proc/$collider/exe)" = "/tmp/runner/cloud-provider-kind/cloud-provider-kind isolated/cloud-provider-kind" ] || {
           echo "FAIL: collider /proc/exe lost the space: $(readlink /proc/$collider/exe)"
           exit 1
         }
@@ -240,30 +249,43 @@ gate_lb() {
           echo "FAIL: the old args= prefix compare returned [$old], wanted [$owned $collider ] — the fixture no longer reproduces the review defect"
           exit 1
         }
-        verified=""
-        for pid in $matched; do
-          link="$(readlink /proc/$pid/exe 2>/dev/null || true)"
-          link="${link% (deleted)}"
-          [ "$link" = "$exe" ] && verified+="$pid "
-        done
-        [ "$verified" = "$owned " ] || { echo "FAIL: the ownership scan returned [$verified], wanted [$owned ]"; exit 1; }
-        cp /bin/sleep /tmp/unlinked
-        /tmp/unlinked 30 & unlinked=$!
-        link="$(readlink /proc/$unlinked/exe)"
-        unlink /tmp/unlinked
-        link="$(readlink /proc/$unlinked/exe)"
-        [ "$link" = "/tmp/unlinked (deleted)" ] || {
-          echo "FAIL: an unlinked binary reports [$link], not the (deleted) suffix"
+        # Unlink the recorded binary BEFORE the code under test runs,
+        # so the " (deleted)" strip runs inside the real stop code.
+        unlink "$exe"
+        [ "$(readlink /proc/$owned/exe)" = "$exe (deleted)" ] || {
+          echo "FAIL: unlinking the recorded binary left no (deleted) suffix: $(readlink /proc/$owned/exe)"
           exit 1
         }
-        link="${link% (deleted)}"
-        [ "$link" = "/tmp/unlinked" ] || { echo "FAIL: stripping the suffix lost the path: [$link]"; exit 1; }
-        kill "$owned" "$collider" "$foreign" "$unlinked" 2>/dev/null || true
-        echo "container probe ok: three comms cloud-provider-, pattern matched all pids with empty stderr, the old args= compare owned the collider too, the /proc/exe scan owned only the recorded pid, and the unlinked shape strips to the recorded path"
-      ' >"$llog" 2>&1; then
-    die "the provider pattern/ownership probe failed the Linux comm-shape check (see $llog)"
+        # The code under test: the real stop script from the stop
+        # action (one quoted argument, no encoding), with the marker
+        # naming the owned executable and the real operative lib. It
+        # must signal exactly the owned one and print nothing.
+        printf "%s\n" "$exe" >/tmp/runner/cloud-provider-kind/launched
+        RUNNER_TEMP=/tmp/runner ACTION_LIB=/action-lib.sh \
+          bash -c "$1" >/tmp/stop-out.log 2>&1
+        kill -0 "$owned" 2>/dev/null && {
+          echo "FAIL: the real stop code left the owned provider alive"
+          exit 1
+        }
+        kill -0 "$collider" 2>/dev/null || {
+          echo "FAIL: the real stop code signaled the spaced collider"
+          exit 1
+        }
+        kill -0 "$foreign" 2>/dev/null || {
+          echo "FAIL: the real stop code signaled the unrelated same-named process"
+          exit 1
+        }
+        [ ! -s /tmp/stop-out.log ] || {
+          echo "FAIL: the real stop code printed output (a procps warning would reach the runner log):"
+          cat /tmp/stop-out.log
+          exit 1
+        }
+        kill "$collider" "$foreign" 2>/dev/null || true
+        echo "container probe ok: three comms cloud-provider-, pattern matched all pids with empty stderr, the old args= compare owned the collider too, and the stop action'\''s own Linux stop code — its recorded binary unlinked — signaled only that executable through its own \" (deleted)\" strip and printed nothing"
+      ' gate-stop-step "$stop_script" >"$llog" 2>&1; then
+    die "the stop action's real Linux stop code failed the planted-executable check (see $llog)"
   fi
-  pass "the pair's every pgrep -x call carries the recorded pattern; on Linux it matches the comm with empty stderr, the old args= compare owned the spaced collider, and the /proc/exe ownership scan isolates the recorded executable (ubuntu:24.04, three planted executables)"
+  pass "the pair's every pgrep -x call carries the recorded pattern; on Linux the stop action's own stop code — the real script, the real operative lib — signals exactly the recorded executable of the three planted, its binary unlinked so the \" (deleted)\" strip is its own, and prints nothing (ubuntu:24.04, empty stderr)"
 
   # 3. Input refusals at the first step: empty or multiline paths,
   #    empty/malformed/wrong-shape file contents, and credential-looking
@@ -479,6 +501,9 @@ FAKE_KUBECTL_RECORD
   [ "${#snapfiles[@]}" -eq 1 ] \
     || die "expected exactly one clusters snapshot under RUNNER_TEMP, found ${#snapfiles[@]}"
   snap="${snapfiles[0]}"
+  # The mode string is the byte-exact contract (mktemp's 600); stat
+  # spelling is platform-split, so the ls column shape is pinned here.
+  # shellcheck disable=SC2012
   mode="$(ls -ld "$snap" | cut -c1-10)"
   [ "$mode" = -rw------- ] \
     || die "the clusters snapshot permissions are $mode, expected mktemp's private mode 600"
@@ -724,6 +749,9 @@ FAKE_UNAME
     || die "the clusters_file output does not point to a readable file"
   [ "$(cat "$clusters_file")" = "$clusters" ] \
     || die "the clusters_file content differs from the compatibility clusters output"
+  # The mode string is the byte-exact contract (mktemp's 600); stat
+  # spelling is platform-split, so the ls column shape is pinned here.
+  # shellcheck disable=SC2012
   mode="$(ls -ld "$clusters_file" | cut -c1-10)"
   [ "$mode" = -rw------- ] \
     || die "the clusters_file permissions are $mode, expected mktemp's private mode 600"
@@ -1185,7 +1213,11 @@ FAKE_DOCKER_B_RETRY
   printf '%s\n' "$cwstep/runner-temp/cloud-provider-kind/cloud-provider-kind" \
     >"$cwstep/runner-temp/cloud-provider-kind/launched"
   printf '%s\n' "$cscope" >"$cwstep/runner-temp/cloud-provider-kind/cleanup-scope"
+  # Read by lib.sh's run_step (the step runner below); the linter
+  # checks one file at a time.
+  # shellcheck disable=SC2034
   CURRENT_RUN_ID="$rid"
+  # shellcheck disable=SC2034
   GATE_PATH_PREPEND="$dbin"
   rc=0
   run_step start-load-balancer "Start the cloud provider" "$cwstep" "-crafted" || rc=$?
@@ -1310,6 +1342,9 @@ FAKE_PROVIDER
   #      final probe (five sleeps run at least five seconds).
   local dw="$GATE_ROOT/lb-delayedexit"
   fresh_work "$dw"
+  # Read by lib.sh's run_step (the step runner below); the linter
+  # checks one file at a time.
+  # shellcheck disable=SC2034
   CURRENT_RUN_ID="$rid"
   mkdir -p "$dw/runner-temp/cloud-provider-kind"
   cat >"$dw/runner-temp/cloud-provider-kind/cloud-provider-kind" <<'FAKE_PROVIDER_DELAYED'

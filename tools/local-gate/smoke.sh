@@ -2,9 +2,7 @@
 # (which carries the harness design and the usage text); this
 # file runs under that script's set -euo pipefail. Full record:
 #
-#   smoke   A: exact per-step wiring (id, shell, env mapping, no
-#             conditions or overrides) and the action outputs
-#             mapping; supplied and default inputs behave; the
+#   smoke   A: supplied and default inputs behave; the
 #             default prefix is unique per invocation under one
 #             run id, each allocation drawn AND reserved by one
 #             mktemp -d call whose hex-encoded template suffix is
@@ -36,28 +34,43 @@
 #             machinery with the sanitizer, with tool exit
 #             statuses preserved; delete enforces its required
 #             prefix
+#
+# The static wiring and outputs checks live in
+# test/integration/gate_statics_test.go (untagged, make test).
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs.
+# shellcheck shell=bash
+
+# gate_url_path PATH — PATH percent-encoded for a file:// URL's path
+# part, the byte-safe way: a scratch root carrying '#' or a space
+# must not end or split the fixture URL (curl reads '#' as a
+# fragment delimiter), and curl decodes %xx back to the byte.
+gate_url_path() {
+  # LC_ALL=C: slice and encode BYTES. In a UTF-8 locale bash slices
+  # ${1:i:1} per character and printf renders the codepoint, so a
+  # multibyte scratch path would encode to %xx that names bytes the
+  # real file does not carry and curl could not open the fixture.
+  local LC_ALL=C out="" i c
+  for ((i = 0; i < ${#1}; i++)); do
+    c="${1:i:1}"
+    case "$c" in
+      [A-Za-z0-9._~/-]) out+="$c" ;;
+      *)
+        printf -v c '%%%02x' "'$c"
+        out+="$c"
+        ;;
+    esac
+  done
+  printf '%s' "$out"
+}
 
 gate_smoke() {
-  echo "=== smoke: exact step wiring; supplied/default inputs; reserved default prefix; input refusals; inert tool diagnostics; the install step's branch contract"
+  echo "=== smoke: supplied/default inputs; reserved default prefix; input refusals; inert tool diagnostics; the install step's branch contract"
+  # Local mirrors of the harness constants; the misspelling heuristic
+  # cannot see the convention.
+  # shellcheck disable=SC2153
   local create_yml="$CREATE_YML" delete_yml="$DELETE_YML"
-
-  # 1. Static wiring, per step and per action — purely structural,
-  #    it fails with empty default inputs and nothing supplied:
-  #    every run step must carry exactly the gate's recorded wiring
-  #    (shell, no if:/continue-on-error:/working-directory:, id, the
-  #    whole env mapping, every INPUT_* and ACTION_LIB the script
-  #    references covered), and the action-level outputs must map
-  #    exactly as recorded.
-  local action yml n i
-  for action in create delete; do
-    yml="$OPERATIVE_ACTIONS/$action/action.yml"
-    n="$(yq '[.runs.steps[] | select(.run != null)] | length' "$yml")"
-    for ((i = 0; i < n; i++)); do
-      check_step "$action" "$(yq -o=json "[.runs.steps[] | select(.run != null)] | .[$i]" "$yml")" "$yml"
-    done
-    check_action_outputs "$action" "$yml"
-  done
-  pass "every run step carries exactly the recorded wiring; the outputs sections map exactly"
 
   # 2. Supplied inputs reach the script through the mappings.
   local sw="$GATE_ROOT/smoke-supplied"
@@ -450,6 +463,8 @@ line2" || rc=$?
   write_marker_fixtures "$payload" "$expected"
   fresh_work "$lw"
   (
+    # The operative lib the actions source, at its real path.
+    # shellcheck source=../../.github/actions/lib.sh
     source "$OPERATIVE_ACTIONS/lib.sh"
     llog="$(mktemp "$lw/wrapped.XXXXXXXX")"
     lrc=0
@@ -614,7 +629,7 @@ FAKE_MKTEMP_EMIT
   #     URLs, and checksum gate under test stay the repository's own
   #     code. Platform, pin, and manifest behavior live in
   #     tools/release/install_test.go.
-  local fiw fdir fakes tag="v9.8.7" fpayload fos farch fasset
+  local fiw fdir fakes tag="v9.8.7" fpayload fos farch fasset fixture_base
   local iw mgod msh bin rc=0
   case "$(uname -s)" in Darwin) fos=darwin ;; Linux) fos=linux ;; *) die "the install probe needs Darwin or Linux" ;; esac
   case "$(uname -m)" in x86_64) farch=amd64 ;; arm64 | aarch64) farch=arm64 ;; *) die "the install probe needs a published architecture" ;; esac
@@ -654,7 +669,8 @@ KIND_OCP_INSTALL_BASE="${STEP_TEST_FIXTURE_BASE:?STEP_TEST_FIXTURE_BASE is not s
   exec /bin/sh "$@"
 FAKE_SH
   chmod +x "$fakes/go" "$fakes/sh"
-  export STEP_TEST_FIXTURE_BASE="file://$fiw/releases"
+  fixture_base="file://$(gate_url_path "$fiw/releases")"
+  export STEP_TEST_FIXTURE_BASE="$fixture_base"
   for action in create delete; do
     # Default: only go runs, with the pinned module, and the bin dir
     # is published.
@@ -741,6 +757,9 @@ FAKE_SH
     fresh_work "$iw"
     mgod="$iw/go-invoked" msh="$iw/sh-invoked"
     export KO_GO_STUB_MARKER="$mgod" KO_SH_STUB_MARKER="$msh"
+    # Read by lib.sh's run_step (the step runner below); the linter
+    # checks one file at a time.
+    # shellcheck disable=SC2034
     CURRENT_RUN_ID="$rid"
     rc=0
     GATE_PATH_PREPEND="$fakes"
@@ -763,7 +782,9 @@ FAKE_SH
     KO_FAKE_GO_EXIT=44
     export KO_FAKE_GO_EXIT
     rc=0
+    # shellcheck disable=SC2034
     GATE_PATH_PREPEND="$fakes"
+    # shellcheck disable=SC2034
     GATE_ACTION_VERSION_FILE="$fiw/VERSION-fixture"
     run_step "$action" "Install kind-ocp" "$iw" "-install-resolve-rel" \
       "INPUT_KIND_OCP_VERSION=" "INPUT_USE_RELEASE_BINARY=true" || rc=$?

@@ -155,6 +155,9 @@ bump"); the bullets below are that procedure's per-layer detail.
   minimum moved. The referenced actions are SHA-pinned with a
   version comment, the same discipline as
   [ci.yaml](../.github/workflows/ci.yaml). After the edit, run
+  `make test` (the offline statics over the action YAML and the
+  gate's harness), run `make lint-shell` (ShellCheck over the
+  local gate's own bash, advisory), run
   [tools/local-gate.sh](../tools/local-gate.sh) `all`
   (the script's header lists its prerequisites), and dispatch the
   [self-test workflow](../.github/workflows/action-self-test.yaml)
@@ -168,8 +171,10 @@ bump"); the bullets below are that procedure's per-layer detail.
   the pin `case`, re-verifying each against the GitHub release API
   digest for that asset (they must match the release's own
   `checksums.txt`), update the provenance comment's date, then run
-  [tools/local-gate.sh](../tools/local-gate.sh) `lb` (the real
-  download and the full lifecycle) and `all`. The self-test
+  `make test`, run `make lint-shell`, run
+  [tools/local-gate.sh](../tools/local-gate.sh)
+  `lb` (the real download and the full lifecycle) and `all`. The
+  self-test
   exercises the pair end to end nightly (since 2026-12-18: the
   runner and cross-cluster traffic legs, draft PR #37), so a
   provider bump must also require a green hosted dispatch of the
@@ -311,3 +316,7 @@ CI pins (the golangci-lint-action input in
 [ci.yaml](../.github/workflows/ci.yaml)) from source with a current
 local toolchain
 (`go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@<version>`).
+
+`make lint-shell` needs ShellCheck on PATH (`SHELLCHECK=<path>`
+overrides; verified with 0.12.0 —
+`brew install shellcheck` or the upstream release binary).

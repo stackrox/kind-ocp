@@ -4,6 +4,7 @@
 # pipefail — a bug carried over from the original PoC must not return).
 GO ?= go
 GOLANGCI_LINT ?= golangci-lint
+SHELLCHECK ?= shellcheck
 BIN := bin/kind-ocp
 DIST ?= dist
 RELEASE_NAMES := kind-ocp-linux-amd64 kind-ocp-linux-arm64 kind-ocp-darwin-amd64 kind-ocp-darwin-arm64
@@ -17,7 +18,7 @@ RELEASE_NAMES := kind-ocp-linux-amd64 kind-ocp-linux-arm64 kind-ocp-darwin-amd64
 # test/integration/ci_contract_test.go's proofNames in the same commit.
 PROOF_TESTS := ^TestComplianceOperatorFitness$$|^TestStackRoxSensorRoleDiscovery$$
 
-.PHONY: build test lint integration integration-core-1 integration-core-2 integration-core-3 integration-core-4 integration-proofs generate regenerate pin-compliance-catalog pin-strimzi-catalog pin-monitoring-catalog check-pins release release-linux release-darwin release-checksums all
+.PHONY: build test lint lint-shell integration integration-core-1 integration-core-2 integration-core-3 integration-core-4 integration-proofs generate regenerate pin-compliance-catalog pin-strimzi-catalog pin-monitoring-catalog check-pins release release-linux release-darwin release-checksums all
 all: build test lint
 
 ## build: compile the kind-ocp binary to $(BIN)
@@ -35,6 +36,28 @@ test:
 ## lint: golangci-lint with the committed config
 lint:
 	$(GOLANGCI_LINT) run
+
+## lint-shell: ShellCheck over the local gate's ten bash files —
+## the dispatcher, the harness, and every scenario. Advisory
+## hardening for a harness CI never runs (the gate itself is not
+## CI; the scenarios stay the real check): it catches shell
+## mistakes, not wrong assertions. Every file is a lint root, so
+## each is fully checked; -x plus the source directives on the
+## dispatcher's source lines hand the linter the same source graph
+## the dispatcher builds at run time, so a variable used only
+## across files (REPO in the harness, say) counts as used.
+lint-shell:
+	$(SHELLCHECK) -x --source-path=SCRIPTDIR \
+	  tools/local-gate.sh \
+	  tools/local-gate/lib.sh \
+	  tools/local-gate/yaml.sh \
+	  tools/local-gate/tokenprobe.sh \
+	  tools/local-gate/smoke.sh \
+	  tools/local-gate/e2e.sh \
+	  tools/local-gate/failure.sh \
+	  tools/local-gate/verifykill.sh \
+	  tools/local-gate/spaced.sh \
+	  tools/local-gate/lb.sh
 
 ## integration: the full Docker-gated local suite (build tag
 ## "integration") — every test, one binary, one budget. CI runs the
@@ -93,7 +116,7 @@ integration-tls:
 ## and re-pulled layer families its serial number never paid); the
 ## contract test refuses a deadline under the 21 m shard content
 ## floor.
-SHARD_1_TESTS := ^TestImageOverridesRedMachineConfigOperatorCreate$$|^TestCIContractMutations$$|^TestCIContractHolds$$|^TestPlacedWorkflowResolutionPaths$$|^TestSelfTestContractHolds$$|^TestSelfTestContractMutations$$|^TestSelfTestVerifyConfinement$$|^TestSelfTestDiagnosticsScript$$|^TestSelfTestFalseGreenRefusal$$|^TestSelfTestLoadBalancerLegs$$|^TestAirGapLocalInputsFullProfileCreate$$|^TestAirGapOLMLocalManifestCorruptionRefused$$|^TestAirGapCRDLocalManifestCorruptionRefused$$
+SHARD_1_TESTS := ^TestImageOverridesRedMachineConfigOperatorCreate$$|^TestCIContractMutations$$|^TestCIContractHolds$$|^TestPlacedWorkflowResolutionPaths$$|^TestSelfTestContractHolds$$|^TestSelfTestContractMutations$$|^TestSelfTestVerifyConfinement$$|^TestSelfTestDiagnosticsScript$$|^TestSelfTestFalseGreenRefusal$$|^TestSelfTestLoadBalancerLegs$$|^TestLocalGateStaticsHolds$$|^TestLocalGateStaticsMutations$$|^TestGateStepArraysRefusePostDeclarationWrites$$|^TestAirGapLocalInputsFullProfileCreate$$|^TestAirGapOLMLocalManifestCorruptionRefused$$|^TestAirGapCRDLocalManifestCorruptionRefused$$
 SHARD_2_TESTS := ^TestCreateCountThreeConcurrent$$|^TestCreateDefaultCountFullProfileAndVerify$$|^TestCreateWithRouteShimLayer$$|^TestSameNameReplacementRejected$$|^TestRouteShimWithoutPlatformObjects$$|^TestCreateWithSCCAdmissionLayer$$|^TestInterruptedCreateReplacementRejected$$|^TestLayerFailureRetryConvergesSameInstance$$|^TestAssertRuleGroupLoadedRetriesTransientFailure$$|^TestAssertRuleGroupLoadedDeadlineNamesReadError$$|^TestAssertRuleGroupLoadedBoundsStalledRead$$
 SHARD_3_TESTS := ^TestImageOverridesGreenSidecarCreate$$|^TestMachineConfigLayer$$|^TestMachineConfigLayerWithWorkerNode$$|^TestCreateWithPlatformObjectsLayer$$|^TestCreateWithOpenshiftAPICRDsLayer$$|^TestCreateWithDuplicatedWatchedNamespaces$$|^TestSecondCreateWithoutCacheAndNetwork$$|^TestDaemonPreflightBoundedQueryFailsClosed$$|^TestFailureDiagnosticsBoundsAndOrder$$|^TestTruncateCutsAndMarks$$|^TestSummarizePodsNamesPullProblems$$|^TestSummarizePodsCannotHidePullFailures$$|^TestSummarizeEventsBoundsAndTruncates$$|^TestParseDockerSize$$|^TestHostDiskHeadroomAdvisory$$|^TestDaemonPreflightWarnsOnLowHostDisk$$|^TestDaemonPreflightWarnsOnForeignSuiteToken$$|^TestDaemonPreflightShortCircuitsOnOrphan$$|^TestDaemonPreflightOrphanRemedyRejectsUnscopedDelete$$|^TestDaemonPreflightIgnoresForeignPrefixes$$|^TestDaemonPreflightFailedVerdictNeverMutates$$|^TestDaemonHeadroomNamesVolumeRemedy$$
 SHARD_4_TESTS := ^TestCreateWithMonitoringLayer$$|^TestImageOverridesGreenServiceCAOperatorCreate$$|^TestServiceCALayer$$|^TestCreateDeleteLifecycleMinimal$$|^TestCreateWithConfigOpenshiftAndNodeLabels$$|^TestCreateWithOLMLayer$$|^TestFailedCreateCleanupLeavesNothing$$|^TestDaemonPreflightWedgedStoreQueryWarnsOnly$$|^TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups$$|^TestDeleteOutOfBandRemovalCleansRecords$$|^TestDeleteOverACorruptCacheHandsKindAScratchPath$$

@@ -5,6 +5,10 @@
 #   e2e     B+D: a default-input create of 2 full-profile clusters
 #             through the create action's own scripts, the output
 #             contract, verify-failure propagation, delete, clean
+#
+# Sourced under the dispatcher's bash — a shebang would invite
+# direct runs.
+# shellcheck shell=bash
 
 gate_e2e() {
   local work="$GATE_ROOT/e2e" rid="${RUN_ID}1"
@@ -13,7 +17,9 @@ gate_e2e() {
     || die "the create action failed (see the step log above)"
   pass "the create action ran clean (scope, install, create, emit, verify) with default inputs"
 
-  export PATH="$(gate_path "$work")"
+  local gate_path_value
+  gate_path_value="$(gate_path "$work")"
+  export PATH="$gate_path_value"
 
   # The action's outputs, read from the step output files the
   # asserted outputs: section maps: prefix/state_root from the scope
@@ -81,6 +87,9 @@ gate_e2e() {
   node="$(kubectl --kubeconfig "$kc" --context "kind-$name" get nodes -o name | head -1 | cut -d/ -f2)"
   kubectl --kubeconfig "$kc" --context "kind-$name" label node "$node" node-role.kubernetes.io/master- >/dev/null
   config="$(declared_default "$CREATE_YML" config)"
+  # Read by lib.sh's run_step (the verify re-run below); the linter
+  # checks one file at a time.
+  # shellcheck disable=SC2034
   CURRENT_RUN_ID="$rid"
   run_step create "Verify the clusters" "$work" "-rerun" \
     "INPUT_CONFIG=$config" \
