@@ -59,15 +59,14 @@ const (
 	jobHeadroomMinutes = 5
 
 	// shardContentFloorMinutes is the minimum Go deadline a core
-	// shard target may carry: the cross-run worst shard content
-	// (8.48 m, runs 50727352225 and 50580021703) plus the
-	// cold-start allowance a serial run never paid (the ~1 m
-	// node-image pull every shard makes, plus up to 3 m of re-pulled
-	// layer families where its tests overlap another leg's) — 13 m.
-	// A deadline under its own content greens nothing: the shard
-	// would die mid-content on every red-leaning run while its job
-	// budget cleared the headroom rule.
-	shardContentFloorMinutes = 13
+	// shard target may carry. The balance targets ~8.5 m of content
+	// per shard, but a green hosted run already paid more in Go:
+	// run 50895051255's shard 6 ran 1069 s (17.8 m), its two serial
+	// machine-config tests alone 1020 s — per-test durations move
+	// between hosted runs. A deadline that would cut off a known
+	// green run greens nothing, so the floor stays at 21 m, which
+	// every live budget clears (30 m Go deadline, 35 m job).
+	shardContentFloorMinutes = 21
 
 	// alwaysIf is the one sanctioned `if:` literal: every wrapper
 	// carries it at the job and the step level, because a required
@@ -532,7 +531,7 @@ func checkCIContract(ciBody, makefilePath string, knownTests map[string]bool) []
 			assignedTo[name] = append(assignedTo[name], fmt.Sprintf("shard %d", i+1))
 		}
 		if et.goTimeout < time.Duration(shardContentFloorMinutes)*time.Minute {
-			addf("Makefile: shard %d (%s): the go test -timeout %s is under the %d m shard content floor — the cross-run worst shard content (8.48 m) plus the cold-start allowance a serial run never paid; a deadline under its own content greens nothing", i+1, target, et.goTimeout, shardContentFloorMinutes)
+			addf("Makefile: shard %d (%s): the go test -timeout %s is under the %d m shard content floor — a green hosted run already spent 1069 s (17.8 m) in Go on one shard (run 50895051255); a deadline that would cut off a green run greens nothing", i+1, target, et.goTimeout, shardContentFloorMinutes)
 		}
 	}
 	if expand(proofsTarget) == nil {
@@ -1186,7 +1185,11 @@ func TestCIContractMutations(t *testing.T) {
 		{name: "a test in no shard", mk: strings.Replace(mutationMakefile, "|^TestShardTwoB$$", "", 1), want: "is in no shard"},
 		{name: "a shard naming no real test", mk: strings.Replace(mutationMakefile, "^TestShardThree$$", "^TestNoSuchTest$$", 1), want: "which is no test in this package"},
 		{name: "a dropped shard target", mk: strings.Replace(mutationMakefile, "integration-core-2:\n\t$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_2_TESTS)' ./test/integration/...\n\n", "", 1), want: "shard 2 is missing its target"},
-		{name: "shard deadline under the content floor, headroom intact", mk: strings.Replace(mutationMakefile, "-timeout 30m -run '$(SHARD_2_TESTS)'", "-timeout 10m -run '$(SHARD_2_TESTS)'", 1), want: "shard content floor"},
+		// 15 m on shard 6 clears the headroom rule and would clear
+		// any content-derived floor (~8.5 m), but hosted run
+		// 50895051255 spent 1069 s in Go on that shard, green — the
+		// floor must reject what a green run already paid.
+		{name: "shard deadline under the content floor, headroom intact", mk: strings.Replace(mutationMakefile, "-timeout 30m -run '$(SHARD_6_TESTS)'", "-timeout 15m -run '$(SHARD_6_TESTS)'", 1), want: "shard content floor"},
 		{name: "a proof the guard pins is no real test", known: lostProof, want: "the guard's proofNames and the package's tests must move together"},
 		{name: "split target renamed in the Makefile", mk: strings.Replace(mutationMakefile, "integration-core-2:", "integration-lite:", 1), want: "shard 2 is missing its target"},
 		{name: "dropped matrix value", ci: strings.Replace(mutationCI, "shard: [1, 2, 3, 4, 5, 6, 7]", "shard: [1, 2, 3, 4, 5, 6]", 1), mk: mutationMakefile, want: "the matrix must be exactly one key"},

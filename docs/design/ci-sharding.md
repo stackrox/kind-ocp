@@ -195,9 +195,11 @@ where its tests overlap another leg's — 4 m at the top) and the ≤2 m
 failure-diagnostics capture on a red run, while a hang still reports
 by Go's own deadline at 30 m; the job's 35 m never fires first (§18's
 hierarchy; the 5 m headroom is pinned by the contract test). A
-deadline under its own content greens nothing, so the guard adds a
-content floor for the shard targets: 13 m — the cross-run worst
-content plus the 4 m cold-start allowance.
+deadline that would cut off a green run greens nothing, so the guard
+holds a content floor for the shard targets at 21 m — above the 17.8 m
+of Go a green hosted run already spent on one shard (run 50895051255;
+content is ~8.5 m, but per-test durations move between runs), below
+the 30 m deadline and the 35 m job budget.
 The wrappers run no go test, and their 5 m meets the guard's headroom
 floor for a zero-Go-deadline job.
 
@@ -217,7 +219,10 @@ and the cold-start allowance: expected ~10 m, upper ~14 m of wall.
 The proofs (15.5 m) finish above every shard, so they bound the
 battery: expected ~16 m, upper ~19 m, against the four-shard
 battery's expected ~19 m. These are estimates over measured content;
-the release guard's unmeasured duration sits outside them. The three
+a single test's hosted variance can move a run past them — the
+recorded proof run took 19 m on one shard and 25 m 08 s on the
+battery, the head run 15 m 44 s (both in the worklog). The release
+guard's unmeasured duration sits outside them. The three
 contexts report together at battery end, so merge latency drops with
 the battery; the proofs cap further gains — the long pole a faster
 core cannot move.
@@ -284,7 +289,7 @@ checkout are re-reviewed explicitly.
   aliased by the other two wrappers); the no-`if:` rule holds
   everywhere except the wrappers' pinned `always()` literals;
   `continue-on-error` appears nowhere. The shard targets carry the
-  13 m content floor beside §18's headroom rule.
+  21 m content floor beside §18's headroom rule.
 - Mutation cases pin each refusal, including: a test in two shards or
   in none; an empty shard or a dropped shard target; matrix tampering
   (dropped value, eighth value, exclusion); a shard leg with a
@@ -292,7 +297,7 @@ checkout are re-reviewed explicitly.
   false-green shape); the verdict step replaced with an unconditional
   exit 0; a wrapper's `needs` reduced below the three workers (a
   green context over a burning battery); display names moved off
-  their pinned strings; a shard's Go deadline set under the 13 m
+  their pinned strings; a shard's Go deadline set under the 21 m
   content floor while its timeout-minutes still clears deadline plus
   headroom; `continue-on-error` on any job; a worker that needs
   another worker; a plain worker behind a matrix; an unknown job; a
@@ -309,9 +314,8 @@ normal session places it byte-identical over the tracked file. The
 guard refuses any entry at `tools/ci/workflow-staging.yaml`, naming
 both paths — never a silent shadow of the file GitHub runs.
 
-The hosted battery is the proof: green, per-shard wall ~10 m with the
-proofs bounding the battery at ~16 m, run URL and timings recorded in
-docs/agent-worklog/ci-sharding.md. Two red-path checks on hosted
+The hosted battery is the proof: green, run URL and actual timings
+recorded in docs/agent-worklog/ci-sharding.md. Two red-path checks on hosted
 runs: a failing shard must redden all three required contexts
 (merging blocked, the failing shard still named by its own check),
 and a force-cancelled run must leave merging blocked.

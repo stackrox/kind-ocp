@@ -3,6 +3,49 @@
 Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 (§19). This file records the change events.
 
+## 2026-12-21 — review P1 fix: the shard content floor stays 21 m (run_00mxxp038n_a7ebc631d1be, branch ci-core-reshard)
+
+**Status:** Committed on the round branch; PR #52 moves to the new
+head. Review P1 on the round close: the 13 m floor (fe5238b, set
+from the re-derived ~8.5 m content bound) admitted a 15 m shard-6 Go
+deadline — 15 m clears the headroom rule under a 35 m job budget —
+but hosted run 50895051255 spent 1069.142 s in Go on that shard,
+green; its two serial machine-config tests alone ran 1019.79 s. A
+deadline that would cut off a known green run greens nothing, so the
+floor returns to its pre-reshard 21 m, which no live budget touches
+(30 m Go deadline under a 35 m job); the reshard changes no workflow
+budget.
+
+### What
+- test/integration/ci_contract_test.go:
+  `shardContentFloorMinutes` 13 → 21, its comment and the floor
+  diagnostic re-derived from the hosted green-run evidence instead
+  of the content bound; the floor mutation now sets shard 6 to
+  15 m — the exact deadline the 13 m floor let through, headroom
+  intact, so the case proves the floor is the check that bites.
+- Makefile, docs/design/ci-sharding.md, docs/PLAN.md round item:
+  the 13 m floor references aligned to 21 m.
+- docs/design/ci-sharding.md: the wall-clock section distinguishes
+  its estimates from the recorded actuals (proof run 19 m shard /
+  25 m 08 s battery vs head run 15 m 44 s — review P2); the
+  staged-placement section drops its derived-number restatement
+  (concise P3). The round entry below links the head run
+  50900401300 beside the proof run.
+
+### Testing / verification
+- `go test ./test/integration/ -run 'TestCIContractHolds|
+  TestCIContractMutations'` green: the holds check validates the
+  placed seven-shard workflow against the real Makefile (30 m shard
+  deadlines clear the 21 m floor), and all 57 mutation subtests
+  refuse their breaks — the re-anchored floor case refuses its
+  15 m shard-6 deadline on the floor alone.
+- `make build test` green; `go vet ./...` and
+  `go vet -tags integration ./...` clean; `make lint` 0 issues;
+  gofmt clean.
+
+### Follow-ups
+- None for this round.
+
 ## 2026-12-21 — integration-core rebalance: 4 → 7 shards (run_00mxxd725k, branch ci-core-reshard)
 
 **Status:** Closed out as draft PR #52 — opened on the gate-approved
@@ -12,9 +55,11 @@ orchestrator's. The orchestrator placed the staged `ci.yaml.staged`
 byte-identical into `.github/workflows/` mid-verify; the placement
 commit carries the placed workflow with the commentary-gate folds.
 Main is folded at the branch head: 492e587 merges fba95d4 (PR #51,
-the commentary sweep). The gate cycle (verify, concise, review,
-security) approved the folded head; the hosted green proof is
-recorded below.
+the commentary sweep). On the folded head verify and concise
+approved; review's P1 — the 13 m floor admitted a 15 m shard
+deadline a green hosted run already exceeded — is folded in as the
+entry above, and the cycle re-runs from that head. The hosted green
+proof is recorded below.
 
 ### What
 - Makefile: `SHARD_1..7_TESTS` (LPT over nightly 50727352225's 60
@@ -129,11 +174,14 @@ against 488.01 s of measured content, far under the 30 m Go
 deadline. The proofs bound the battery as the design states:
 TestStackRoxSensorRoleDiscovery ran 1004.49 s against the 563.06 s
 cross-run max (`ok` 1422.358 s), so the battery wall is the proofs'
-variance; the rebalanced core itself walls at ~9–10 m a leg.
+variance; the rebalanced core itself walls at ~9–10 m a leg. The
+head run 50900401300 (6437f45) is the estimate side confirmed:
+13/13 green, wall 15 m 44 s with the proofs at 15 m 28 s, per-leg
+walls 6 m 38 s – 14 m 34 s — the long pole moves between runs; the
+battery is bounded by the proofs either way.
 
 ### Follow-ups
-- None for this round. PR #52 stays draft — never marked ready,
-  never merged by this round; the merge turn is the orchestrator's.
+- None for this round.
 
 ## 2026-12-16 — force-cancel probe: the wrappers never report, merging blocked by the unsatisfied ruleset (run_00mxq4lkp9_69590fc958de, branch ci-parallel)
 

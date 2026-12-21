@@ -112,8 +112,10 @@ integration-tls:
 ## job kill. The 30 m covers the cross-run worst shard content
 ## (8.5 m) plus each shard's cold-start costs (the node-image pull
 ## and re-pulled layer families its serial number never paid); the
-## contract test refuses a deadline under the 13 m shard content
-## floor.
+## contract test refuses a deadline under the 21 m shard content
+## floor — a green hosted run already spent 17.8 m in Go on one
+## shard, and a deadline that would cut off a green run greens
+## nothing.
 SHARD_1_TESTS := ^TestAirGapLocalInputsFullProfileCreate$$|^TestAirGapCRDLocalManifestCorruptionRefused$$
 SHARD_2_TESTS := ^TestCreateCountThreeConcurrent$$|^TestCreateWithSCCAdmissionLayer$$|^TestCreateWithOLMLayer$$|^TestDeleteOutOfBandRemovalCleansRecords$$
 SHARD_3_TESTS := ^TestImageOverridesGreenServiceCAOperatorCreate$$|^TestCreateDeleteLifecycleMinimal$$|^TestCreateWithConfigOpenshiftAndNodeLabels$$|^TestInterruptedCreateReplacementRejected$$|^TestLayerFailureRetryConvergesSameInstance$$
