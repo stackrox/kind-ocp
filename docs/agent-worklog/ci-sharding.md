@@ -42,6 +42,12 @@ budget.
 - `make build test` green; `go vet ./...` and
   `go vet -tags integration ./...` clean; `make lint` 0 issues;
   gofmt clean.
+- Hosted on the new head: run 50905548016 (b71df46, `pull_request`
+  on draft PR #52) green — 13/13 job instances, wall 16 m 32 s
+  (21:40:03Z → 21:56:35Z). lint-unit 161 s runs the new floor and
+  its mutation case; the shard legs wall 6 m 21 s – 16 m 13 s with
+  shard 6 at 9 m 51 s, the proofs 14 m 03 s — the long pole moved
+  to shard 7 this run, the per-run variance the records state.
 
 ### Follow-ups
 - None for this round.
