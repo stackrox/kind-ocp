@@ -220,8 +220,6 @@ func TestValidateManifestsCarriesTheDeclaredDeployments(t *testing.T) {
 	}
 }
 
-// TestValidateManifestsRefusesAFloatingReference pins the digest
-// refusal across every field the validator reads.
 func TestValidateManifestsRefusesAFloatingReference(t *testing.T) {
 	kafka := strimizipins.KafkaVersion + "=" + strimizipins.KafkaImage
 	for _, tc := range []struct {
@@ -630,10 +628,9 @@ func TestCatalogAssembly(t *testing.T) {
 	}
 }
 
-// TestCatalogIsDeterministic pins the assembly's determinism: the
-// binding gate compares the derived identity across runs, so a digest
-// that moved while the bytes stood still would strand every converged
-// cluster.
+// The binding gate compares the derived identity across runs, so a
+// digest that moved while the bytes stood still would strand every
+// converged cluster.
 func TestCatalogIsDeterministic(t *testing.T) {
 	first, err := Assemble()
 	if err != nil {

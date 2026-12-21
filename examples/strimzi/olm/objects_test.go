@@ -218,9 +218,6 @@ func TestInstallObjectsPinTheOLMContract(t *testing.T) {
 	}
 }
 
-// TestNamespaceObjectsCoverBothHomes pins the two namespaces the
-// install's objects live in: the operator namespace the install
-// creates and the olm namespace it converges onto.
 func TestNamespaceObjectsCoverBothHomes(t *testing.T) {
 	objs := namespaceObjects()
 	if len(objs) != 2 {

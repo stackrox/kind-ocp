@@ -341,9 +341,6 @@ func checkWorkflowContract(body []byte, ci ciFacts) error {
 	return nil
 }
 
-// TestPinsStaleWorkflowContract holds the operative pins-stale
-// workflow to its structural contract against the repository's
-// real ci.yaml.
 func TestPinsStaleWorkflowContract(t *testing.T) {
 	body, err := resolveWorkflow(workflowStagedPath, workflowPlacedPath)
 	if err != nil {

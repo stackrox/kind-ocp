@@ -41,20 +41,9 @@ const (
 // change there must be mirrored here.
 var sccDefaultWatchedNamespaces = []string{sccWatchedNamespace}
 
-// TestCreateWithSCCAdmissionLayer exercises the scc-admission layer
-// end to end on a real Docker daemon: create with the scc-admission
-// profile (no hard dependencies, so it runs alone), verify passes,
-// and the postconditions hold independently of the layer's own
-// Verify — the MutatingWebhookConfiguration scoped by
-// namespaceSelector with a caBundle matching the secret's CA, the pod
-// template carrying the secret's TLS fingerprint, and the probe live:
-// a pod in a watched namespace comes back mutated and runs, the same
-// pod in an unwatched namespace is admitted untouched. A re-run
-// reconciles with the TLS secret kept; switching watchedNamespaces
-// re-scopes the webhook (the retired configuration's verify FAILs and
-// converges back); and a foreign-manager matchCondition survives the
-// server-side apply, making the next create fail on the stored
-// registration's shape and converge after recovery.
+// A foreign-manager matchCondition survives the server-side apply, so the
+// next create fails on the stored registration's shape and converges after
+// recovery.
 func TestCreateWithSCCAdmissionLayer(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -438,11 +427,6 @@ func TestCreateWithSCCAdmissionLayer(t *testing.T) {
 	}
 }
 
-// TestCreateWithDuplicatedWatchedNamespaces pins the effective list's
-// dedup on a real cluster: a watchedNamespaces override with
-// non-adjacent repeats must converge to one selector entry per name
-// (first-occurrence order), pass verify with the same duplicated
-// configuration, and actually mutate a pod in a repeated namespace.
 func TestCreateWithDuplicatedWatchedNamespaces(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)

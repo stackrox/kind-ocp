@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// TestReportRendering pins the report format against fixed input:
-// every state, multi-line pins, drift detail bullets with their
-// kinds, and the standing advisory note.
 func TestReportRendering(t *testing.T) {
 	entries := []entry{
 		{
@@ -237,10 +234,6 @@ func TestReportEscapesControlCharacters(t *testing.T) {
 	}
 }
 
-// TestReportCoversEveryInventoryEntry runs the real inventory (over
-// the fixtures) through render and checks the report names every
-// entry, every recorded exclusion reason, and every pending-checker
-// note, with a summary computed from the inventory itself.
 func TestReportCoversEveryInventoryEntry(t *testing.T) {
 	entries := fixtureInventory(t)
 

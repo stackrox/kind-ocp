@@ -41,11 +41,8 @@ func chartsIndexURLFor(t *testing.T) string {
 	return url
 }
 
-// TestCheckChartsCurrent pins the all-clear: both pinned versions at
-// their recorded digests, no newer version (a pre-release above the
-// pin skipped by the version discipline, an older version below it),
-// and both pairs on one appVersion — every value derived from the
-// enforcing constants, so the fixture survives a pin bump.
+// Every fixture value is derived from the enforcing constants, so the
+// fixture survives a pin bump.
 func TestCheckChartsCurrent(t *testing.T) {
 	tr := &fakeTransport{files: chartsCurrentFiles(t, nil)}
 	res := checkChartsResult(t, tr)
@@ -95,11 +92,6 @@ func newerThan(version string) string {
 	return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2]+1)
 }
 
-// TestCheckChartsDigestDrift pins the same-version digest change per
-// chart: a different digest on the pinned version's entry is a
-// same-tag digest change naming the chart and both digests — one
-// detail per changed chart. The sha256:-prefixed spelling is accepted
-// as the same value.
 func TestCheckChartsDigestDrift(t *testing.T) {
 	t.Run("central re-published, bare digest", func(t *testing.T) {
 		tr := &fakeTransport{files: mutateChartEntries(t, func(charts map[string][]chartIndexEntry) {
@@ -150,11 +142,6 @@ func TestCheckChartsDigestDrift(t *testing.T) {
 	})
 }
 
-// TestCheckChartsNewerReleaseDrift pins the newer-version signal per
-// chart: a semantically newer plain X.Y.Z version in the index is a
-// newer-release drift naming the chart and the newest version — even
-// when the newer entry is listed LAST, below older entries, because
-// the determination is semantic, never index order.
 func TestCheckChartsNewerReleaseDrift(t *testing.T) {
 	t.Run("newer central version listed last", func(t *testing.T) {
 		var newer string
@@ -205,10 +192,7 @@ func TestCheckChartsNewerReleaseDrift(t *testing.T) {
 	})
 }
 
-// TestCheckChartsAppVersionPairDrift pins the pair signals: the
-// pinned pair and the newest pair each report a version mismatch when
-// their appVersions desync — the closest existing drift kind, not a
-// new one.
+// A desynced pair reports the closest existing drift kind, not a new one.
 func TestCheckChartsAppVersionPairDrift(t *testing.T) {
 	t.Run("pinned pair desynced", func(t *testing.T) {
 		tr := &fakeTransport{files: mutateChartEntries(t, func(charts map[string][]chartIndexEntry) {
@@ -292,9 +276,6 @@ func TestCheckChartsAllSignalsTogether(t *testing.T) {
 	}
 }
 
-// TestCheckChartsUnknownOnUnexpectedShapes pins the shape rule: an
-// index the checker cannot reduce to the reviewed source's shape is
-// unknown, never a guess.
 func TestCheckChartsUnknownOnUnexpectedShapes(t *testing.T) {
 	indexURL := chartsIndexURLFor(t)
 	dropChart := func(name string) func(map[string][]chartIndexEntry) {
@@ -463,11 +444,6 @@ func TestCheckChartsUnknownOnUnexpectedShapes(t *testing.T) {
 	}
 }
 
-// TestCheckChartsRefusesBrokenPins pins the structural side: a
-// repository constant off the reviewed host, a pinned version that is
-// not a plain X.Y.Z, or a recorded SHA-256 that is not a full digest
-// is a broken repo-side pin, and the check refuses before any request
-// exists to issue.
 func TestCheckChartsRefusesBrokenPins(t *testing.T) {
 	broken := []chartPins{
 		{repository: "https://evil.example.com", centralVersion: "1.2.3", centralSHA256: strings.Repeat("a", 64), securedVersion: "1.2.3", securedSHA256: strings.Repeat("b", 64)},
@@ -491,10 +467,6 @@ func TestCheckChartsRefusesBrokenPins(t *testing.T) {
 	}
 }
 
-// TestChartsIndexURL pins the URL builder's positive side directly:
-// the real repository constant builds the reviewed index URL, and
-// every other shape — another host, plain http, a path, a query, a
-// fragment — is refused.
 func TestChartsIndexURL(t *testing.T) {
 	got, err := chartsIndexURL(chartpins.Repository)
 	if err != nil {

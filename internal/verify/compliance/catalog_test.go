@@ -35,10 +35,6 @@ func TestCatalogManifestsCarryNoFloatingTags(t *testing.T) {
 	}
 }
 
-// TestCatalogAssembly pins the assembled catalog's shape: three
-// documents, the package and channel consistent with the CSV, the
-// bundle entry free of any image reference, one inline object per
-// committed manifest, and every related image digest-pinned.
 func TestCatalogAssembly(t *testing.T) {
 	catalog, err := renderCatalog()
 	if err != nil {
@@ -116,8 +112,6 @@ func TestCatalogAssembly(t *testing.T) {
 	}
 }
 
-// TestCatalogIsDeterministic pins the assembly's determinism: the same
-// committed manifests render to the same bytes.
 func TestCatalogIsDeterministic(t *testing.T) {
 	first, err := renderCatalog()
 	if err != nil {

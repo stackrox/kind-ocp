@@ -201,10 +201,7 @@ func assertNoProbeResidue(t *testing.T, byCluster map[string]*fake.Clientset) {
 	}
 }
 
-// TestVerifyCrossClusterNodePortPassesBothPairs: with two verified
-// clusters, each source reaches the other's NodePort with the target's
-// real typed endpoint, the probe's objects have the shape kube-proxy
-// needs, and no namespace is left behind.
+// The probe's objects carry the shape kube-proxy needs.
 func TestVerifyCrossClusterNodePortPassesBothPairs(t *testing.T) {
 	// Record the probe namespace the check creates on p-2, so the
 	// Service and EndpointSlice can be inspected after cleanup (the
@@ -386,9 +383,6 @@ func (p *probeOnlyProvisioner) ProbeTCPFromNode(ctx context.Context, cluster str
 	return p.inner.ProbeTCPFromNode(ctx, cluster, addr, port)
 }
 
-// TestVerifyCrossClusterNodePortFailsTheFailingPair: a connect that
-// cannot reach the peer FAILs exactly the source's line, naming the
-// pair; the healthy direction still passes.
 func TestVerifyCrossClusterNodePortFailsTheFailingPair(t *testing.T) {
 	client, prov, byCluster := nodePortTestClient(t, nil)
 	prov.mu.Lock()
@@ -706,9 +700,6 @@ func TestVerifyCrossClusterNodePortRefusesOutOfRangePort(t *testing.T) {
 	}
 }
 
-// TestVerifyCrossClusterNodePortReportsLeftBehindNamespace: a namespace
-// that will not go away FAILs the owning cluster's own line, folded
-// into that line's verdict, never a second line after a PASS.
 func TestVerifyCrossClusterNodePortReportsLeftBehindNamespace(t *testing.T) {
 	// Drive the deletion wait short: the stuck namespace must fail in
 	// milliseconds, not after the production minute.
@@ -873,9 +864,6 @@ func TestVerifyCrossClusterNodePortCleansPartialTargetOnSetupFailure(t *testing.
 	assertNoProbeResidue(t, byCluster)
 }
 
-// TestVerifyCrossClusterNodePortCleansUpWhenCancelled: cancelling the
-// verify context fails the connects, but the cleanup still runs under
-// its own bounded context, so no residue survives.
 func TestVerifyCrossClusterNodePortCleansUpWhenCancelled(t *testing.T) {
 	client, prov, byCluster := nodePortTestClient(t, nil)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -2045,9 +2033,8 @@ func TestVerifyCrossClusterNodePortResolvesAmbiguousCreate(t *testing.T) {
 	})
 }
 
-// TestApiserverEndpoint pins the endpoint extraction's validation: both
-// fields are optional in discovery/v1, so unusable candidates are
-// skipped and exhaustion is an error, never a zero-value endpoint.
+// Both fields are optional in discovery/v1; exhaustion is an error, never
+// a zero-value endpoint.
 func TestApiserverEndpoint(t *testing.T) {
 	slice := func(name string, ports []discoveryv1.EndpointPort, addrs ...string) *discoveryv1.EndpointSlice {
 		return &discoveryv1.EndpointSlice{

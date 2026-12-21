@@ -320,10 +320,8 @@ func TestProbeTCPFromNodeRefusesUnsafeEndpoints(t *testing.T) {
 	}
 }
 
-// TestProbeTCPFromNodeCancelledLookupStartsNoExec: a Docker lookup
-// that ends cancelled fails the probe without starting the exec; both
-// invocations run under the context, so a stalled Docker CLI is killed
-// rather than out-waited.
+// Both invocations run under the context, so a stalled Docker CLI is
+// killed rather than out-waited.
 func TestProbeTCPFromNodeCancelledLookupStartsNoExec(t *testing.T) {
 	t.Run("cancelled mid-lookup", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -535,16 +533,12 @@ func TestList(t *testing.T) {
 	})
 }
 
-// TestDeleteWithAVerifiedTarget: the verified deletion removes exactly
-// the immutable full container IDs one selection reports, validates the
-// verified control-plane container in that same selection, and never
-// resolves a name — kind's own delete enumerates and removes nodes by
-// their mutable container name, so a same-name replacement after the
-// caller's verification could otherwise be removed behind the verified
-// identity. The removal is then confirmed twice, never trusted on its
-// exit status: the rm's stdout must acknowledge every removed ID (the
-// CLI prints each container it removes), and one fresh selection must
-// report none of them before the deletion reports success.
+// Kind's own delete removes nodes by their mutable container name, so a
+// same-name replacement after the caller's verification could otherwise be
+// removed behind the verified identity. The removal is confirmed twice,
+// never trusted on its exit status: the rm's stdout must acknowledge every
+// removed ID (the CLI prints each container it removes), and one fresh
+// selection must report none of them.
 func TestDeleteWithAVerifiedTarget(t *testing.T) {
 	t.Run("removes the selected IDs, confirms them gone, never names", func(t *testing.T) {
 		// The rm acknowledges both IDs on its stdout like the real
@@ -1030,12 +1024,8 @@ func TestDeleteWithAVerifiedTarget(t *testing.T) {
 	})
 }
 
-// TestControlPlaneAPIEndpointsReadsTheNodesEndpoints: the
-// corroboration's Docker boundary is the probe's own node lookup plus
-// one inspect emitting the create network and the per-network
-// attachment map as JSON, so every address is attributable to the
-// network it was read from and each endpoint carries kind's internal
-// API port.
+// One inspect emits the create network and the per-network attachment map,
+// so every address is attributable to the network it was read from.
 func TestControlPlaneAPIEndpointsReadsTheNodesEndpoints(t *testing.T) {
 	rec := &dockerRecorder{respond: func(_ context.Context, args []string) ([]byte, error) {
 		switch args[0] {
@@ -1074,15 +1064,10 @@ func TestControlPlaneAPIEndpointsReadsTheNodesEndpoints(t *testing.T) {
 	}
 }
 
-// TestControlPlaneAPIEndpointsReadsOnlyTheSharedNetwork: only the
-// recorded create network's entry corroborates. When the record names
-// a custom network (a create-time KIND_EXPERIMENTAL_DOCKER_NETWORK
-// override), the custom network's entry is what counts — not a
-// "kind"-named attachment beside it — and an extra attachment's
-// addresses never corroborate: the node's identity on a side network
-// does not identify it from a peer on the shared network. The
-// fixtures carry the fields real docker inspect emits; the ones the
-// corroboration does not read are ignored rather than rejected.
+// The node's identity on a side network does not identify it from a peer
+// on the shared network, so an extra attachment's addresses never
+// corroborate. The fixtures carry the fields real docker inspect emits;
+// unread fields are ignored, not rejected.
 func TestControlPlaneAPIEndpointsReadsOnlyTheSharedNetwork(t *testing.T) {
 	// withAPIPort builds the AddrPort from the parsed address: a
 	// joined string would break on an IPv6 literal's colons.
@@ -1345,8 +1330,6 @@ func TestRunDockerParsesStdoutOnly(t *testing.T) {
 	}
 }
 
-// TestRunDockerKeepsStderrForErrorContext: a failed invocation's
-// stderr is the cause a human needs, so it rides in the error.
 func TestRunDockerKeepsStderrForErrorContext(t *testing.T) {
 	dir := t.TempDir()
 	stub := filepath.Join(dir, "docker")
@@ -1365,10 +1348,8 @@ func TestRunDockerKeepsStderrForErrorContext(t *testing.T) {
 	}
 }
 
-// TestBuildImageRunsOneDockerBuild: the image-building capability is
-// exactly one docker build — the reference and the context directory
-// as separate argv elements, never parsed (the same rule the probe's
-// endpoint follows).
+// The reference and context directory arrive as separate argv elements,
+// never parsed — the same rule the probe's endpoint follows.
 func TestBuildImageRunsOneDockerBuild(t *testing.T) {
 	rec := &dockerRecorder{}
 	p := &Provisioner{log: slog.Default(), docker: rec.run}
@@ -1580,10 +1561,6 @@ func TestPullImageNamesTheFailure(t *testing.T) {
 	})
 }
 
-// TestDockerAvailableNamesTheMissingPiece: the abort says WHICH
-// Docker prerequisite is missing and what to do — the CLI (install
-// Docker) or the daemon (start it, DOCKER_HOST named) — instead of
-// one conflated "CLI or daemon" message, because the fix differs.
 func TestDockerAvailableNamesTheMissingPiece(t *testing.T) {
 	t.Run("CLI not on PATH", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
@@ -1643,10 +1620,8 @@ func TestDockerAvailableNamesTheMissingPiece(t *testing.T) {
 	})
 }
 
-// TestCheckBuildPrereqRunsOneProbe: the gate's probe is exactly
-// `docker buildx version` — the plugin resolution `docker build`
-// itself uses, DOCKER_CONFIG included, no daemon — run once, with a
-// failure carrying the cause.
+// `docker buildx version` resolves the plugin `docker build` itself uses —
+// DOCKER_CONFIG included, no daemon.
 func TestCheckBuildPrereqRunsOneProbe(t *testing.T) {
 	t.Run("one probe with the buildx argv", func(t *testing.T) {
 		rec := &dockerRecorder{}

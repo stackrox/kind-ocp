@@ -279,9 +279,6 @@ func TestDecide(t *testing.T) {
 			svc: testService(), wantReason: reasonBackendShape,
 		},
 		{
-			// The Route's own refusal outranks the input-dependent one:
-			// a disabled backend is refused on the Route's face, before
-			// the domain read the loop no longer needs.
 			name: "a zero weight outranks a missing domain source",
 			route: testRoute("offhostless", func(r *route) {
 				r.Spec.To.Weight = int64Ptr(0)
@@ -289,9 +286,6 @@ func TestDecide(t *testing.T) {
 			svc: testService(), wantReason: reasonBackendShape,
 		},
 		{
-			// The apiserver stores the CRD's default (100) on every
-			// Route created without a weight; a present nonzero weight
-			// must not refuse.
 			name: "a stored default weight of 100 is admitted",
 			route: testRoute("defaulted", func(r *route) {
 				r.Spec.Host = "d.example.com"
@@ -301,8 +295,6 @@ func TestDecide(t *testing.T) {
 			wantPort: 80, wantTarget: intOrString{IsString: true, Str: "webhttp"},
 		},
 		{
-			// A verdict the backend's own state settles needs no
-			// domain read.
 			name:       "a missing backend outranks a missing domain source",
 			route:      testRoute("nobackendhostless", nil),
 			svc:        nil,

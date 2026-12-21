@@ -571,6 +571,56 @@ shrank to the truth, per the review's instruction.
   lead-ins in driver, helm, and waits tests, stay parked for
   increment 9's dedup pass as the gates routed them.
 
+## 2026-12-21 — Increment 9 rework: the anchor family swept under the content rule (review, round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
+
+**Status:** implemented; gate cycle continues  **Commits:** this commit
+
+### What
+- Review's P1 withdrew the venue call: the "TestX pins Y:" anchor
+  prefix is not exempt from the round's binding restatement rule.
+  The content rule now covers the whole parked family — 425
+  self-named Test docs (269 strict "pins" form) across 65 files:
+  150 pure restatements deleted, 80 trimmed to their surviving why
+  (name-restating lead-ins cut, why-first), 195 kept as standing.
+- Review's named sites: the catalog determinism doc keeps only the
+  binding-gate consequence; reconcile_test's three case-label
+  paraphrases are deleted (the ordering why lives on the loop
+  Tests); the exporter's two dial docs now state what the test
+  proves — runDial returns the resolution failure — never the
+  process exit code only main() maps.
+- One stale claim died with its doc: TestCheckAPIServed asserted
+  the missing-API failure its test never exercises.
+- 5,023 → 4,203 comment tokens over the changed files (raw //
+  lines 5,198 → 4,378); every changed line a comment or a blank.
+
+### Why
+The venue call had parked the family under a form-based exemption;
+review ruled that only content exempts a comment, and tests are
+held stricter than production.
+
+### How
+- Per-doc judgment against the bar: a clause derivable from the
+  name, case labels, assertions, or error strings is restatement; a
+  named consumer, live-world fact, hazard, calibration derivation,
+  or deliberate boundary is a why. A fact repeated across the
+  family keeps one canonical home per package; a trimmed doc keeps
+  exactly its why clauses.
+- No Test renames, no case-label folds, no shard moves, no
+  directive, assertion, literal, or coverage change.
+
+### Testing / verification
+- `go build ./...`, `go vet ./...`, `go vet -tags integration
+  ./test/...` clean; `gofmt -l` empty; `go test -count=1 ./...`
+  green (49 packages); TestCIContractHolds green (nothing renamed,
+  so the shard partition needs no Makefile change).
+- Token-level audit (go/scanner, comments dropped) over all 65
+  changed files vs b77c00f: identical token streams — comments-only.
+- Round close stands: PR #51 stays draft; the chait kind-ocp
+  announcement from the close still names it.
+
+### Follow-ups
+- None for this pass; merge order stays last of the wave, by design.
+
 ## 2026-12-21 — Increment 9: cross-file dedup and the round close (round run_00mxx0wej2_d2a1b7f49796, branch test-commentary-sweep)
 
 **Status:** Implemented; gate cycle pending  **Commits:** this commit
@@ -616,17 +666,20 @@ shrank to the truth, per the review's instruction.
   is canonical), and review's loop P3: the next-pass narration
   before the stale-admission recovery pass deleted.
 - Venue call, the round-wide parked family: a Test doc may open with
-  its own Test name — the "TestX pins Y:" anchor prefix, ~368 sites,
-  the standing style triaged before increment 1 and approved in
+  its own Test name — the "TestX pins Y:" anchor prefix, 425
+  self-named docs (269 in the strict pins verb form), the standing
+  style triaged before increment 1 and approved in
   every increment — or start at the why, but must not open with a
   different identifier, which reads as a doc for that identifier. On
   that rule the four subject-named docs (routeOnlyRefusal,
   backendRefusal, fileGate, ResolveDir) folded to the why-first
   form, and driver's and waits' anchor-form docs and helm's
   re-anchored -f-ordering doc stay. The conditional round-wide
-  anchor fold (the increment-3 note) never triggered; folding 368
-  approved sites at the closing increment would re-open every gated
-  file with no restoration budget left.
+  anchor fold (the increment-3 note) never triggered; folding the
+  family at the closing increment would re-open every gated
+  file with no restoration budget left. Withdrawn by review P1: the
+  content rule applies to the family — the increment-9 rework entry
+  records the sweep.
 - gate_test's bounded-context pair (runGate, runDeploySource)
   reviewed and kept: distinct whys (the gate only reads vs the
   deploy that could hold a 15-minute wait) sharing one consequence

@@ -27,11 +27,6 @@ func refusingRunner(t *testing.T) Runner {
 	}
 }
 
-// TestParseManifestList pins the structure rule: a manifest list is an
-// OCI image index or a Docker manifest list at schema version 2 whose
-// every entry is a well-formed image descriptor — a sha256 digest, a
-// positive size, a known media type — carrying a concrete image entry
-// for both required platforms. The pass and every refusal path.
 func TestParseManifestList(t *testing.T) {
 	ref := "quay.io/org/repo@sha256:" + strings.Repeat("a", 64)
 
@@ -173,9 +168,6 @@ func TestParseManifestList(t *testing.T) {
 	}
 }
 
-// TestMissingPlatforms pins the platform arithmetic: nothing missing
-// when both are carried, each absent platform reported by name, and a
-// nested index labeled with a platform not counting as its coverage.
 func TestMissingPlatforms(t *testing.T) {
 	both := []Entry{
 		{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: "sha256:" + strings.Repeat("b", 64), Size: 741, Platform: &Platform{OS: "linux", Architecture: "amd64"}},
@@ -200,10 +192,6 @@ func TestMissingPlatforms(t *testing.T) {
 	}
 }
 
-// TestConcreteImageChild pins the child selection: the platform's
-// entry is returned as a digest-pinned reference in the index's own
-// repository, and a platform served only as a nested index or a
-// schema-1 manifest is a refusal.
 func TestConcreteImageChild(t *testing.T) {
 	ref := "quay.io/org/repo@sha256:" + strings.Repeat("a", 64)
 	index := Index{
@@ -225,9 +213,6 @@ func TestConcreteImageChild(t *testing.T) {
 	}
 }
 
-// TestVerifyManifestListHashesTheFetchedManifest pins the tools' own
-// hash: bytes that do not hash to the reference's digest are refused
-// even though the fake served them, and honest bytes pass.
 func TestVerifyManifestListHashesTheFetchedManifest(t *testing.T) {
 	list := cranetest.ManifestListBody("sha256:"+strings.Repeat("1", 64), "sha256:"+strings.Repeat("2", 64))
 	ref := cranetest.DigestRefFor(list)
@@ -242,9 +227,6 @@ func TestVerifyManifestListHashesTheFetchedManifest(t *testing.T) {
 	}
 }
 
-// TestVerifyManifestListRefusesNonDigestReferences pins the
-// digest-only contract: a tag or malformed digest is refused before
-// any registry is contacted.
 func TestVerifyManifestListRefusesNonDigestReferences(t *testing.T) {
 	for _, ref := range []string{
 		"quay.io/org/repo:latest",                            // a floating tag
@@ -260,10 +242,7 @@ func TestVerifyManifestListRefusesNonDigestReferences(t *testing.T) {
 	}
 }
 
-// TestVerifyImageManifest pins the single-platform bundle feeds'
-// check: a concrete image manifest whose bytes hash to the pin passes,
-// and a manifest list, a schema-1 shape, or bytes the pin does not
-// vouch for is refused.
+// The single-platform bundle feeds' check.
 func TestVerifyImageManifest(t *testing.T) {
 	manifest := cranetest.SingleManifestBody()
 	ref := cranetest.DigestRefFor(manifest)

@@ -50,14 +50,6 @@ func tagGoSource(ref string, comment string) string {
 	return src
 }
 
-// TestExtractPinnedRefs pins the extraction boundary: only full
-// host/repo@sha256:<64hex> string literals, Floating/Digest
-// pin-table pairs (either spelling), and the reviewed OLM manifest
-// digest in non-test Go source are pins — comments, test files,
-// bare provenance digests, bare names, non-Go files, and
-// pair-shaped fragments stay out, and a pair forms only inside the
-// single composite literal that holds both fields — with one line
-// per (file, reference), sorted, and deduplicated within a file.
 func TestExtractPinnedRefs(t *testing.T) {
 	refQuoted := "quay.io/fixture/quoted@sha256:" + strings.Repeat("1", 64)
 	refBackquoted := "quay.io/fixture/backquoted@sha256:" + strings.Repeat("2", 64)
@@ -151,14 +143,6 @@ func TestExtractPinnedRefs(t *testing.T) {
 	}
 }
 
-// TestDiscoverLatestReleaseTag pins the listing walk: only
-// v-prefixed plain-semver names of PUBLISHED releases can win — a
-// draft or a prerelease sits out by its flag alone — a full page
-// requests the next, and a short page ends the walk. The winner
-// v0.10.0 sits on page two above the lexicographic trap v0.9.0, so
-// the walk must reach it and compare numerically; the draft v0.99.0
-// and the prerelease v1.3.0-rc1 above it never displace it, and the
-// published weekly-drift tag name can never win by shape.
 func TestDiscoverLatestReleaseTag(t *testing.T) {
 	// Page one carries a full page of 100 published releases (99
 	// numbered plus v0.1.0), so the walk requests page two; the short
@@ -247,16 +231,6 @@ func TestDiscoverLatestReleaseTagComparison(t *testing.T) {
 	}
 }
 
-// TestCheckReleaseTagPinsSelectsCanonicalLatest pins the two
-// selection traps through the scan: a zero-padded v00.4.4 passes the
-// listing regex but is not canonical semver, so v0.4.4 is scanned
-// whichever order the API lists them in, and a valid tag whose
-// major component passes int's range must still win over v0.4.4 — an
-// int-triple selector drops it in both orders. The winning tag's
-// tarball alone is requested. When the published releases carry no
-// canonical-semver tag — only drafts and prereleases, a lone
-// zero-padded release, or an empty listing — the coverage reports
-// the advisory unknown entry and reads no tarball.
 func TestCheckReleaseTagPinsSelectsCanonicalLatest(t *testing.T) {
 	listingURL := releaselisting.PageURL(1)
 	for _, tc := range []struct {
@@ -421,11 +395,8 @@ func TestCheckReleaseTagPinsUnpullableTag(t *testing.T) {
 	}
 }
 
-// TestCheckReleaseTagPinsUncheckableAdvisory pins the advisory side:
-// a rate-limited GitHub API, a tarball that will not serve, a
-// registry outside the reviewed three, and a malformed reference in
-// the released tag all report unknown with the reason — never a run
-// failure, and never a request to an unreviewed host.
+// An uncheckable tag reports unknown, never a run failure, and never a
+// request to an unreviewed host.
 func TestCheckReleaseTagPinsUncheckableAdvisory(t *testing.T) {
 	tagsURL := releaselisting.PageURL(1)
 	rateLimited := http.Header{"X-RateLimit-Remaining": {"0"}, "X-RateLimit-Reset": {"1795780830"}}
@@ -498,11 +469,6 @@ func TestCheckReleaseTagPinsUncheckableAdvisory(t *testing.T) {
 	}
 }
 
-// TestRunFailsWhenAReleasedTagDigestIsMissing pins the fail-loud exit
-// over a released tag: run() fails naming the tag, the source file,
-// and the digest, after rendering the full report — the main tree's
-// own entries stay current, so the refusal comes from the tag
-// coverage alone.
 func TestRunFailsWhenAReleasedTagDigestIsMissing(t *testing.T) {
 	tr := cannedSourcesTransport(t)
 	manifestURL, _, _, err := digestcheck.PinnedDigestURL(releaseTagFixtureRefA)
@@ -639,12 +605,6 @@ func TestRunFailLoudSanitizesUpstreamDetailText(t *testing.T) {
 	}
 }
 
-// TestRunFailsWhenAReleasedTagPairDigestIsMissing pins the
-// Floating/Digest pair coverage: a released tag's deployed pin can
-// live as a pair in a pin table, not a complete literal; a pair whose
-// digest resolves missing fails run() naming the tag, the pin-table
-// file, and the rendered immutable reference — the floating tag never
-// appears.
 func TestRunFailsWhenAReleasedTagPairDigestIsMissing(t *testing.T) {
 	tr := cannedSourcesTransport(t)
 	pairFloating := "quay.io/fixture/pin-table:v9.9.9"

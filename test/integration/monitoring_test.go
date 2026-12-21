@@ -52,18 +52,8 @@ var (
 	itCRDGVR            = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
 )
 
-// TestCreateWithMonitoringLayer exercises the monitoring layer end to
-// end on a real Docker daemon: create with the three-layer profile
-// (the proof exporter image built and loaded at create, the operator
-// and Prometheus pulled from pinned digests), verify passes — read
-// from the CheckResults, where a layer's verdict lands — and the
-// layer's claims hold independently of its own proof: the CSV
-// Succeeded with the Deployment running the pinned digest, the ten
-// monitoring.coreos.com CRDs Established (the precondition the
-// StackRox charts' OpenShift mode fails on today), the exporter
-// scraped and the rule group loaded through the Prometheus HTTP API,
-// and the chart's exact ServiceMonitor and PrometheusRule shapes
-// accepted by the served CRDs.
+// The ten monitoring.coreos.com CRDs Established is the precondition the
+// StackRox charts' OpenShift mode fails on today.
 func TestCreateWithMonitoringLayer(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -839,10 +829,6 @@ func fakeRulesServer(t *testing.T, handler http.HandlerFunc) kubernetes.Interfac
 	return cs
 }
 
-// TestAssertRuleGroupLoadedRetriesTransientFailure proves the
-// transient-failure case: the first read fails and the poll carries it
-// into the next tick — success arrives on the second read, after one
-// full 5 s tick.
 func TestAssertRuleGroupLoadedRetriesTransientFailure(t *testing.T) {
 	var calls atomic.Int32
 	cs := fakeRulesServer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -897,8 +883,6 @@ func TestAssertRuleGroupLoadedBoundsStalledRead(t *testing.T) {
 	}
 }
 
-// TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups pins the
-// deadline's diagnostic when reads parse but never hold the group.
 func TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups(t *testing.T) {
 	cs := fakeRulesServer(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"data":{"groups":[{"name":"someone-elses-group"}]}}`)
@@ -909,8 +893,6 @@ func TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups(t *testing.T) {
 	}
 }
 
-// TestAssertRuleGroupLoadedDeadlineNamesReadError pins the deadline's
-// diagnostic when no read ever succeeds.
 func TestAssertRuleGroupLoadedDeadlineNamesReadError(t *testing.T) {
 	cs := fakeRulesServer(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "still regenerating", http.StatusInternalServerError)

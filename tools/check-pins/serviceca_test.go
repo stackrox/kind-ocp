@@ -77,10 +77,6 @@ func TestCheckServiceCACurrent(t *testing.T) {
 	}
 }
 
-// TestCheckServiceCADriftedOnAPinTableThatLiesAboutItsCommit pins the
-// integrity half: the pinned commit serving bytes that do not hash to
-// the pin table is the bump-without-refetch mistake, and the detail
-// names it as such.
 func TestCheckServiceCADriftedOnAPinTableThatLiesAboutItsCommit(t *testing.T) {
 	tr := &fakeTransport{files: serviceCACannedFiles(t, func(url string, resp fakeResponse) fakeResponse {
 		if url == serviceCAManifestURL("03_operator.cr.yaml") {
@@ -107,9 +103,6 @@ func TestCheckServiceCADriftedOnAPinTableThatLiesAboutItsCommit(t *testing.T) {
 	}
 }
 
-// TestCheckServiceCAUnknownOnAFetchFailure pins the classification
-// rule: an unreadable upstream is an unknown result naming the
-// outage, never drift — an incomplete comparison never classifies.
 func TestCheckServiceCAUnknownOnAFetchFailure(t *testing.T) {
 	files := serviceCACannedFiles(t, nil)
 	delete(files, serviceCAManifestURL("04_sa.yaml"))

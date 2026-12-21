@@ -508,10 +508,6 @@ func TestGetRetries403OnlyOnARateLimitSignal(t *testing.T) {
 	})
 }
 
-// TestGetRetriesTransientBodyReadFailures pins the read half of the
-// retry rule: a 200 whose body dies mid-read is a transient failure
-// and gets the same bounded budget, while a body past the size cap is
-// deterministic and never retried.
 func TestGetRetriesTransientBodyReadFailures(t *testing.T) {
 	t.Run("recovers after a mid-body failure", func(t *testing.T) {
 		c, tr, sleeper, _ := testClient(map[string][]fakeResponse{
@@ -577,10 +573,6 @@ func TestGetRetriesTransientBodyReadFailures(t *testing.T) {
 	})
 }
 
-// TestGetBoundsRedirectLoops pins the redirect bound against a
-// self-redirecting source: the chain stops at maxRedirects, the error
-// is retried like any transport error, and the retry budget caps the
-// whole affair.
 func TestGetBoundsRedirectLoops(t *testing.T) {
 	c, tr, sleeper, _ := testClient(map[string][]fakeResponse{}, "api.example.test")
 	tr.files["https://api.example.test/loop"] = fakeResponse{
@@ -631,9 +623,6 @@ func TestGetRefusesUserinfo(t *testing.T) {
 	})
 }
 
-// TestGetHonorsRetryAfter pins the Retry-After half of the rate-limit
-// policy: delay-seconds and HTTP-date both replace the exponential
-// fallback, and the wait is clamped to the maximum.
 func TestGetHonorsRetryAfter(t *testing.T) {
 	t.Run("delay-seconds", func(t *testing.T) {
 		c, _, sleeper, _ := testClient(map[string][]fakeResponse{
@@ -666,9 +655,6 @@ func TestGetHonorsRetryAfter(t *testing.T) {
 	})
 }
 
-// TestGetHonorsRateLimitHeaders pins the GitHub-style X-RateLimit pair:
-// a remaining count of zero with a future reset epoch replaces the
-// exponential fallback.
 func TestGetHonorsRateLimitHeaders(t *testing.T) {
 	t.Run("exhausted with a future reset", func(t *testing.T) {
 		c, _, sleeper, _ := testClient(map[string][]fakeResponse{
@@ -715,9 +701,6 @@ func header(pairs ...string) http.Header {
 	return h
 }
 
-// TestRetryWaitClamping pins the clamp directly: hostile or ancient
-// header values can only shrink or saturate a wait, never grow it past
-// the bound, and negative results clamp to zero (retry immediately).
 func TestRetryWaitClamping(t *testing.T) {
 	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 	cases := []struct {
@@ -829,9 +812,6 @@ func TestGetAbortsOnCancelledContext(t *testing.T) {
 	}
 }
 
-// TestGetFollowsRelativeRedirects pins Location resolution: a relative
-// Location resolves against the URL that served it (the current hop,
-// not the original), and the followed request carries no Referer.
 func TestGetFollowsRelativeRedirects(t *testing.T) {
 	c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.example.test")
 	tr.files["https://api.example.test/dir/page"] = fakeResponse{
@@ -856,9 +836,6 @@ func TestGetFollowsRelativeRedirects(t *testing.T) {
 	}
 }
 
-// TestGetTreatsALocationlessRedirectAsFinal pins the 3xx edge: a
-// redirect status that names nowhere to go is a final response, the
-// same call net/http makes, and it is not retriable.
 func TestGetTreatsALocationlessRedirectAsFinal(t *testing.T) {
 	c, tr, _, _ := testClient(map[string][]fakeResponse{}, "api.example.test")
 	tr.files["https://api.example.test/r"] = fakeResponse{status: 302}
@@ -1071,10 +1048,6 @@ func platformRedirectTestClient(t *testing.T, tr *fakeTransport) *boundedClient 
 	return c
 }
 
-// TestGetTimesOutAcrossTheRedirectChain pins that the per-attempt
-// timeout spans the whole chain, not one hop: a first server that
-// redirects to a second server which never answers fails at the
-// attempt deadline, fast.
 func TestGetTimesOutAcrossTheRedirectChain(t *testing.T) {
 	release := make(chan struct{})
 	stalled := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1111,12 +1084,6 @@ func TestGetTimesOutAcrossTheRedirectChain(t *testing.T) {
 	}
 }
 
-// TestGitHubTokenInjection pins the GitHub API token contract: a
-// token from the environment (GITHUB_TOKEN, else GH_TOKEN; a
-// set-but-empty value reads as absent) is attached as a Bearer
-// header to api.github.com requests only, and no failure path ever
-// echoes it: every error the client returns is a fixed
-// classification, so the planted marker can never surface.
 func TestGitHubTokenInjection(t *testing.T) {
 	const marker = "ghp-INJECTION-TEST-MARKER-4d2f9a"
 

@@ -90,16 +90,8 @@ func routeStatusIngress(live *unstructured.Unstructured) (entry, cond map[string
 	return entry, nil, "no Admitted condition yet"
 }
 
-// TestCreateWithRouteShimLayer exercises the route-shim layer end to
-// end on a real Docker daemon: create with the three-layer profile,
-// verify passes, and the exposure path holds independently of the
-// layer's probe — a Route over a serving pod is admitted with a
-// domain-derived host, its owned NodePort Service carries the copied
-// selector and resolved port, and a client pod fetches the response
-// through the NodePort. The refusals are live too: edge-terminated,
-// selectorless, and UDP backends are not admitted and leave no owned
-// Service; deleting the Route collects the owned Service through the
-// apiserver's garbage collector.
+// Deleting the Route collects the owned Service through the apiserver's
+// garbage collector.
 func TestCreateWithRouteShimLayer(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -657,16 +649,9 @@ func oneNodeIP(ctx context.Context, cs kubernetes.Interface) (string, error) {
 	return "", errors.New("no node carries an InternalIP")
 }
 
-// TestRouteShimWithoutPlatformObjects proves the no-domain contract
-// live: route-shim over openshift-api-crds alone, so no
-// IngressController domain source. The layer's own probe passes (its
-// Route carries an explicit host), a hostless Route gets the defined
-// refusal — Admitted=False naming the missing domain source, no owned
-// NodePort left — and an explicit-host Route is admitted and served.
-// The fetch through the freshly programmed NodePort is the
-// programming-window regression: first connections through a fresh
-// NodePort can be refused for seconds, and the fetch mode retries that
-// window instead of failing the probe.
+// First connections through a freshly programmed NodePort can be refused
+// for seconds; the fetch mode retries that window instead of failing the
+// probe.
 func TestRouteShimWithoutPlatformObjects(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)

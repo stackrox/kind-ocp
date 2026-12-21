@@ -27,10 +27,6 @@ import (
 // b64 PEM-encodes the way Secret data carries it.
 func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 
-// TestClusterOperatorHealth pins the health criterion: Available=True
-// is not enough — Degraded must be explicitly False. An absent or
-// Unknown Degraded is not health, and neither is silence about
-// availability.
 func TestClusterOperatorHealth(t *testing.T) {
 	cond := func(name, status string) map[string]any {
 		return map[string]any{"type": name, "status": status, "reason": "Because", "message": "why"}
@@ -90,11 +86,6 @@ func TestClusterOperatorHealth(t *testing.T) {
 	}
 }
 
-// TestLeftoverNamespaceSweepDecision pins the sweep's reach: a
-// namespace is the sweep's to take only when it is provably stale,
-// carries a well-formed token, and sits at the reserved name that
-// token derives — the label alone, a fresh namespace, or a foreign
-// name under the label is never touched.
 func TestLeftoverNamespaceSweepDecision(t *testing.T) {
 	staleBefore := time.Now()
 	old := metav1.NewTime(time.Now().Add(-time.Hour))
@@ -478,11 +469,7 @@ func TestVerifyPassesOnAHealthyClusterAndLeavesNoState(t *testing.T) {
 	}
 }
 
-// TestVerifyFollowsTheImageOverride proves the two-sided claim: Verify
-// derives the effective image from the Env's settings, so a cluster
-// created with an override passes Verify under the overriding
-// configuration and fails under the default one, naming the drift —
-// create and verify must run with the same configuration.
+// Create and verify must run with the same configuration.
 func TestVerifyFollowsTheImageOverride(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.healthyAtImage(t, operatorOverride)

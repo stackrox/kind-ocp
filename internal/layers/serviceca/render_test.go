@@ -33,9 +33,6 @@ func settingsFor(t *testing.T, settingsYAML string) map[string]yaml.Node {
 // compiled pin.
 var operatorOverride = "quay.io/example/sco@sha256:" + strings.Repeat("0a", 32)
 
-// TestDecodeSettings pins the override surface's value rule: a digest
-// ref is accepted, everything else is refused naming the layer and
-// key, and an absent section keeps the compiled pin.
 func TestDecodeSettings(t *testing.T) {
 	t.Run("defaults with no settings section", func(t *testing.T) {
 		s, err := decodeSettings(layers.Env{})
@@ -108,12 +105,6 @@ func TestDecodeSettings(t *testing.T) {
 	})
 }
 
-// TestApplyImageOverrides pins the override substitution: an override
-// lands at exactly the render's anchored surfaces — the operator
-// Deployment's container image and its CONTROLLER_IMAGE env — the
-// compiled pin leaves the Deployment entirely, default settings leave
-// the asset unchanged, and an asset whose occurrence counts drifted
-// is refused rather than half-substituted.
 func TestApplyImageOverrides(t *testing.T) {
 	surfaces := func(objs []*unstructured.Unstructured) (string, string) {
 		t.Helper()
@@ -230,9 +221,7 @@ func TestApplyImageOverrides(t *testing.T) {
 	})
 }
 
-// TestSourcesMatchPinnedDigests pins every committed source against
-// its recorded digest: a hand-edit or a bad re-fetch fails the build,
-// not a create run.
+// A hand-edit or bad re-fetch fails the build, not a create run.
 func TestSourcesMatchPinnedDigests(t *testing.T) {
 	sources, err := sourceManifests()
 	if err != nil {
@@ -267,12 +256,6 @@ func decodeAsset(t *testing.T) []*unstructured.Unstructured {
 	return objs
 }
 
-// TestRenderReproducesCommittedAsset is the regeneration guarantee:
-// rendering the committed sources with the pinned image reproduces
-// the committed operator asset byte-identically. The committed asset
-// is therefore exactly the deterministic render of the pinned
-// upstream bytes — no drift between the three is possible without
-// failing the build.
 func TestRenderReproducesCommittedAsset(t *testing.T) {
 	sources, err := sourceManifests()
 	if err != nil {
@@ -294,17 +277,14 @@ func TestRenderReproducesCommittedAsset(t *testing.T) {
 	}
 }
 
-// TestOperatorImageIsDigestPinned pins the image pin's shape: an
-// exact digest reference, never a tag (§3.2 never-trust-a-tag).
 func TestOperatorImageIsDigestPinned(t *testing.T) {
 	if !digestRefPattern.MatchString(OperatorImage) {
 		t.Errorf("the pinned operator image %q is not an exact digest reference", OperatorImage)
 	}
 }
 
-// TestRenderRefusesUndigestedPin proves the render refuses a
-// non-digest pinned image: a tag-shaped bump of OperatorImage fails
-// here, not at a pod image pull.
+// A tag-shaped bump of the operator pin fails here, not at a pod image
+// pull.
 func TestRenderRefusesUndigestedPin(t *testing.T) {
 	sources, err := sourceManifests()
 	if err != nil {
@@ -321,9 +301,7 @@ func TestRenderRefusesUndigestedPin(t *testing.T) {
 	}
 }
 
-// TestRenderRefusesChangedUpstreamRefs proves the render refuses a
-// Deployment whose floating refs do not appear exactly twice: an
-// upstream change to the image wiring fails the build instead of
+// An upstream change to the image wiring fails the build instead of
 // silently leaving a ref floating.
 func TestRenderRefusesChangedUpstreamRefs(t *testing.T) {
 	sources, err := sourceManifests()
@@ -347,10 +325,8 @@ func TestRenderRefusesChangedUpstreamRefs(t *testing.T) {
 	}
 }
 
-// TestRenderRefusesClusterOperatorWithSpec proves the empty-spec
-// splice refuses a source that already carries one: a double spec
-// would be invalid YAML, so the render demands the spec-less upstream
-// shape it knows how to splice.
+// A double spec would be invalid YAML, so the splice demands the spec-less
+// upstream shape it knows.
 func TestRenderRefusesClusterOperatorWithSpec(t *testing.T) {
 	sources, err := sourceManifests()
 	if err != nil {
@@ -386,9 +362,6 @@ func replaceOnce(t *testing.T, s, old, new string) string {
 	return strings.Replace(s, old, new, 1)
 }
 
-// TestRenderRefusesMissingAndExtraSources proves the render refuses a
-// source set that has drifted from the render order in either
-// direction.
 func TestRenderRefusesMissingAndExtraSources(t *testing.T) {
 	sources, err := sourceManifests()
 	if err != nil {
@@ -413,10 +386,8 @@ func TestRenderRefusesMissingAndExtraSources(t *testing.T) {
 	}
 }
 
-// TestValidateOperatorAssetRefusesTaggedRefs proves the belt-and-braces
-// read refuses non-digest image references regardless of how the bytes
-// came to be: the container image and the CONTROLLER_IMAGE env are
-// both gated, on the decoded object.
+// Belt and braces: the decoded object is re-checked for floated refs,
+// however the bytes came to be.
 func TestValidateOperatorAssetRefusesTaggedRefs(t *testing.T) {
 	validate := func(asset string) error {
 		t.Helper()
@@ -467,11 +438,8 @@ func mutateDeployment(t *testing.T, objs []*unstructured.Unstructured, fn func(d
 	t.Fatal("the committed asset carries no Deployment")
 }
 
-// TestValidateOperatorAssetRefusesChangedImageWiring pins the pinned
-// one-container shape: a second container, an init container, or a
-// second CONTROLLER_IMAGE entry is a wiring change the validator
-// refuses, not one it silently passes because it only read the first
-// container and the first matching env entry.
+// The validator refuses a wiring change rather than silently passing it by
+// reading only the first container and the first matching env entry.
 func TestValidateOperatorAssetRefusesChangedImageWiring(t *testing.T) {
 	// A second container: refused.
 	objs := decodeAsset(t)

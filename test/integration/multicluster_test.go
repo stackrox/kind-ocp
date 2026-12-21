@@ -288,10 +288,8 @@ func TestCreateDefaultCountFullProfileAndVerify(t *testing.T) {
 	assertNoLeftoverContainers(t, prefix)
 }
 
-// TestCreateCountThreeConcurrent is the N=3 acceptance: one concurrent
-// full-profile wave, no per-cluster state corrupts — three complete
-// records, three distinct live instances, all checks green, the
-// pod-level cross-cluster property proven directly, cleanup whole.
+// The pod-level cross-cluster property is proven directly here, where the
+// default count takes its designed SKIP.
 func TestCreateCountThreeConcurrent(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)

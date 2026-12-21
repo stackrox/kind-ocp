@@ -273,9 +273,6 @@ func TestSCCsIntegrityComparesTheWholeStream(t *testing.T) {
 	})
 }
 
-// TestCheckPlatformObjectsUnknownOnOutage pins the outage rule: a
-// fetch that fails after its bounded retries is unknown with the
-// reason, never drift and never a failed run.
 func TestCheckPlatformObjectsUnknownOnOutage(t *testing.T) {
 	files := platformUpstreamFiles(t, nil)
 	// Exhaust one pinned fetch's URL so the client exhausts its
@@ -296,13 +293,9 @@ func TestCheckPlatformObjectsUnknownOnOutage(t *testing.T) {
 	}
 }
 
-// TestCheckPlatformObjectsUnknownOnRejectedBodies pins the
-// rejected-input rule end to end: a 200 body that is not the bounded
-// YAML the reader accepts, or not the manifest it claims to be, is an
-// unknown result naming the refusal — never drift, never a failed
-// run. The wrong-name SCC body is valid YAML and a real
-// SecurityContextConstraints — only the identity gate catches it,
-// which is why the gate runs before the byte comparison.
+// The wrong-name SCC body is valid YAML and a real
+// SecurityContextConstraints — only the identity gate catches it, which is
+// why the gate runs before the byte comparison.
 func TestCheckPlatformObjectsUnknownOnRejectedBodies(t *testing.T) {
 	t.Run("an oversized defaultconfig", func(t *testing.T) {
 		tr := &fakeTransport{files: platformUpstreamFiles(t, func(path string, atHead bool, body []byte) []byte {
@@ -485,9 +478,6 @@ func TestManagedSplicesMatchTheAssetMarkers(t *testing.T) {
 	}
 }
 
-// TestCommittedArgumentReadsTheRealAsset pins the committed-side
-// extraction against the real asset: each managed field reads as the
-// map of argument names to value lists the ConfigMap blob carries.
 func TestCommittedArgumentReadsTheRealAsset(t *testing.T) {
 	for _, s := range managedSplices {
 		args, err := committedArgument(assets.PlatformObjectsObjects, s)

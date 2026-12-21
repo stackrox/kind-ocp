@@ -111,10 +111,6 @@ func newConcurrentClient(t *testing.T, count int, layer layers.Layer) *Client {
 	return client
 }
 
-// TestCreateConcurrentClustersCompleteStateIsolated is the N=3
-// acceptance: all three clusters run in one concurrent wave, and no
-// per-cluster state corrupts — every record completes and the
-// kubeconfigs land under their own cluster directories.
 func TestCreateConcurrentClustersCompleteStateIsolated(t *testing.T) {
 	layer := &concurrentLayer{name: "one"}
 	client := newConcurrentClient(t, 3, layer)
@@ -181,10 +177,6 @@ func TestRendezvousLayerFailsASequentialWave(t *testing.T) {
 	}
 }
 
-// TestCreateConcurrentFailuresAreAggregated: failures in the concurrent
-// wave neither cancel the other clusters mid-layer nor hide behind the
-// first failure — the error names every failing cluster, and the
-// successful cluster's record completes.
 func TestCreateConcurrentFailuresAreAggregated(t *testing.T) {
 	layer := &concurrentLayer{
 		name: "one",
@@ -217,10 +209,6 @@ func TestCreateConcurrentFailuresAreAggregated(t *testing.T) {
 	}
 }
 
-// TestCreateClusterOneFailureAggregatesWithTheWave: a failure in any
-// cluster — cluster 1 included — stops nothing. The wave runs to
-// completion, the error names every failing cluster in plan order, and
-// the successful sibling's record completes and is reported.
 func TestCreateClusterOneFailureAggregatesWithTheWave(t *testing.T) {
 	cfg := testConfig(t, 3, "full")
 	prov := newFakeProvisioner()
@@ -279,10 +267,8 @@ func TestCreateClusterOneFailureAggregatesWithTheWave(t *testing.T) {
 	}
 }
 
-// TestCreateRaisesHostLimitsOncePerRun: create asks a provisioner
-// implementing the host-limit capability to raise the host's limits
-// exactly once per run; one without the capability is never asked, so
-// nothing but a real runtime changes host settings.
+// A provisioner without the host-limit capability is never asked — nothing
+// but a real runtime changes host settings.
 func TestCreateRaisesHostLimitsOncePerRun(t *testing.T) {
 	prov := &hostRaisingProvisioner{fakeProvisioner: newFakeProvisioner()}
 	cfg := testConfig(t, 3, "full")
@@ -308,9 +294,8 @@ type hostRaisingProvisioner struct {
 
 func (p *hostRaisingProvisioner) RaiseHostLimits(context.Context) { p.raised++ }
 
-// TestCreateSkipsHostLimitsOnCancelledContext: the host tune changes
-// real host state, so a run whose context is already cancelled must not
-// tune anything on its way out.
+// The host tune changes real host state, so a cancelled run tunes nothing
+// on its way out.
 func TestCreateSkipsHostLimitsOnCancelledContext(t *testing.T) {
 	prov := &hostRaisingProvisioner{fakeProvisioner: newFakeProvisioner()}
 	client := newTestClient(t, testConfig(t, 2, "minimal"), layers.NewRegistry(), prov)
@@ -324,9 +309,6 @@ func TestCreateSkipsHostLimitsOnCancelledContext(t *testing.T) {
 	}
 }
 
-// TestCreateSkipsHostLimitsOnUnsafeStateRoot: the state boundary is
-// verified before the tune runs, so a create whose state root is refused
-// fails without having touched host settings.
 func TestCreateSkipsHostLimitsOnUnsafeStateRoot(t *testing.T) {
 	prov := &hostRaisingProvisioner{fakeProvisioner: newFakeProvisioner()}
 	cfg := testConfig(t, 2, "minimal")

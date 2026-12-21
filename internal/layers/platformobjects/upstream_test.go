@@ -129,11 +129,8 @@ func TestUpstreamArgumentsRecordedFixturesPass(t *testing.T) {
 	}
 }
 
-// TestAssembleSCCsAssetRefusals pins the assembly's drift refusals: a
-// set member with no manifest, and a manifest for an SCC outside the
-// set, are both errors naming the culprit — the writer and the checker
-// fail loudly when the pin table and the caller drift apart instead of
-// silently dropping or passing content.
+// The writer and the checker fail loudly when the pin table and the caller
+// drift apart, never silently dropping or passing content.
 func TestAssembleSCCsAssetRefusals(t *testing.T) {
 	fixtures := func() map[string][]byte {
 		manifests := make(map[string][]byte, len(UpstreamSCCNames))

@@ -336,11 +336,8 @@ func TestEnsurePullSecretRefusesAnIncompatibleWinnerOfTheCreateRace(t *testing.T
 	}
 }
 
-// TestProbePoolShape pins the probe pool's shape: worker-inheriting
-// (the upstream admission policy requires it), a non-empty
-// nodeSelector on a probe-owned role key no node carries (an empty
-// selector selects all nodes, which the node controller skips), and
-// the sweep's label at the run's token.
+// The pool's nodeSelector is non-empty: an empty selector selects all
+// nodes, which the node controller skips.
 func TestProbePoolShape(t *testing.T) {
 	token := "0123abcd"
 	pool := probePool(token)

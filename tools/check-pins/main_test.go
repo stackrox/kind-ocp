@@ -128,10 +128,6 @@ func TestRunProducesACompleteReport(t *testing.T) {
 	}
 }
 
-// TestRunFailsOnAnUnreadableInventory pins the structural-failure
-// side of the exit semantics: an unreadable, unparseable, or
-// ambiguous go.mod, or an unreadable consumer-action file, fails the
-// run.
 func TestRunFailsOnAnUnreadableInventory(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -221,10 +217,6 @@ func TestRunReadsTheFixtureFiles(t *testing.T) {
 	}
 }
 
-// TestRunRefusesArguments pins the no-arguments contract: the tool
-// defines no arguments and no flags, so any argument is a structural
-// failure — refused before anything is read or rendered, with no
-// report on stdout.
 func TestRunRefusesArguments(t *testing.T) {
 	var b strings.Builder
 	err := run(context.Background(), &b, []string{"--bad-flag"}, realRepoFiles(), nil)

@@ -378,8 +378,6 @@ func truncate(s string, max int) string {
 	return s[:max] + "…"
 }
 
-// TestSummarizeEventsBoundsAndTruncates pins the event renderer's
-// bounds without a daemon.
 func TestSummarizeEventsBoundsAndTruncates(t *testing.T) {
 	var events []corev1.Event
 	for i := 0; i < diagnosticsMaxLines+5; i++ {
@@ -414,8 +412,6 @@ func TestSummarizeEventsBoundsAndTruncates(t *testing.T) {
 	}
 }
 
-// TestSummarizePodsNamesPullProblems pins the pod renderer's filter
-// without a daemon.
 func TestSummarizePodsNamesPullProblems(t *testing.T) {
 	waitingPod := corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-compliance", Name: "puller"},
@@ -491,11 +487,6 @@ func TestSummarizePodsNamesPullProblems(t *testing.T) {
 	}
 }
 
-// TestSummarizePodsCannotHidePullFailures pins the cap's priority at
-// every level: Succeeded pods are skipped outright, a pull failure
-// renders ahead of the cap wherever it sits in the list, ahead of
-// every other wait inside its own pod's line, and its reason leads
-// the image inside the entry.
 func TestSummarizePodsCannotHidePullFailures(t *testing.T) {
 	pullFail := corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-compliance", Name: "puller"},

@@ -31,8 +31,6 @@ func fixtureInventory(t *testing.T) []entry {
 	return inventory("v0.33.0", fixturePins(t))
 }
 
-// TestInventoryEntrySet pins the inventory: every entry the report
-// must carry, in order, each well-formed.
 func TestInventoryEntrySet(t *testing.T) {
 	want := []string{
 		"openshift/api CRDs (33 consumed manifests)",
@@ -97,11 +95,6 @@ func TestInventoryEntrySet(t *testing.T) {
 	}
 }
 
-// TestInventoryRecordsTheCatalogServerExclusion pins the catalog
-// server image's recorded decision: the entry is excluded — no
-// checker wired — with a reason naming the evidence (no stable
-// upstream tag; latest plus per-commit sha-* tags, a CI development
-// feed) and the re-derivation path (the CO-proof pins bump).
 func TestInventoryRecordsTheCatalogServerExclusion(t *testing.T) {
 	var catalog entry
 	for _, e := range fixtureInventory(t) {
@@ -126,12 +119,6 @@ func TestInventoryRecordsTheCatalogServerExclusion(t *testing.T) {
 	}
 }
 
-// TestInventoryRecordsTheStrimziCSVDigestExclusion pins the Strimzi
-// bundle entry's recorded decision: the bundle and CSV image digests
-// are excluded — no checker wired — with a reason naming the evidence
-// (digest-only references with no tag to compare, derived from the
-// operatorhub.io catalog's channel head and the pinned bundle's own
-// CSV) and the re-derivation path (make pin-strimzi-catalog).
 func TestInventoryRecordsTheStrimziCSVDigestExclusion(t *testing.T) {
 	var bundle entry
 	for _, e := range fixtureInventory(t) {
@@ -156,13 +143,6 @@ func TestInventoryRecordsTheStrimziCSVDigestExclusion(t *testing.T) {
 	}
 }
 
-// TestInventoryRecordsTheMonitoringBundleExclusion pins the
-// monitoring bundle entry's recorded decision: the bundle and CSV
-// image digests are excluded — no checker wired — with a reason
-// naming the evidence (the operatorhub.io catalog's channel head,
-// digest-only, multi-gigabyte read) and the re-derivation path (make
-// pin-monitoring-catalog, which re-resolves every floating tag and
-// refuses one that moved under its pin).
 func TestInventoryRecordsTheMonitoringBundleExclusion(t *testing.T) {
 	var bundle entry
 	for _, e := range fixtureInventory(t) {
@@ -302,9 +282,6 @@ func TestInventoryWiresTheLandedCheckers(t *testing.T) {
 	}
 }
 
-// TestInventoryNamesExactEnforcingFiles pins the bump-path precision:
-// the enforcing lines name the exact file each moved pin lives in,
-// not the package directory around it.
 func TestInventoryNamesExactEnforcingFiles(t *testing.T) {
 	cases := []struct{ entry, file string }{
 		{"openshift/api CRDs (33 consumed manifests)", "internal/layers/openshiftapicrds/pin_gen.go"},
@@ -384,13 +361,6 @@ func TestInventoryAttributesCRDSourcesToItsFile(t *testing.T) {
 	}
 }
 
-// TestInventoryOLMBumpNamesTheDigestTable pins the OLM bump path:
-// the reviewed digests live in the reviewedReleaseDigests table —
-// the read path for this tool is the ReviewedReleaseDigests
-// accessor, but the maintainer's edit path is the table — and a
-// release bump is three edits kept together: DefaultVersion, both
-// manifest digests, and DefaultConfigmapRegistryImage tied to that
-// release.
 func TestInventoryOLMBumpNamesTheDigestTable(t *testing.T) {
 	var olmEntry entry
 	for _, e := range fixtureInventory(t) {

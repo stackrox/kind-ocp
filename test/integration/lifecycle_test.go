@@ -356,11 +356,6 @@ func TestCreateDeleteLifecycleMinimal(t *testing.T) {
 	}
 }
 
-// TestDeleteOutOfBandRemovalCleansRecords proves the empty-candidates
-// path live: a cluster removed outside kind-ocp leaves its record and
-// kubeconfig behind with nothing matching on the daemon, and the plain
-// delete still removes the records — the kubeconfig no longer answers,
-// so the run reads genuinely-gone and cleans up instead of refusing.
 func TestDeleteOutOfBandRemovalCleansRecords(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -512,11 +507,6 @@ users:
 	}
 }
 
-// TestSameNameReplacementRejected exercises the same-name replacement
-// hazard: a cluster deleted through one state root and re-created
-// under the same name through another must not be trusted by the
-// first root's record — verify fails it explicitly (the record is
-// bound to the instance's kube-system UID) and create refuses reuse.
 func TestSameNameReplacementRejected(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -586,13 +576,6 @@ func TestSameNameReplacementRejected(t *testing.T) {
 	}
 }
 
-// TestInterruptedCreateReplacementRejected exercises the
-// interrupted-create replacement hazard: a create that dies before
-// the cluster identity is recorded (a readiness timeout firing before
-// the first poll) leaves an unbound pending record. A same-named
-// replacement cluster created through another state root must not be
-// adopted by the retry; verify fails the record explicitly and delete
-// recovers.
 func TestInterruptedCreateReplacementRejected(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)
@@ -691,9 +674,6 @@ func (l *flakyLayer) Apply(_ context.Context, _ layers.Env) error {
 
 func (l *flakyLayer) Verify(_ context.Context, _ layers.Env) error { return nil }
 
-// TestLayerFailureRetryConvergesSameInstance is the interrupted-create
-// companion: a create interrupted after the identity is bound must
-// converge on a retry against the same instance, binding preserved.
 func TestLayerFailureRetryConvergesSameInstance(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)

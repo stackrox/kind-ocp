@@ -582,11 +582,6 @@ func TestInstallFailsWhenTheSubscriptionNeverResolves(t *testing.T) {
 	}
 }
 
-// TestInstallRefusesACSVTheCommittedCatalogDoesNotPublish is the
-// reused-cluster regression: a Subscription that resolved a
-// different, already-Succeeded CSV — with the committed pin's own
-// Deployment sitting rolled out beside it — must not succeed from
-// objects the committed content never named.
 func TestInstallRefusesACSVTheCommittedCatalogDoesNotPublish(t *testing.T) {
 	const impostor = "strimzi-cluster-operator.v0.0.1-leftover"
 	api := newFakeAPIServer(t)
@@ -635,13 +630,9 @@ func TestInstallFailsWhenTheDeploymentNeverRollsOut(t *testing.T) {
 	}
 }
 
-// TestInstallRefusesACatalogServerItCannotBind is the binding gate's
-// regression matrix: a reused catalog server the run cannot verifiably
-// bind to the bytes it assembled is refused with the
-// delete-and-recreate remedy, before anything is applied. The first
-// case is the same-version respin shape — catalog bytes changed while
-// every wait's observable state stayed that of the committed pin, so
-// the gate is the only thing that refuses it.
+// Catalog bytes can change while every wait's observable state stays that
+// of the committed pin — the binding gate is the only thing that refuses
+// it.
 func TestInstallRefusesACatalogServerItCannotBind(t *testing.T) {
 	const foreignDigest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const foreignStream = "the catalog bytes of a same-version respin"
@@ -718,12 +709,8 @@ func TestInstallRefusesACatalogServerItCannotBind(t *testing.T) {
 	}
 }
 
-// TestInstallConvergesADeletedCatalogServerPod is the missing-pod
-// recovery: the catalog server pod alone was deleted while its
-// matching immutable ConfigMap remains, so the binding is still
-// verifiable from the ConfigMap's bytes. The run re-applies the pod —
-// which the fake reports Ready once applied — and the install
-// converges over the surviving OLM objects.
+// A matching immutable ConfigMap keeps the binding verifiable with the pod
+// gone, so the run converges instead of refusing.
 func TestInstallConvergesADeletedCatalogServerPod(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.convergedWorld(t)
@@ -742,15 +729,10 @@ func TestInstallConvergesADeletedCatalogServerPod(t *testing.T) {
 	}
 }
 
-// TestInstallRefusesASurvivingInstallWhoseCatalogIsGone is the
-// both-absent regression: a cluster whose catalog server pod and
-// ConfigMap were both deleted while the install they staged survives
-// must be refused before any apply. Every later wait is already
-// satisfied by the old objects on names alone, so without the
-// surviving-install read this world is a false success: the run would
-// stage a fresh catalog beside the old install and report it
-// converged. The pod's post-apply response models the re-created
-// server becoming Ready, so that false success is real.
+// Every later wait is already satisfied by the old objects on names alone;
+// without the surviving-install read this world is a false success. The
+// pod's post-apply response models the re-created server becoming Ready,
+// so that false success is real.
 func TestInstallRefusesASurvivingInstallWhoseCatalogIsGone(t *testing.T) {
 	cases := []struct {
 		name string

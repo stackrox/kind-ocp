@@ -199,10 +199,6 @@ func TestWaitForCRDsEstablished(t *testing.T) {
 	})
 }
 
-// TestWaitForUIDGone pins the deletion-confirmation primitive directly:
-// the two proofs of absence, the timeout's last observation, read-error
-// retry, and the two ways the wait refuses to be fooled — a cancelled
-// caller context and a post-deadline answer.
 func TestWaitForUIDGone(t *testing.T) {
 	const deletedUID = types.UID("uid-deleted")
 	// goneObject is the deleted object, optionally with the deletion

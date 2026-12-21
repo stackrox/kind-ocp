@@ -192,9 +192,9 @@ func TestDialReportsABrokenInstrument(t *testing.T) {
 
 func TestDialRefusesAResolutionFailureOnTheVerdictDial(t *testing.T) {
 	// A resolution failure is a broken probe, never a policy verdict:
-	// the exit code must refuse it even though the raw DNS error
-	// reads "i/o timeout" — the same text a dropped packet produces —
-	// so a DNS timeout cannot pass as a closed listener.
+	// runDial must return it even though the raw DNS error reads
+	// "i/o timeout" — the same text a dropped packet produces — so a
+	// DNS timeout cannot pass as the timeout verdict.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -226,8 +226,7 @@ func TestDialRefusesAResolutionFailureOnTheVerdictDial(t *testing.T) {
 
 func TestDialRefusesANonVerdictFailure(t *testing.T) {
 	// A dial failure that is neither a drop nor a rejection — network
-	// unreachable — is not a policy verdict; the exit code must
-	// refuse it.
+	// unreachable — is not a policy verdict; runDial must return it.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

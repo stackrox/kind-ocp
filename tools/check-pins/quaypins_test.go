@@ -205,11 +205,8 @@ func TestCheckQuayPinsTokenHandshake(t *testing.T) {
 	})
 }
 
-// TestCheckQuayPinsUnknownOnUnexpectedShapes pins the outage and
-// shape rules: any unreadable pin makes the whole entry unknown — an
-// incomplete comparison never classifies — and a 200 body that is
-// not the tag's record is unknown too, never digest drift. The token
-// value never appears in any reason.
+// A 200 body that is not the tag's record is unknown, never digest drift,
+// and the token value never appears in any reason.
 func TestCheckQuayPinsUnknownOnUnexpectedShapes(t *testing.T) {
 	pins := testQuayPins()
 	direct := func(mutate func(url string, resp fakeResponse) fakeResponse) *fakeTransport {
@@ -309,11 +306,8 @@ func TestCheckQuayPinsUnknownOnUnexpectedShapes(t *testing.T) {
 	}
 }
 
-// TestCheckQuayPinsRefusesBrokenPins pins the structural side: a
-// malformed pin, a pin off quay.io (the registry read consults
-// quay.io only — a pin elsewhere is a source-policy change, not a
-// bump), or an empty table fails the run before any request exists
-// to issue.
+// The registry read consults quay.io only — a pin elsewhere is a source-
+// policy change, not a bump.
 func TestCheckQuayPinsRefusesBrokenPins(t *testing.T) {
 	good := compliance.ImagePin{Floating: "quay.io/ocp-isc-tenant/fixture:master", Digest: "sha256:" + strings.Repeat("a", 64)}
 	for _, tc := range []struct {
@@ -343,10 +337,6 @@ func TestCheckQuayPinsRefusesBrokenPins(t *testing.T) {
 	}
 }
 
-// TestSplitFloatingImage pins the floating-reference splitter
-// directly: the production pins split into their quay.io names and
-// :master tags, and a reference with no tag separator, an empty side,
-// or a malformed tag is refused.
 func TestSplitFloatingImage(t *testing.T) {
 	for _, pin := range compliance.ImagePins {
 		name, tag, err := splitFloatingImage(pin.Floating)
@@ -372,9 +362,6 @@ func TestSplitFloatingImage(t *testing.T) {
 	}
 }
 
-// TestQuayTokenURL pins the token request URL's one spelling: the
-// production pins' repositories build the reviewed auth endpoint with
-// their pull scope, service and scope properly encoded.
 func TestQuayTokenURL(t *testing.T) {
 	got := quayTokenURL("redhat-user-workloads/ocp-isc-tenant/compliance-operator-dev")
 	want := "https://quay.io/v2/auth?scope=repository%3Aredhat-user-workloads%2Focp-isc-tenant%2Fcompliance-operator-dev%3Apull&service=quay.io"

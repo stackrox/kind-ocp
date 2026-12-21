@@ -386,10 +386,6 @@ func (a *fakeAPIServer) convergedWorld(kafka string, extraPools ...map[string]an
 	a.servePools(pools...)
 }
 
-// TestDeployGatesEveryReadBeforeTheFirstApply pins the gate's call
-// order: every gate read precedes the first apply — the fake refuses
-// applies, so the deploy stops there and no wait is driven — and the
-// converged world's benign foreign fields pass the gate on the way.
 func TestDeployGatesEveryReadBeforeTheFirstApply(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

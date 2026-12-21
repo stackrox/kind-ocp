@@ -13,13 +13,10 @@ import (
 // generator's constant.
 const modulePath = "github.com/openshift/api"
 
-// TestModulePin pins the generated pin file against the module graph
-// the test binary was built from: the version go.mod requires must be
-// the one embedded, and the embedded commit must be a full SHA that
-// extends the version's own pseudo-version commit prefix. A go.mod
-// bump without a regeneration fails here, at build time, instead of
-// fetching one commit's CRDs under another commit's name at create
-// time.
+// The pin file is checked against the module graph the test binary was
+// built from: a go.mod bump without a regeneration fails here, at build
+// time, instead of fetching one commit's CRDs under another commit's name
+// at create time.
 func TestModulePin(t *testing.T) {
 	bi, ok := debug.ReadBuildInfo()
 	if !ok {

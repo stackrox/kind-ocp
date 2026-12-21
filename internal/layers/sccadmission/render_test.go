@@ -250,12 +250,6 @@ func TestDecodeSettings(t *testing.T) {
 	})
 }
 
-// TestDedupRendersEachWatchedNamespaceOnce carries the dedup contract
-// through the whole render: a watched list with non-adjacent repeats
-// (under a service-ca composition, so the appended operand namespace
-// rides along) renders one selector entry and one namespace object per
-// name, and the registration drift check accepts the layer's own
-// render.
 func TestDedupRendersEachWatchedNamespaceOnce(t *testing.T) {
 	env := envWithSettings(t, "scc-admission:\n  watchedNamespaces: [team-b, team-a, team-b]\n")
 	env.LayerNames = []string{"node-labels", serviceca.Name, Name}

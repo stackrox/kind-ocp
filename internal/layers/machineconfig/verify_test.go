@@ -25,8 +25,7 @@ import (
 	"github.com/stackrox/kind-ocp/layers"
 )
 
-// TestValidProbeToken pins the token shape the sweep trusts: exactly
-// eight lowercase hex characters, the only shapes probeToken mints.
+// The valid shapes are the only ones probeToken mints.
 func TestValidProbeToken(t *testing.T) {
 	for _, token := range []string{"0123abcd", "ffffffff", "00000000"} {
 		if !validProbeToken(token) {
@@ -40,10 +39,6 @@ func TestValidProbeToken(t *testing.T) {
 	}
 }
 
-// TestLeftoverPoolSweepDecision is the sweep's decision table: a pool
-// is the sweep's to take only when it is aged past any live run's
-// whole possible lifetime AND sits at the reserved name its own label
-// token derives. Everything else is left alone.
 func TestLeftoverPoolSweepDecision(t *testing.T) {
 	pool := func(name, token string, age time.Duration) *unstructured.Unstructured {
 		return &unstructured.Unstructured{Object: map[string]any{
@@ -78,10 +73,6 @@ func TestLeftoverPoolSweepDecision(t *testing.T) {
 	}
 }
 
-// TestSidecarImageProblem pins the template-side provenance check: the
-// kube-rbac-proxy container in a workload's pod template must run
-// exactly the effective sidecar image, and a template without the
-// container is a failure of its own.
 func TestSidecarImageProblem(t *testing.T) {
 	container := func(name, image string) corev1.Container {
 		return corev1.Container{Name: name, Image: image}
@@ -571,9 +562,7 @@ func (a *fakeAPIServer) probePoolsLeft() int {
 	return left
 }
 
-// TestVerifyPassesOnAManagedClusterAndLeavesNoState drives the whole
-// check against a cluster at the layer's desired state, with the
-// ClusterOperator's Degraded=True verdict accepted as the recorded
+// The ClusterOperator's Degraded=True verdict is accepted as the recorded
 // state it is.
 func TestVerifyPassesOnAManagedClusterAndLeavesNoState(t *testing.T) {
 	api := newFakeAPIServer(t)
@@ -592,8 +581,6 @@ func TestVerifyPassesOnAManagedClusterAndLeavesNoState(t *testing.T) {
 	}
 }
 
-// TestVerifyFailsWhenTheOperatorImageDrifted: a Deployment patched onto
-// another reference is refused, not probed.
 func TestVerifyFailsWhenTheOperatorImageDrifted(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.managed(t)
@@ -620,10 +607,7 @@ func TestVerifyFailsWhenTheOperatorImageDrifted(t *testing.T) {
 	}
 }
 
-// TestVerifyFollowsImageOverrides proves create and verify must run
-// with the same configuration: an overridden cluster passes under the
-// overriding configuration and fails under the default one, naming
-// the drift.
+// Create and verify must run with the same configuration.
 func TestVerifyFollowsImageOverrides(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.managedAtImages(t, operatorOverride, sidecarOverride)
@@ -652,8 +636,6 @@ func TestVerifyFollowsImageOverrides(t *testing.T) {
 	}
 }
 
-// TestVerifyFailsWhenTheSidecarImageDrifted: a drifted sidecar
-// reference in either workload template is a refusal.
 func TestVerifyFailsWhenTheSidecarImageDrifted(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -699,11 +681,7 @@ func TestVerifyFailsWhenTheSidecarImageDrifted(t *testing.T) {
 	}
 }
 
-// TestVerifyFailsWhenALiveSidecarPredatesThePin: both templates carry
-// the pin while one live pod's own spec still carries the previous
-// reference — the repin is not converged until the rollout replaces
-// the old pods. The check compares the sidecar's image, never the
-// pod's readiness.
+// The repin is not converged until the rollout replaces the old pods.
 func TestVerifyFailsWhenALiveSidecarPredatesThePin(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -733,9 +711,6 @@ func TestVerifyFailsWhenALiveSidecarPredatesThePin(t *testing.T) {
 	}
 }
 
-// TestVerifyFailsWhenALivePodDeclaresNoSidecar: a live pod whose own
-// spec declares no kube-rbac-proxy container is a named failure, not a
-// skip.
 func TestVerifyFailsWhenALivePodDeclaresNoSidecar(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.managed(t)
@@ -754,9 +729,7 @@ func TestVerifyFailsWhenALivePodDeclaresNoSidecar(t *testing.T) {
 	}
 }
 
-// TestVerifyFailsWhenTheDaemonSetOwnsNoPods: the sidecar's image can
-// only be proven on the workloads' own live pods — a DaemonSet that
-// owns none is a named failure, not a skip.
+// The sidecar's image can only be proven on the workloads' own live pods.
 func TestVerifyFailsWhenTheDaemonSetOwnsNoPods(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.managed(t)
@@ -796,10 +769,6 @@ func editSidecarStatus(pod map[string]any, mutate func(cs map[string]any)) {
 	}
 }
 
-// TestVerifyFailsWhenALiveSidecarHasNoRuntimeStatus: a pinned spec
-// proves desired state, not running bytes — a pod whose sidecar
-// container has not started reports no status for it, and the check
-// refuses rather than let the probe run over the gap.
 func TestVerifyFailsWhenALiveSidecarHasNoRuntimeStatus(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -905,9 +874,7 @@ func TestLiveSidecarProblemComparesTheDigestOnly(t *testing.T) {
 	}
 }
 
-// TestOperatorOverrideNote pins the note the failed waits carry under
-// an operator override: it names the key and the override reference,
-// and stays empty under default settings so the default path's errors
+// The note stays empty under default settings so the default path's errors
 // are byte-identical.
 func TestOperatorOverrideNote(t *testing.T) {
 	if note := defaultSettings().operatorOverrideNote(); note != "" {
@@ -979,9 +946,8 @@ func TestVerifyFailsWhenPodsMatchingTheLabelsAreNotTheWorkloadsOwn(t *testing.T)
 	}
 }
 
-// TestVerifyFailsWhenABuiltInPoolIsNotManaged: the pool contract is
-// the bar — a master pool the render controller never rendered is a
-// failure, not a wait.
+// A master pool the render controller never rendered is a failure, not a
+// wait.
 func TestVerifyFailsWhenABuiltInPoolIsNotManaged(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.managed(t)
@@ -1015,10 +981,8 @@ func TestVerifyFailsOnForeignControllerProvenance(t *testing.T) {
 	}
 }
 
-// TestVerifyRefusesToProbeAReplacedCluster pins the instance binding:
-// a kubeconfig pointing at a different cluster instance than the one
-// the embedding validated would turn the probe into a mutation of an
-// unverified cluster, and the check refuses before creating anything.
+// A kubeconfig pointing at a different instance would turn the probe into
+// a mutation of an unverified cluster.
 func TestVerifyRefusesToProbeAReplacedCluster(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.managed(t)
@@ -1033,11 +997,8 @@ func TestVerifyRefusesToProbeAReplacedCluster(t *testing.T) {
 	}
 }
 
-// TestRunCustomPoolProbeFailsAndCleansUpWhenTheRenderNeverManagesThePool
-// drives the probe directly with a short budget (the check's own probe
-// budget is minutes, for real renders): a probe pool the render
-// controller never manages is the lifecycle's failure, and the cleanup
-// still removes the pool.
+// The probe runs on a short budget here: the check's own is minutes, for
+// real renders.
 func TestRunCustomPoolProbeFailsAndCleansUpWhenTheRenderNeverManagesThePool(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.renderPools = false
@@ -1056,11 +1017,6 @@ func TestRunCustomPoolProbeFailsAndCleansUpWhenTheRenderNeverManagesThePool(t *t
 	}
 }
 
-// TestVerifyCleansUpWhenTheCallerCancelsAfterTheCreate: a caller whose
-// budget expired or who canceled after the probe pool's create
-// succeeded must not strand it — the cleanup runs detached from the
-// caller's cancellation, and a met condition after the context ended
-// is rejected.
 func TestVerifyCleansUpWhenTheCallerCancelsAfterTheCreate(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.managed(t)
@@ -1079,8 +1035,6 @@ func TestVerifyCleansUpWhenTheCallerCancelsAfterTheCreate(t *testing.T) {
 	}
 }
 
-// TestVerifyFailsWhenTheProbePoolCannotBeCleanedUp: a cleanup failure
-// is an error, never a PASS.
 func TestVerifyFailsWhenTheProbePoolCannotBeCleanedUp(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.managed(t)
@@ -1091,10 +1045,6 @@ func TestVerifyFailsWhenTheProbePoolCannotBeCleanedUp(t *testing.T) {
 	}
 }
 
-// TestRunCustomPoolProbeRemovesStaleLeftoversOnly drives the sweep
-// through the whole check: a stale leftover at its reserved name is
-// removed; a fresh one (a live run's), a badly labeled one, and a
-// foreign pool carrying the label are left alone.
 func TestRunCustomPoolProbeRemovesStaleLeftoversOnly(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.managed(t)
@@ -1127,9 +1077,6 @@ func TestRunCustomPoolProbeRemovesStaleLeftoversOnly(t *testing.T) {
 	}
 }
 
-// TestCheckAPIServed pins the layer's own view of its CRD
-// prerequisites: the machineconfiguration API missing from discovery
-// is a named failure.
 func TestCheckAPIServed(t *testing.T) {
 	api := newFakeAPIServer(t)
 	client, err := kube.NewClient(api.kubeconfig(t))

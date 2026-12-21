@@ -75,14 +75,6 @@ var crdGVR = schema.GroupVersionResource{
 	Resource: "customresourcedefinitions",
 }
 
-// TestCreateWithOpenshiftAPICRDsLayer exercises the openshift-api-crds
-// layer end to end on a real Docker daemon: create with the
-// four-layer profile, fetch-and-stage the 33 real CRDs from the
-// pinned openshift/api commit into the state root's cache, supersede
-// the config-openshift placeholders under the same field manager,
-// verify passes every layer check, the singletons survive the
-// supersede, and a re-run of create reconciles. Delete then removes
-// the cache with the rest of the prefix's state.
 func TestCreateWithOpenshiftAPICRDsLayer(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)

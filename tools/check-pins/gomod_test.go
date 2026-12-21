@@ -95,9 +95,6 @@ func TestKindLibraryVersion(t *testing.T) {
 	}
 }
 
-// TestKindLibraryVersionRefusesNonRequirements pins the refusal side:
-// only a require directive is a requirement — exclude and replace
-// lines naming the module must not fabricate a pin.
 func TestKindLibraryVersionRefusesNonRequirements(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -125,9 +122,6 @@ func TestKindLibraryVersionRefusesNonRequirements(t *testing.T) {
 	}
 }
 
-// TestKindLibraryVersionRefusesAMalformedRequirement pins the parser
-// side of the structural failure: a requirement the go command would
-// refuse is refused here too, rather than being read as a pin.
 func TestKindLibraryVersionRefusesAMalformedRequirement(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -205,10 +199,6 @@ func TestKindLibraryVersionRefusesAModuleWithoutKind(t *testing.T) {
 	}
 }
 
-// TestKindLibraryVersionReadsTheModuleGoMod checks the parser against
-// the repository's real go.mod: the requirement must be present and
-// version-shaped (the value itself is go.mod's to hold, not a
-// duplicate here).
 func TestKindLibraryVersionReadsTheModuleGoMod(t *testing.T) {
 	data, err := os.ReadFile("../../go.mod")
 	if err != nil {

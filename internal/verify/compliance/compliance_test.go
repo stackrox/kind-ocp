@@ -630,10 +630,7 @@ func runProve(t *testing.T, api *fakeAPIServer, b budgets) error {
 
 func slogDiscard() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
-// TestProveInstallsTheOperatorAndScans is the proof's happy path with
-// the CSV fallback exercised: the applied objects carry the gotchas
-// (CatalogSource in olm, no config.env on the Subscription, raw
-// result storage off).
+// The proof's happy path, with the CSV fallback exercised.
 func TestProveInstallsTheOperatorAndScans(t *testing.T) {
 	api := newFakeAPIServer(t)
 	if err := runProve(t, api, testBudgets()); err != nil {
@@ -857,8 +854,6 @@ func TestProveInstallsTheOperatorAndScans(t *testing.T) {
 	}
 }
 
-// TestProveFailsFastWithoutOLM pins the preflight: a cluster without
-// the olm layer fails in the discovery read, naming the layer.
 func TestProveFailsFastWithoutOLM(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.serveOLM = false
@@ -871,9 +866,6 @@ func TestProveFailsFastWithoutOLM(t *testing.T) {
 	}
 }
 
-// TestProveTimesOutWithoutResults pins the conclusion's failure: a
-// scan that produces no results fails the wait with the counts and
-// the platform-layers hint, never a vacuous pass.
 func TestProveTimesOutWithoutResults(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.passResults, api.failResults = 0, 0
@@ -891,9 +883,6 @@ func TestProveTimesOutWithoutResults(t *testing.T) {
 	}
 }
 
-// TestProveTimesOutWhenTheSubscriptionNeverResolves pins the first
-// wait: a Subscription OLM never resolves fails the proof naming the
-// Subscription, not a later stage.
 func TestProveTimesOutWhenTheSubscriptionNeverResolves(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.resolveSubscription = false
@@ -913,9 +902,6 @@ func TestProveTimesOutWhenTheSubscriptionNeverResolves(t *testing.T) {
 	}
 }
 
-// TestProveTimesOutWhenTheCatalogServerNeverReadies pins the staging
-// gate: a catalog server that never reports Ready fails the proof
-// there, before any OLM object is applied.
 func TestProveTimesOutWhenTheCatalogServerNeverReadies(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.catalogPodReady = false
@@ -935,8 +921,6 @@ func TestProveTimesOutWhenTheCatalogServerNeverReadies(t *testing.T) {
 	}
 }
 
-// TestCountCheckResults pins the conclusion's counting: PASS and FAIL
-// counted, everything else reported as neither.
 func TestCountCheckResults(t *testing.T) {
 	item := func(status string) unstructured.Unstructured {
 		obj := checkResult("x", status)
@@ -986,9 +970,6 @@ func TestDefaultCatalogServerImageIsDigestPinned(t *testing.T) {
 	}
 }
 
-// TestServingCertRoundTrip pins the keypair's usability contract: a
-// generated pair validates as-is, an expired or mismatched or
-// malformed pair is refused.
 func TestServingCertRoundTrip(t *testing.T) {
 	certPEM, keyPEM, err := generateServingCert(time.Now())
 	if err != nil {
@@ -1155,10 +1136,6 @@ func TestProvePlatformPathTimesOutWhenTheSignerNeverMints(t *testing.T) {
 	}
 }
 
-// TestProvePlatformPathFailsAWrongCASecret pins the chain validation:
-// a secret minted by a CA the cluster never saw exists and pairs, but
-// does not chain to the published bundle — the proof fails at the
-// validation of the minted pair, not the wait.
 func TestProvePlatformPathFailsAWrongCASecret(t *testing.T) {
 	api := newFakeAPIServer(t)
 	published, foreign := newFakeServiceCA(t), newFakeServiceCA(t)
@@ -1176,9 +1153,6 @@ func TestProvePlatformPathFailsAWrongCASecret(t *testing.T) {
 	}
 }
 
-// TestProveFailsAHalfAppliedServiceCABundle pins one broken-bundle
-// shape: the ConfigMap exists but carries no data — the proof fails
-// naming the remedy instead of guessing, with no local mint.
 func TestProveFailsAHalfAppliedServiceCABundle(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.publishServiceCA(newFakeServiceCA(t))

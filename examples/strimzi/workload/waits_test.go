@@ -560,10 +560,6 @@ func TestRenderedBrokerSettingsReadTheRenderedPool(t *testing.T) {
 	})
 }
 
-// TestRenderedPoolPicksThePoolToVerify pins the plumbing: the Kafka
-// wait verifies the pins of the KafkaNodePool the run applied, and a
-// rendered workload without one fails the deploy loudly instead of
-// waiting on settings it cannot name.
 func TestRenderedPoolPicksThePoolToVerify(t *testing.T) {
 	pool, err := renderedPool(targetObjects())
 	if err != nil {

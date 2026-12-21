@@ -124,11 +124,6 @@ func TestCheckDeployedPayloadBindingNamesOnlyTheUnboundLayer(t *testing.T) {
 	}
 }
 
-// TestCheckDeployedPayloadBindingUnknownShapes pins the ambiguity
-// discipline: a tracked version absent from the graph, one version
-// string carrying two payloads, and a payload missing a component
-// are all unknown results naming the broken invariant — never a
-// guess, never drift.
 func TestCheckDeployedPayloadBindingUnknownShapes(t *testing.T) {
 	fixture := newOKDFixture(t, trackedPayloadLayer())
 	missingComponent := layerWithTags(
@@ -245,12 +240,6 @@ func TestCheckDeployedPayloadBindingRefusesAnUnrecordedPayload(t *testing.T) {
 	}
 }
 
-// TestCheckDeployedPayloadBindingRefusesBrokenConstants pins the
-// structural failures: a tracked channel that is not a stable-<minor>
-// name, a tracked version outside the OKD stable grammar, or a
-// deployed pin without a well-formed sha256 digest fails the run
-// before any request is issued — the binding never compares against
-// a shape it cannot parse, and never touches the network first.
 func TestCheckDeployedPayloadBindingRefusesBrokenConstants(t *testing.T) {
 	empty := bindingTestClient(&fakeTransport{})
 	if _, err := checkDeployedPayloadBindingAgainst(context.Background(), empty, "fast-5.0", payload.TrackedVersion, okdPayloadRefPrefix+"sha256:"+strings.Repeat("a", 64),

@@ -54,18 +54,10 @@ var wantConfigMaps = []struct {
 	{"openshift-etcd", "etcd-pod", "pod.yaml"},
 }
 
-// TestCreateWithPlatformObjectsLayer exercises the platform-objects
-// layer end to end on a real Docker daemon: create with the
-// five-layer profile, verify passes, and the postconditions hold
-// independently of the layer's own Verify — both SCCs with every
-// field the CRD requires, nullable ones still null (an apply path
-// would strip them), the four control-plane ConfigMaps with their
-// data, and the status-bearing singletons carrying the statuses the
-// PoC's inline applies lost (infrastructures, clusteroperators,
-// images serve a status subresource; networks carries status in the
-// main resource). A re-run reconciles — the SCC delete+recreate path
-// included — and a deleted SCC plus a cleared Network status FAIL
-// verify naming both, converging on the next create.
+// Nullable SCC fields must survive null — an apply path would strip them —
+// and the status-bearing singletons carry the statuses inline applies
+// lose: infrastructures, clusteroperators, and images serve a status
+// subresource; networks carries status in the main resource.
 func TestCreateWithPlatformObjectsLayer(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)

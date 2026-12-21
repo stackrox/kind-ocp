@@ -28,10 +28,6 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-// TestVersionSelectsTheKindOcpModule pins the selection on
-// synthesized build info, with distinct host and kind-ocp versions:
-// the main module's entry only when the main module is kind-ocp,
-// the kind-ocp dependency's otherwise, never the host's.
 func TestVersionSelectsTheKindOcpModule(t *testing.T) {
 	const host = "example.com/downstream"
 	cases := []struct {

@@ -24,11 +24,6 @@ func fixturePins(t *testing.T) consumerActionPins {
 	return pins
 }
 
-// TestReadConsumerActionPins pins the fixture read: the kind-ocp
-// release from the fixture VERSION file, both go_version input
-// defaults per composite action in file order, and every remote
-// action reference with the files that pin it. The local uses: paths
-// of the self-test fixture must not appear.
 func TestReadConsumerActionPins(t *testing.T) {
 	pins := fixturePins(t)
 
@@ -63,10 +58,8 @@ func TestReadConsumerActionPins(t *testing.T) {
 	}
 }
 
-// TestReadVersionFile pins the VERSION-file read: one release-tag
-// token with at most one terminal LF is accepted, and anything
-// else is a structural failure naming the file and the run-from-root
-// remedy — the same shape ko_resolve_version enforces at run time.
+// The read enforces the same shape ko_resolve_version enforces at run
+// time.
 func TestReadVersionFile(t *testing.T) {
 	if got, err := readVersionFile("testdata/VERSION"); err != nil {
 		t.Errorf("readVersionFile(fixture): %v", err)
@@ -195,12 +188,7 @@ func TestReadConsumerActionPinsRefusesAnUnreadableFile(t *testing.T) {
 	}
 }
 
-// TestReadConsumerActionPinsReadsTheRealActions checks the reader
-// against the repository's real consumer actions: the
-// kind_ocp_version input must be present with no default, the
-// go_version defaults must hold their values, and the remote action
-// references must be SHA-shaped. The values themselves are the
-// files' to hold, not duplicates here.
+// The values themselves are the files' to hold, not duplicates here.
 func TestReadConsumerActionPinsReadsTheRealActions(t *testing.T) {
 	pins, err := readConsumerActionPins(
 		"../../VERSION",

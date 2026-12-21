@@ -102,9 +102,6 @@ func TestCheckStrimziNewerReleaseDrift(t *testing.T) {
 	}
 }
 
-// TestCheckStrimziUnknownOnUnexpectedShapes pins the outage rules: a
-// listing fetch failing, a listing page that is not a JSON array, and
-// a listing still full at the page bound are unknown, never drift.
 func TestCheckStrimziUnknownOnUnexpectedShapes(t *testing.T) {
 	fullPage := make([]githubRelease, releasesPerPage)
 	for i := range fullPage {
@@ -150,10 +147,6 @@ func TestCheckStrimziUnknownOnUnexpectedShapes(t *testing.T) {
 	}
 }
 
-// TestCheckStrimziRefusesBrokenPins pins the structural side: a
-// version that is not a plain X.Y.Z — a pre-release, or a v-prefixed
-// tag, which is the spelling the walk refuses — fails the run before
-// any request exists to issue.
 func TestCheckStrimziRefusesBrokenPins(t *testing.T) {
 	for _, version := range []string{
 		strimizipins.OperatorVersion + "-rc.1",
@@ -195,10 +188,6 @@ func checkStrimziOPMResult(t *testing.T, tr *fakeTransport, pin string) result {
 	return res
 }
 
-// TestCheckStrimziOPMCurrent pins the same-tag rule's all-clear: a
-// manifest at the pinned tag that hashes to the pinned digest — the
-// registry's anonymous token is not needed when the read is served
-// directly.
 func TestCheckStrimziOPMCurrent(t *testing.T) {
 	body := manifestWithLayers("strimzi opm current fixture body")
 	pin := "quay.io/operator-framework/opm:v9.9.9@sha256:" + sha256Hex(body)
@@ -243,11 +232,6 @@ func TestCheckStrimziOPMDigestDrift(t *testing.T) {
 	}
 }
 
-// TestCheckStrimziOPMUnknownOnUnexpectedShapes pins the outage rules:
-// a manifest read failing after its bounded retries, a 200 body that
-// is not a registry manifest (a registry error page), and the
-// registry's anonymous token handshake itself failing are unknown,
-// never drift.
 func TestCheckStrimziOPMUnknownOnUnexpectedShapes(t *testing.T) {
 	pin := strimizipins.CatalogServerImage
 	manifestURL := strimziOPMManifestURL(t, pin)
@@ -296,10 +280,6 @@ func TestCheckStrimziOPMUnknownOnUnexpectedShapes(t *testing.T) {
 	}
 }
 
-// TestCheckStrimziOPMRefusesBrokenPins pins the structural side: a
-// pinned reference without a tag or digest, or one on a registry the
-// read does not consult, fails the run before any request exists to
-// issue.
 func TestCheckStrimziOPMRefusesBrokenPins(t *testing.T) {
 	for _, pin := range []string{
 		"quay.io/operator-framework/opm@sha256:" + strings.Repeat("a", 64), // no tag

@@ -96,11 +96,7 @@ func TestCheckCraneNewerReleaseDrift(t *testing.T) {
 	}
 }
 
-// TestCheckCraneUnknownOnUnexpectedShapes pins the outage rules: a
-// listing fetch failing after its bounded retries, a listing page
-// that is not a JSON array, and a listing still full at the five-page
-// bound — a truncated listing cannot prove a semantic maximum — are
-// unknown, never drift.
+// A truncated listing cannot prove a semantic maximum.
 func TestCheckCraneUnknownOnUnexpectedShapes(t *testing.T) {
 	fullPage := make([]githubRelease, releasesPerPage)
 	for i := range fullPage {
@@ -146,11 +142,8 @@ func TestCheckCraneUnknownOnUnexpectedShapes(t *testing.T) {
 	}
 }
 
-// TestCheckCraneRefusesBrokenPins pins the structural side: a module
-// that is not the crane command's module (the listing derives its
-// repository from the module path, so a different shape is a
-// source-policy change) or a version that is not a plain vX.Y.Z
-// release tag fails the run before any request exists to issue.
+// The listing derives its repository from the module path, so a different
+// module shape is a source-policy change.
 func TestCheckCraneRefusesBrokenPins(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -176,10 +169,8 @@ func TestCheckCraneRefusesBrokenPins(t *testing.T) {
 	}
 }
 
-// TestCraneReleasesAPI pins the listing-base derivation directly: the
-// real pinned module builds the go-containerregistry releases URL, so
-// the comparison stays tied to the pin's own repository — and any
-// other module shape is refused.
+// The pinned module builds the listing base, so the comparison stays tied
+// to the pin's own repository.
 func TestCraneReleasesAPI(t *testing.T) {
 	got, err := craneReleasesAPI(compliance.CraneModule)
 	if err != nil {

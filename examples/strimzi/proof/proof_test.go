@@ -298,9 +298,6 @@ func TestConsumeToleratesDuplicateLines(t *testing.T) {
 	}
 }
 
-// TestConsumeRefusesForeignMessages pins the exactness rule's
-// foreign half: a foreign message fails the proof counting it —
-// never echoing its contents, which are arbitrary foreign data.
 func TestConsumeRefusesForeignMessages(t *testing.T) {
 	run, err := newRun()
 	if err != nil {
@@ -420,10 +417,6 @@ func TestConsumeRequiresThisRunsResult(t *testing.T) {
 	}
 }
 
-// TestCompareMessages pins the comparison the proof's exactness rule
-// rests on: met only when every expected message is present and
-// nothing foreign arrived, with the gap named otherwise — this run's
-// own missing messages quoted, foreign messages counted only.
 func TestCompareMessages(t *testing.T) {
 	expected := []string{"m1", "m2", "m3"}
 	for _, tc := range []struct {
@@ -710,10 +703,6 @@ users:
 	return path
 }
 
-// TestOpenClusterDiscoversTheBrokerPodThroughThePoolsSelector pins
-// the discovery: the node pool's own status selector lists the broker
-// pod the proof's tools run in, and a selector the pool never
-// reported finds no pod.
 func TestOpenClusterDiscoversTheBrokerPodThroughThePoolsSelector(t *testing.T) {
 	api := newFakeAPIServer(t)
 	api.serveWorld(workload.SourceName, "source-kafka-0")
@@ -739,9 +728,8 @@ func TestOpenClusterDiscoversTheBrokerPodThroughThePoolsSelector(t *testing.T) {
 	}
 }
 
-// TestOpenClusterRefusesClusterWithoutWorkload pins the discovery's
-// refusal: a cluster without the workload layer's pool is refused
-// naming the layer, in seconds — not at a wait's timeout.
+// A cluster without the workload layer's pool is refused in seconds, not
+// at a wait's timeout.
 func TestOpenClusterRefusesClusterWithoutWorkload(t *testing.T) {
 	api := newFakeAPIServer(t)
 	ctx := boundedCtx(t)
@@ -896,9 +884,6 @@ func TestPodExecerSendsTheRealRequestAndBoundsTheUpgrade(t *testing.T) {
 	}
 }
 
-// TestPodExecerRefusesRedirects pins the exec transport's redirect
-// posture: an API server that answers the exec POST with a redirect
-// is refused — the upgrade never follows one.
 func TestPodExecerRefusesRedirects(t *testing.T) {
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Location", "/elsewhere")

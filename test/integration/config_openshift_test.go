@@ -51,15 +51,6 @@ var (
 	controlPlaneLabel = "node-role.kubernetes.io/control-plane"
 )
 
-// TestCreateWithConfigOpenshiftAndNodeLabels exercises both layers end
-// to end on a real Docker daemon: create with exactly those two
-// layers, verify passes, and the postconditions hold independently of
-// their own Verify — the 13 CRDs established, the three singletons
-// present, Infrastructure/cluster carrying platformStatus, every
-// control-plane node master-labeled with the empty-string value. A
-// re-run reconciles (server-side applies are no-ops), and a corrupted
-// non-empty master label FAILs verify naming the node and converges
-// back to "".
 func TestCreateWithConfigOpenshiftAndNodeLabels(t *testing.T) {
 	requireDocker(t)
 	requireCleanDaemon(t)

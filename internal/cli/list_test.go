@@ -72,10 +72,8 @@ func newListFixture(t *testing.T) (*cliFakeProvisioner, string) {
 	return prov, stateRoot
 }
 
-// TestListJSONGolden pins the JSON output's field set — a consumer
-// contract from the first release that ships it — across every cluster
-// class: key order, the RECORD column's values, layers in apply order
-// ([] never null), and the kubeconfig path (null when no state copy).
+// A consumer contract from the first release that ships it: the JSON field
+// set, key order, and [] never null hold across every cluster class.
 func TestListJSONGolden(t *testing.T) {
 	prov, stateRoot := newListFixture(t)
 	out, errOut, err := runCommand(t, prov, "list", "--prefix", "t",

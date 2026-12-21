@@ -14,8 +14,6 @@ import (
 	"github.com/stackrox/kind-ocp/internal/crane/cranetest"
 )
 
-// TestReadBundleFiles pins the export reading: only regular files
-// under manifests/ are carried, keyed by their stripped path.
 func TestReadBundleFiles(t *testing.T) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
@@ -35,9 +33,6 @@ func TestReadBundleFiles(t *testing.T) {
 	}
 }
 
-// TestReadBundleFilesRefusesMalformedArchives pins the strict read:
-// garbage, a truncated entry, a duplicate entry name, and a missing
-// end marker are all refused.
 func TestReadBundleFilesRefusesMalformedArchives(t *testing.T) {
 	if _, err := readBundleFiles([]byte("this is not a tarball at all")); err == nil {
 		t.Error("readBundleFiles accepted garbage, want the refusal")
@@ -89,10 +84,6 @@ func TestReadBundleFilesRefusesMalformedArchives(t *testing.T) {
 	}
 }
 
-// TestPullAndExportBundlePullsBeforeExporting pins the read path:
-// pull writes a local archive first, and only then does the export
-// unpack exactly that archive from stdin — no registry read between
-// the two.
 func TestPullAndExportBundlePullsBeforeExporting(t *testing.T) {
 	digestRef := "quay.io/org/repo@sha256:" + strings.Repeat("a", 64)
 	manifestTar := cranetest.ExportTarball(t, map[string]string{"manifests/a.yaml": "a: 1"})
@@ -137,10 +128,7 @@ func TestPullAndExportBundlePullsBeforeExporting(t *testing.T) {
 	}
 }
 
-// TestPullAndExportBundleRefusesAFailedPull pins the failure
-// sequencing: a failed pull — a blob checksum mismatch inside crane
-// surfaces exactly as one — must fail the run before the export is
-// ever asked for.
+// A blob checksum mismatch inside crane surfaces exactly as a failed pull.
 func TestPullAndExportBundleRefusesAFailedPull(t *testing.T) {
 	var calls []string
 	runner := func(_ context.Context, _ io.Reader, args ...string) ([]byte, error) {

@@ -18,9 +18,7 @@ import (
 // pinned bytes at the pinned tags — is the weekly pins-staleness job
 // (tools/check-pins).
 
-// TestSourcesMatchPinnedDigests pins every committed source against
-// its recorded digest, so a hand-edit or bad re-fetch fails the build,
-// not a create run.
+// A hand-edit or bad re-fetch fails the build, not a create run.
 func TestSourcesMatchPinnedDigests(t *testing.T) {
 	sources, err := sourceManifests()
 	if err != nil {
@@ -46,9 +44,7 @@ func TestSourcesMatchPinnedDigests(t *testing.T) {
 	}
 }
 
-// TestRequiredCRDsAreCRDSourcesRows pins the layer's CRD-prerequisite
-// list against the openshift-api-crds layer's install table, so a
-// prerequisite the installer does not carry fails here, not at the
+// A prerequisite the installer does not carry fails here, not at the
 // operator's rollout.
 func TestRequiredCRDsAreCRDSourcesRows(t *testing.T) {
 	installed := map[string]bool{}
@@ -62,10 +58,6 @@ func TestRequiredCRDsAreCRDSourcesRows(t *testing.T) {
 	}
 }
 
-// TestRenderReproducesCommittedAsset is the regeneration guarantee:
-// rendering the committed sources with the pinned images reproduces
-// the committed operator asset byte-identically, so the three cannot
-// drift without failing the build.
 func TestRenderReproducesCommittedAsset(t *testing.T) {
 	sources, err := sourceManifests()
 	if err != nil {
@@ -87,8 +79,6 @@ func TestRenderReproducesCommittedAsset(t *testing.T) {
 	}
 }
 
-// TestPinnedImagesAreDigestPinned pins the image pins' shape: exact
-// digest references, never tags (§3.2 never-trust-a-tag).
 func TestPinnedImagesAreDigestPinned(t *testing.T) {
 	for name, ref := range map[string]string{
 		"the operator image":              OperatorImage,
@@ -107,9 +97,7 @@ func TestPinnedImagesAreDigestPinned(t *testing.T) {
 	}
 }
 
-// TestRenderRefusesUndigestedPin proves the render refuses a
-// non-digest pinned image: a tag-shaped bump of either pin fails here,
-// not at a pod image pull.
+// A tag-shaped bump of either pin fails here, not at a pod image pull.
 func TestRenderRefusesUndigestedPin(t *testing.T) {
 	sources, err := sourceManifests()
 	if err != nil {
@@ -129,10 +117,8 @@ func TestRenderRefusesUndigestedPin(t *testing.T) {
 	}
 }
 
-// TestRenderRefusesChangedUpstreamAnchors proves the render refuses a
-// source whose anchored rewrite target moved: each mutation below
-// breaks exactly one anchor, and the render names it instead of
-// silently rendering a half-rewritten manifest.
+// A source whose anchored rewrite target moved is refused, never silently
+// half-rewritten.
 func TestRenderRefusesChangedUpstreamAnchors(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -213,8 +199,6 @@ func replaceOnce(t *testing.T, s, old, new string) []byte {
 	return []byte(s[:i] + new + s[i+len(old):])
 }
 
-// TestRenderRefusesMissingAndExtraSources proves the render refuses a
-// source set that does not match the render order exactly.
 func TestRenderRefusesMissingAndExtraSources(t *testing.T) {
 	sources, err := sourceManifests()
 	if err != nil {
@@ -254,10 +238,6 @@ func mutatedAsset(t *testing.T, mutate func(objs []*unstructured.Unstructured)) 
 	return objs
 }
 
-// TestApplyImageOverrides pins the override substitution: an override
-// lands at exactly the render's anchored surfaces, default settings
-// leave the asset unchanged, and an asset whose occurrence counts
-// drifted is refused rather than half-substituted.
 func TestApplyImageOverrides(t *testing.T) {
 	// The Nested* accessors take no array indices, so the container
 	// slice is read whole and indexed here.
@@ -421,11 +401,8 @@ func TestApplyImageOverrides(t *testing.T) {
 	})
 }
 
-// TestValidateOperatorAssetRefusesTaggedRefs proves the
-// belt-and-braces read refuses a floated ref in every field it
-// advertises: the operator image downgraded to a tag, an unemptied
-// on-prem image, a tagged init-container image, and a non-digest
-// os-image field.
+// Belt and braces: the rendered asset is re-checked for floated refs,
+// whatever the pins said.
 func TestValidateOperatorAssetRefusesTaggedRefs(t *testing.T) {
 	deployment := func(objs []*unstructured.Unstructured) *unstructured.Unstructured {
 		for _, obj := range objs {
@@ -487,13 +464,12 @@ func TestValidateOperatorAssetRefusesTaggedRefs(t *testing.T) {
 	}
 }
 
-// TestFeatureGateStatusRegistersQueriedGates pins the FeatureGate
-// entry's coverage: every gate the pinned commit's operator,
-// controller, and daemon queries (read from its source) is registered
-// exactly once — library-go's accessor panics on an unregistered
-// name, so a dropped gate crashes the operator at its first query.
-// The entry is internal/payload's one shared builder; the service-ca
-// layer's test pins its operator's gates against the same entry.
+// Every gate the pinned commit's operator, controller, and daemon queries
+// (read from its source) is registered exactly once — library-go's
+// accessor panics on an unregistered name, so a dropped gate crashes the
+// operator at its first query. The entry is internal/payload's one shared
+// builder; the service-ca layer's test pins its operator's gates against
+// the same entry.
 func TestFeatureGateStatusRegistersQueriedGates(t *testing.T) {
 	queried := []string{
 		"AdditionalStorageConfig",
@@ -543,8 +519,7 @@ func TestFeatureGateStatusRegistersQueriedGates(t *testing.T) {
 	}
 }
 
-// TestPreconditionObjectsAreWellFormed pins the authored precondition
-// objects' shapes — the ones the operator's assembly requires.
+// The operator's assembly requires these shapes.
 func TestPreconditionObjectsAreWellFormed(t *testing.T) {
 	network := networkObject()
 	if network.GetName() != "cluster" || network.GetKind() != "Network" {
@@ -572,10 +547,8 @@ func TestPreconditionObjectsAreWellFormed(t *testing.T) {
 	}
 }
 
-// TestProvenanceProblem pins the one comparison the layer makes of a
-// rendered MachineConfig: the annotation must name exactly the pinned
-// commit — nonempty is not enough. Under an images.operator override
-// the refusal names the override and the same-build requirement.
+// The one comparison the layer makes of a rendered MachineConfig: the
+// annotation must name exactly the pinned commit — nonempty is not enough.
 func TestProvenanceProblem(t *testing.T) {
 	mc := func(version string) *unstructured.Unstructured {
 		obj := &unstructured.Unstructured{Object: map[string]any{

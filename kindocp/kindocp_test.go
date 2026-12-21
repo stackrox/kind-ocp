@@ -3974,10 +3974,8 @@ func TestKubeconfigRejectsNonGeneratedNames(t *testing.T) {
 	}
 }
 
-// TestCachedKubeconfig pins the JSON output's kubeconfig lookup: the
-// state copy's walk-verified path — the identical string Kubeconfig
-// prints — with no re-export, no error when no copy exists, and a
-// fail-closed error when the copy does not verify.
+// The JSON output's kubeconfig lookup: the state copy's walk-verified
+// path, the identical string Kubeconfig prints.
 func TestCachedKubeconfig(t *testing.T) {
 	t.Run("rejects names that are not generated for the prefix", func(t *testing.T) {
 		cfg := testConfig(t, 1, "minimal")

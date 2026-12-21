@@ -323,9 +323,6 @@ func TestCheckImageDigestsBrokenAuthEndpointIsUnknown(t *testing.T) {
 	}
 }
 
-// TestCheckImageDigestsRefusesBrokenPins pins the structural side:
-// a malformed pin, a pin on an unlisted registry, and an empty target
-// table fail the run before any request exists to issue.
 func TestCheckImageDigestsRefusesBrokenPins(t *testing.T) {
 	cases := []struct {
 		name    string

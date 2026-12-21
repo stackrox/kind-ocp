@@ -175,9 +175,6 @@ func (l *imageObserverLayer) Verify(_ context.Context, env layers.Env) error {
 	return nil
 }
 
-// TestPublicAPILifecycleOnlyProvisioner pins the pluggability contract:
-// an embedding whose provisioner implements only the required lifecycle
-// creates and verifies clusters when its layers need no image loader.
 func TestPublicAPILifecycleOnlyProvisioner(t *testing.T) {
 	ctx := context.Background()
 	prov := &smokeProvisioner{clusters: map[string]bool{}, api: newFakeAPIServer(t)}

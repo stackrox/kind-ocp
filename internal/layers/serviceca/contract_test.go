@@ -221,11 +221,9 @@ func TestVerifyServingSecretRefusesExtraSANs(t *testing.T) {
 	}
 }
 
-// TestVerifyServingSecretRefusesNonDNSSANs pins the tightened rule: the
-// issuer writes DNS names only, so only DNS names are constrained — a
-// leaf carrying IP, email, or URI SANs alongside the right DNS names
-// is refused rather than trusted on the names the check does
-// constrain.
+// The issuer writes DNS names only, so only DNS names are constrained — a
+// leaf carrying IP, email, or URI SANs alongside the right DNS names is
+// refused rather than trusted on the names the check does constrain.
 func TestVerifyServingSecretRefusesNonDNSSANs(t *testing.T) {
 	caPEM, leafPEM, leafKey := mintTestCABundle(t, expectedSANs(fixtureService, fixtureNamespace),
 		[]net.IP{net.ParseIP("10.0.0.1")}, nil, nil, false)
@@ -245,10 +243,9 @@ func TestVerifyServingSecretRefusesNonDNSSANs(t *testing.T) {
 	}
 }
 
-// TestVerifyServingSecretRefusesCACertificateAsLeaf pins the tightened
-// rule: a CA certificate — which would chain to the bundle that signed
-// it, with the right DNS names and its own key — offered as the
-// serving leaf is refused by name, not trusted because it verifies.
+// A CA certificate would chain to the bundle that signed it, with the
+// right DNS names and its own key — offered as the serving leaf it is
+// refused by name, not trusted because it verifies.
 func TestVerifyServingSecretRefusesCACertificateAsLeaf(t *testing.T) {
 	caPEM, caLeafPEM, caLeafKey := mintTestCABundle(t, expectedSANs(fixtureService, fixtureNamespace), nil, nil, nil, true)
 	if err := verifyServingSecret(caLeafPEM, caLeafKey, caPEM, fixtureService, fixtureNamespace); err == nil {
@@ -264,9 +261,6 @@ func TestVerifyServingSecretRefusesMismatchedKey(t *testing.T) {
 	}
 }
 
-// TestVerifyServingSecretRefusesCertificateAsKey pins the key-pairing
-// check's refusal of a non-key PEM: a certificate block where the
-// private key belongs is not a private key.
 func TestVerifyServingSecretRefusesCertificateAsKey(t *testing.T) {
 	ca := mintTestCA(t, expectedSANs(fixtureService, fixtureNamespace))
 	if err := verifyServingSecret(ca.leafPEM, ca.leafOnlyPEM, ca.caPEM, fixtureService, fixtureNamespace); err == nil {
@@ -327,9 +321,6 @@ func TestVerifyKeypairChainAcceptsAMintedPair(t *testing.T) {
 	}
 }
 
-// TestVerifyKeypairChainRefusesAForeignCA pins the entry point's chain
-// requirement: a pair that parses and pairs but chains to a CA the
-// bundle never carried is refused.
 func TestVerifyKeypairChainRefusesAForeignCA(t *testing.T) {
 	ca := mintTestCA(t, expectedSANs(fixtureService, fixtureNamespace))
 	other := mintTestCA(t, expectedSANs(fixtureService, fixtureNamespace))
@@ -390,9 +381,6 @@ func TestParseCertsRefusesNonCertificatePEM(t *testing.T) {
 	}
 }
 
-// TestVerifyServingSecretRefusesForeignChain pins the cert-set
-// comparison: tls.crt whose appended chain cert is not the published
-// CA.
 func TestVerifyServingSecretRefusesForeignChain(t *testing.T) {
 	ca := mintTestCA(t, expectedSANs(fixtureService, fixtureNamespace))
 	other := mintTestCA(t, expectedSANs(fixtureService, fixtureNamespace))

@@ -137,9 +137,6 @@ func mutateOLMListing(listing ...githubRelease) func(url string, resp fakeRespon
 	}
 }
 
-// TestCheckOLMNewerReleaseDrift pins the newer-release drift: a
-// newest OLM release above the pin is its own drift kind, even though
-// the pinned release's own artifacts all still match.
 func TestCheckOLMNewerReleaseDrift(t *testing.T) {
 	files := olmCurrentFiles(t, mutateOLMListing(
 		stableRelease("v0.47.0"),
@@ -220,10 +217,6 @@ func TestCheckOLMQuayTagDigestDrift(t *testing.T) {
 	}
 }
 
-// TestCheckOLMAllDriftKindsTogether pins the accumulation: every drift
-// surface firing at once reports five details — both assets, the
-// newer release, the untied image, and the re-published tag — each as
-// its own line in a fixed order.
 func TestCheckOLMAllDriftKindsTogether(t *testing.T) {
 	name, tag, _ := pinnedConfigmapRegistry(t)
 	manifestURL, err := registryManifestURL(name, tag)
@@ -302,11 +295,8 @@ func TestCheckOLMUnknownOnOutage(t *testing.T) {
 // refuses it: an unrecognizable body is unknown, never false drift.
 const cdnMaintenancePage = "<!DOCTYPE html>\n<html>\n<head><title>Maintenance</title></head>\n<body>Github's release asset CDN is under maintenance.</body>\n</html>\n"
 
-// TestCheckOLMUnknownOnUnexpectedShapes pins the shape rule: a
-// payload the checker cannot reduce to the reviewed source's shape is
-// unknown, never a guess. The shape is proven before the same-tag
-// hash, so an error page behind a 200 can never read as a digest
-// change.
+// The shape is proven before the same-tag hash, so an error page behind a
+// 200 can never read as a digest change.
 func TestCheckOLMUnknownOnUnexpectedShapes(t *testing.T) {
 	registryName, registryTag, _ := pinnedConfigmapRegistry(t)
 	manifestURL, err := registryManifestURL(registryName, registryTag)
@@ -580,10 +570,8 @@ func TestValidateRegistryManifest(t *testing.T) {
 	}
 }
 
-// TestCheckOLMRefusesATableMissingAFile pins the structural side of
-// the reviewed-digest table: a table missing one of the release's
-// files is a broken constant the layer's own fetch would fail on too,
-// so the check refuses before any request exists to issue.
+// A table missing one of the release's files is a broken constant the
+// layer's own fetch would fail on too.
 func TestCheckOLMRefusesATableMissingAFile(t *testing.T) {
 	tr := &fakeTransport{files: olmCurrentFiles(t, nil)}
 	c, _ := olmTestClient(tr)

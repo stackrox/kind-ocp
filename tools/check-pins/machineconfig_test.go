@@ -93,10 +93,8 @@ func machineConfigCannedFiles(t *testing.T, mutate func(url string, resp fakeRes
 	return files
 }
 
-// TestCheckMachineConfigCurrent runs the checker against the canned
-// sources and pins the current classification with its reason — the
-// brancz registry named, because the sidecar's is the check's one
-// tag-based comparison.
+// The sidecar's is the check's one tag-based comparison, so the current
+// reason names the brancz registry.
 func TestCheckMachineConfigCurrent(t *testing.T) {
 	tr := &fakeTransport{files: machineConfigCannedFiles(t, nil)}
 	c, _ := apiTestClient(tr)
@@ -114,10 +112,6 @@ func TestCheckMachineConfigCurrent(t *testing.T) {
 	}
 }
 
-// TestCheckMachineConfigDriftedOnAPinTableThatLiesAboutItsCommit pins
-// the integrity half: the pinned commit serving bytes that do not
-// hash to the pin table is the bump-without-refetch mistake, and the
-// detail names it as such.
 func TestCheckMachineConfigDriftedOnAPinTableThatLiesAboutItsCommit(t *testing.T) {
 	tr := &fakeTransport{files: machineConfigCannedFiles(t, func(url string, resp fakeResponse) fakeResponse {
 		if url == machineConfigManifestURL("0000_80_machine-config_02_images.configmap.yaml") {
@@ -144,11 +138,6 @@ func TestCheckMachineConfigDriftedOnAPinTableThatLiesAboutItsCommit(t *testing.T
 	}
 }
 
-// TestCheckMachineConfigDriftedOnATagRePublish pins the sidecar's
-// image half: the pinned brancz tag resolving to a different
-// manifest list is same-tag digest drift, and the detail names the
-// re-pin path — the upstream release line plus the executable
-// re-scan.
 func TestCheckMachineConfigDriftedOnATagRePublish(t *testing.T) {
 	republishedList := fmt.Sprintf(`{"schemaVersion":2,"mediaType":"application/vnd.docker.distribution.manifest.list.v2+json","manifests":[{"mediaType":"application/vnd.docker.distribution.manifest.v2+json","size":920,"digest":"sha256:%064d","platform":{"architecture":"amd64","os":"linux"}}]}`, 1)
 	tr := &fakeTransport{files: machineConfigCannedFiles(t, func(url string, resp fakeResponse) fakeResponse {
@@ -176,10 +165,6 @@ func TestCheckMachineConfigDriftedOnATagRePublish(t *testing.T) {
 	}
 }
 
-// TestCheckMachineConfigUnknownOnAFetchFailure pins the
-// classification rule: an unreadable upstream is an unknown result
-// naming the outage, never drift — an incomplete comparison never
-// classifies.
 func TestCheckMachineConfigUnknownOnAFetchFailure(t *testing.T) {
 	files := machineConfigCannedFiles(t, nil)
 	delete(files, machineConfigManifestURL("0000_80_machine-config_00_rbac.yaml"))
