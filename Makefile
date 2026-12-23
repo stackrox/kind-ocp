@@ -9,16 +9,19 @@ BIN := bin/kind-ocp
 DIST ?= dist
 RELEASE_NAMES := kind-ocp-linux-amd64 kind-ocp-linux-arm64 kind-ocp-darwin-amd64 kind-ocp-darwin-arm64
 
-# PROOF_TESTS is the proofs' half of the suite split. The ci contract
-# test expands the recipes through `make -n` and enforces the partition
-# against the package's real test functions: union over the seven
-# SHARD_*_TESTS below plus this pattern is every test, each exactly
-# once. It also refuses a pattern that is not the two proofs the guard
-# itself carries — a new proof or a rename moves
-# test/integration/ci_contract_test.go's proofNames in the same commit.
-PROOF_TESTS := ^TestComplianceOperatorFitness$$|^TestStackRoxSensorRoleDiscovery$$
+# PROOF_1_TESTS / PROOF_2_TESTS are the proofs' half of the suite
+# split, one product proof per leg. The ci contract test expands the
+# recipes through `make -n` and enforces the partition against the
+# package's real test functions: union over the seven SHARD_*_TESTS
+# below plus the two proof patterns is every test, each exactly once.
+# It also refuses a pattern that is not exactly the proof the guard
+# pins to that leg — a new proof, a rename, or a swap between legs
+# moves test/integration/ci_contract_test.go's proofLegs in the same
+# commit.
+PROOF_1_TESTS := ^TestComplianceOperatorFitness$$
+PROOF_2_TESTS := ^TestStackRoxSensorRoleDiscovery$$
 
-.PHONY: build test lint lint-shell integration integration-core-1 integration-core-2 integration-core-3 integration-core-4 integration-core-5 integration-core-6 integration-core-7 integration-proofs generate regenerate pin-compliance-catalog pin-strimzi-catalog pin-monitoring-catalog check-pins release release-linux release-darwin release-checksums all
+.PHONY: build test lint lint-shell integration integration-core-1 integration-core-2 integration-core-3 integration-core-4 integration-core-5 integration-core-6 integration-core-7 integration-proofs-1 integration-proofs-2 generate regenerate pin-compliance-catalog pin-strimzi-catalog pin-monitoring-catalog check-pins release release-linux release-darwin release-checksums all
 all: build test lint
 
 ## build: compile the kind-ocp binary to $(BIN)
@@ -137,20 +140,26 @@ integration-core-6:
 integration-core-7:
 	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_7_TESTS)' ./test/integration/...
 
-## integration-proofs: the two product proofs in their own binary and
-## budget, split from the core so the core lifecycle contract reports
-## first and cheap while the proofs' image pulls proceed in parallel.
-## The ci contract test pins this recipe's filter to the proofs it
+## integration-proofs-1 / integration-proofs-2: the two product proofs,
+## one per leg in its own binary and budget, split from the core so the
+## core lifecycle contract reports first and cheap while the proofs'
+## image pulls proceed in parallel — and split from each other so the
+## two proofs run in parallel instead of serially in one job (the
+## measured per-leg content and expectation live in
+## docs/design/ci-sharding.md).
+## The ci contract test pins each recipe's filter to the proof its leg
 ## carries and enforces the partition — union over the seven shards
-## plus the proofs is every test in the package, each exactly once —
-## so the nightly (which runs every job) still covers the full suite.
-## The budget keeps the proofs' local worst case under Go's deadline: the
-## stackrox proof alone is budgeted 120 m locally (its test file
-## documents the standalone run), the CO proof adds its own pulls, and
-## the CI job's timeout-minutes (155) stays strictly above the sum
-## plus headroom.
-integration-proofs:
-	$(GO) test -tags integration -count=1 -v -timeout 150m -run '$(PROOF_TESTS)' ./test/integration/...
+## plus the two proof legs is every test in the package, each exactly
+## once — so the nightly (which runs every job) still covers the full
+## suite. The budget keeps each proof's local worst case under Go's
+## deadline: the stackrox proof alone is budgeted 120 m locally (its
+## test file documents the standalone run), the CO proof adds its own
+## pulls, and each CI job's timeout-minutes (155) stays strictly above
+## its leg's deadline plus headroom.
+integration-proofs-1:
+	$(GO) test -tags integration -count=1 -v -timeout 150m -run '$(PROOF_1_TESTS)' ./test/integration/...
+integration-proofs-2:
+	$(GO) test -tags integration -count=1 -v -timeout 150m -run '$(PROOF_2_TESTS)' ./test/integration/...
 
 ## generate: regenerate build-time generated files (the openshift/api pin
 ## the openshift-api-crds layer fetches; needs network for the commit lookup)
