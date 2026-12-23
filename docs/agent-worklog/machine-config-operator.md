@@ -2,6 +2,84 @@
 
 Retroactive backfill (2026-12-15): reconstructed from git history, design records, and the ledger; not written at implementation time.
 
+## 2026-12-23 — the pool wait fails fast on a terminal provenance refusal (flowgraph round run_00my015evv_2deb914fa5f5, branch mc-provenance-fastfail, draft PR)
+
+**Status:** Draft PR to main; the orchestrator holds the merge turn.
+
+### What
+`waitManagedPoolConfig` is tri-state: a pool not yet rendered keeps
+polling under the 15-minute budget; a provenance-clean render
+proceeds; a provenance refusal stable across
+`provenanceStableRefusals` (3) consecutive polls aborts the wait at
+once with the existing diagnostic. The red override test's intended
+mode asserts the create now fails at the refusal; docs stating the
+15-minute burn are re-pointed at the measured fast-fail duration.
+
+### Why
+Under an `images.operator` override of any other commit,
+`provenanceProblem` refuses the rendered pool forever by design, but
+the wait kept polling to the budget: the red override test burned
+~15 m of its 17:12 hosted shard-6 content (the battery's LPT floor)
+though its diagnostic was ready the moment the pool rendered,
+minutes in. The refusal is terminal; only an unrendered pool is
+worth waiting for.
+
+### How
+- `internal/layers/machineconfig/machineconfig.go`: a `refusalStreak`
+  counts consecutive provenance refusals inside the shared poll's
+  observe closure (any other observation — no render, a read error, a
+  clean render — restarts it). At the threshold the closure stops the
+  poll — the shared poll has no abort channel, so met=true is its
+  stop signal — and the wait returns the streak's refusal as its
+  error. Deadline handling stays single-sourced in
+  `internal/kube/wait.go`; the refusal message, `ReadPoolProvenance`,
+  and `managedPoolConfig` are unchanged; no other call site moved.
+- The consecutive-poll guard is insurance for a hypothetical
+  mid-create operator roll, which fresh clusters never perform.
+- `test/integration/image_overrides_test.go`: the intended branch
+  asserts the error carries the provenance evidence
+  (`generated-by-controller-version`, the other-controller clause)
+  and no pool-bound framing (`within 15m`, `was never managed`),
+  inside a 10 m bound. The dead-digest preflight branch is intact.
+- Docs: `docs/design/ci-sharding.md` (shard 6 content, budgets,
+  concurrency, per-test preamble), `docs/design/ci-failure-diagnostics.md`,
+  `docs/design/machine-config-operator.md` §15, and the PLAN CI-cadence
+  row. No shard re-split — hosted re-measurement first (the
+  orchestrator's next move).
+
+### Decisions & trade-offs
+- Stopped the shared poll with met=true instead of an abort channel
+  in `internal/kube/wait.go`: the tri-state stays in the layer, the
+  deadline handling stays single-sourced, zero other callers change.
+- Consecutive polls, not a time window: the brief's "keep it simple";
+  the guard exists only to not false-fast-fail a green rollout.
+- The 10 m test bound (measured 204.75 s cold / 109.01 s warm) sits
+  strictly under the 15 m budget and above hosted variance.
+
+### Testing / verification
+- Unit: `TestRefusalStreak` (below-threshold never stable; an
+  interruption restarts the count); `make test` green;
+  `go vet -tags integration ./test/...` compiles; gofmt clean.
+- Red test locally (umask 022, scoped `-run`, `-timeout 30m`): PASS
+  204.75 s cold and 109.01 s warm; the warm run's create failed at
+  1m45s naming the rendered config, both commits, `images.operator`,
+  and the override, with no budget framing; `docker ps` shows no
+  `kindocp-it-*` leftovers from either run (one foreign container,
+  44 h old, predates the round).
+- Green path: `TestMachineConfigLayer` 281.46 s,
+  `TestMachineConfigLayerWithWorkerNode` 331.14 s,
+  `TestImageOverridesGreenSidecarCreate` 308.88 s,
+  `TestImageOverridesGreenServiceCAOperatorCreate` 304.85 s — all
+  PASS; zero provenance refusals logged on the green runs.
+- CI contract untouched: `ci_contract_test.go`, the Makefile's
+  `SHARD_*_TESTS`, and `.github/workflows/ci.yaml` are byte-identical
+  and the contract suite passes inside `make test`.
+
+### Follow-ups
+- Hosted re-measurement of the red test's content, then the shard
+  re-split ([ci-sharding](ci-sharding.md));
+  the red test's failure-mode history: [image-overrides](image-overrides.md).
+
 ## 2026-12-15 — re-pin onto the OKD/SCOS payload (`32c1cca`)
 
 **Status:** Landed  **Commits:** `32c1cca` (with `5b6893a`, the check-pins

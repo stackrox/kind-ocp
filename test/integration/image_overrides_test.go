@@ -338,9 +338,10 @@ func sidecarTemplateImage(containers []corev1.Container) string {
 // carries the override digest. No green fixture can exist for this
 // key: the pinned-provenance bar refuses every other commit's rendered
 // pool forever. Observed mode: the operator renders a valid pool, the
-// provenance check refuses it by controller version, and the 15m pool
-// bound expires naming the rendered config, both commits, and the
-// override.
+// provenance check refuses it by controller version, and the pool wait
+// aborts on the stable refusal minutes in, naming the rendered
+// config, both commits, and the override; its 15m budget still bounds
+// only a pool that never renders.
 func TestImageOverridesRedMachineConfigOperatorCreate(t *testing.T) {
 	stateRoot := filepath.Join(t.TempDir(), "state")
 	client, _, prefix, start := overrideClient(t, stateRoot,
@@ -376,11 +377,31 @@ func TestImageOverridesRedMachineConfigOperatorCreate(t *testing.T) {
 	}
 	// A registry that could not judge the digest (a throttled read)
 	// classifies unknown, the create proceeds, and the refusal then
-	// arrives from the rollout wait — the pre-preflight behavior: the
-	// applied operator Deployment carries the override, and the error
-	// carries the override note naming the setting key.
+	// arrives from the pool wait's provenance check — the pre-preflight
+	// behavior: the applied operator Deployment carries the override,
+	// and the error carries the override note naming the setting key.
 	if !strings.Contains(err.Error(), "images.operator") {
 		t.Errorf("the create error does not name the setting key: %v", err)
+	}
+	// The refusal is the provenance evidence itself — the rendered
+	// config, its controller version, the pinned commit — and carries
+	// no pool-bound framing: a wait that regressed to the 15m burn
+	// would wrap the same evidence in budget-expiry text.
+	for _, want := range []string{"generated-by-controller-version", "a controller other than the pin rendered it"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the create error does not carry the provenance evidence %q: %v", want, err)
+		}
+	}
+	for _, refuse := range []string{"within 15m", "was never managed"} {
+		if strings.Contains(err.Error(), refuse) {
+			t.Errorf("the create error carries the pool-bound framing %q — the stable refusal must fail the create at the refusal, not at the budget: %v", refuse, err)
+		}
+	}
+	// Measured locally at 204.75 s cold, 109.01 s warm (2026-12-23);
+	// the bound carries hosted-variance headroom and stays strictly
+	// under the 15m pool budget the fast-fail exists to not spend.
+	if elapsed := time.Since(start); elapsed > 10*time.Minute {
+		t.Errorf("the red create took %s: a stable provenance refusal must abort the pool wait long before its 15m budget", elapsed)
 	}
 	assertDeploymentCarries(t, client, prefix+"-1", machineconfig.OperatorNamespace, machineconfig.OperatorDeployment, "machine-config-operator", redMachineConfigOperatorOverride)
 }

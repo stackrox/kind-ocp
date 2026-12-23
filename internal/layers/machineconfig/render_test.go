@@ -588,3 +588,36 @@ func TestProvenanceProblem(t *testing.T) {
 		}
 	}
 }
+
+// The pool wait's terminal-state guard: only a provenance refusal that
+// persists across provenanceStableRefusals consecutive polls is stable
+// — a transient single-poll refusal, or one interrupted by a poll that
+// saw anything else, never aborts the wait.
+func TestRefusalStreak(t *testing.T) {
+	var f refusalStreak
+	for i := 1; i < provenanceStableRefusals; i++ {
+		if stable := f.record("refused"); stable {
+			t.Fatalf("refusal poll %d of a streak reported stable, want stability only at %d consecutive polls", i, provenanceStableRefusals)
+		}
+	}
+	if !f.record("refused") {
+		t.Errorf("a refusal persisting across %d consecutive polls was not stable", provenanceStableRefusals)
+	}
+	if f.refusal != "refused" {
+		t.Errorf("the streak holds %q, want the refusal text the wait reports", f.refusal)
+	}
+
+	// A transient single-poll refusal must not abort: the next poll
+	// restarts the count, and a refusal after it is run 1 again.
+	f = refusalStreak{}
+	f.record("transient refusal")
+	if stable := f.record(""); stable {
+		t.Fatal("a clean poll reported stable")
+	}
+	if stable := f.record("transient refusal"); stable || f.run != 1 {
+		t.Errorf("a refusal after an interruption is run %d (stable %v), want run 1 and not stable", f.run, stable)
+	}
+	if f.refusal != "transient refusal" {
+		t.Errorf("the streak holds %q, want the latest refusal", f.refusal)
+	}
+}
