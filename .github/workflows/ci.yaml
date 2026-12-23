@@ -219,11 +219,11 @@ jobs:
             exit 1
           fi
           if [ "${{ needs.integration-proofs-1.result }}" != "success" ]; then
-            echo "battery red: the integration proofs worker reported ${{ needs.integration-proofs-1.result }}" >&2
+            echo "battery red: the proofs leg 1 worker reported ${{ needs.integration-proofs-1.result }}" >&2
             exit 1
           fi
           if [ "${{ needs.integration-proofs-2.result }}" != "success" ]; then
-            echo "battery red: the integration proofs worker reported ${{ needs.integration-proofs-2.result }}" >&2
+            echo "battery red: the proofs leg 2 worker reported ${{ needs.integration-proofs-2.result }}" >&2
             exit 1
           fi
           echo "battery green: lint and unit tests, all seven core shards, both product proofs"

@@ -221,11 +221,11 @@ if [ "${{ needs.core-shard.result }}" != "success" ]; then
   exit 1
 fi
 if [ "${{ needs.integration-proofs-1.result }}" != "success" ]; then
-  echo "battery red: the integration proofs worker reported ${{ needs.integration-proofs-1.result }}" >&2
+  echo "battery red: the proofs leg 1 worker reported ${{ needs.integration-proofs-1.result }}" >&2
   exit 1
 fi
 if [ "${{ needs.integration-proofs-2.result }}" != "success" ]; then
-  echo "battery red: the integration proofs worker reported ${{ needs.integration-proofs-2.result }}" >&2
+  echo "battery red: the proofs leg 2 worker reported ${{ needs.integration-proofs-2.result }}" >&2
   exit 1
 fi
 echo "battery green: lint and unit tests, all seven core shards, both product proofs"
@@ -1205,7 +1205,7 @@ func TestCIContractMutations(t *testing.T) {
       - run: docker logout
       - run: make integration-proofs-2
 `, "", 1), mk: mutationMakefile, want: "job integration-proofs-2 is missing"},
-		{name: "a proofs leg dropped from the Makefile", mk: strings.Replace(mutationMakefile, "integration-proofs-2:\n\t$(GO) test -tags integration -count=1 -v -timeout 150m -run '$(PROOF_2_TESTS)' ./test/integration/...\n\n", "", 1), want: "the integration split is gone"},
+		{name: "a proofs leg dropped from the Makefile", mk: strings.Replace(mutationMakefile, "integration-proofs-2:\n\t$(GO) test -tags integration -count=1 -v -timeout 150m -run '$(PROOF_2_TESTS)' ./test/integration/...\n\n", "", 1), want: "no integration-proofs-2 target running go test"},
 		{name: "a wrapper job dropped from the workflow", ci: strings.Replace(mutationCI, wrapperFixture("core-verdict", "integration core (Docker)"), "", 1), mk: mutationMakefile, want: "job core-verdict is missing"},
 		{name: "the proofs collapsed into the shard job", ci: strings.Replace(
 			strings.Replace(
@@ -1222,7 +1222,7 @@ func TestCIContractMutations(t *testing.T) {
       - run: docker logout
       - run: make integration-proofs-2
 `, "", 1),
-			"run: make integration-core-${{ matrix.shard }}", "run: make integration-core-${{ matrix.shard }} integration-proofs-1 integration-proofs-2", 1), want: "job integration-proofs-1 is missing"},
+			"run: make integration-core-${{ matrix.shard }}", "run: make integration-core-${{ matrix.shard }} integration-proofs-1 integration-proofs-2", 1), want: "job integration-proofs-2 is missing"},
 		{name: "a proofs leg collapsed into the other's step", ci: strings.Replace(mutationCI, "      - run: make integration-proofs-2\n", "      - run: make integration-proofs-1 integration-proofs-2\n", 1), mk: mutationMakefile, want: "run step 2 must be `make integration-proofs-2`"},
 		{name: "an extra job the guard does not know", ci: strings.Replace(mutationCI, "  lint-unit:", "  extra-job:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make integration\n\n  lint-unit:", 1), mk: mutationMakefile, want: "matches no job the guard knows"},
 		{name: "the logout pre-step dropped from the shard worker", ci: strings.Replace(mutationCI, "      - run: docker logout\n      - run: make integration-core-${{ matrix.shard }}", "      - run: make integration-core-${{ matrix.shard }}", 1), mk: mutationMakefile, want: "must run exactly the pinned run step(s)"},
