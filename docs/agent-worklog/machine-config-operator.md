@@ -2,7 +2,7 @@
 
 Retroactive backfill (2026-12-15): reconstructed from git history, design records, and the ledger; not written at implementation time.
 
-## 2026-12-23 — the pool wait fails fast on a terminal provenance refusal (flowgraph round run_00my015evv_2deb914fa5f5, branch mc-provenance-fastfail, draft PR)
+## 2026-12-23 — the pool wait fails fast on a terminal provenance refusal (flowgraph round run_00my015evv_2deb914fa5f5, branch mc-provenance-fastfail, draft PR #60)
 
 **Status:** Draft PR to main; the orchestrator holds the merge turn.
 
