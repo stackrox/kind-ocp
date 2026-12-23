@@ -367,6 +367,59 @@ func TestInstallScriptRefusals(t *testing.T) {
 	}
 }
 
+func TestInstallScriptDistinguishesMissingBinary(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		serve http.HandlerFunc
+		code  int
+	}{
+		{"missing binary", http.NotFound, 44},
+		{"server error", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}, 1},
+		{"missing redirected binary", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/asset" {
+				http.Redirect(w, r, "/asset", http.StatusFound)
+				return
+			}
+			http.NotFound(w, r)
+		}, 1},
+		{"missing checksum", func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/SHA256SUMS") {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte("binary payload"))
+		}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(tc.serve)
+			defer srv.Close()
+			res := installRun{unameS: "Linux", unameM: "x86_64", args: []string{"--version", "v0.4.0"}}.run(t, srv.URL+"/releases")
+			exitErr, ok := res.err.(*exec.ExitError)
+			if !ok || exitErr.ExitCode() != tc.code {
+				t.Fatalf("wanted exit %d, got %v; stderr:\n%s", tc.code, res.err, res.stderr)
+			}
+		})
+	}
+}
+
+func TestInstallScriptUsesProxyFromCurlrc(t *testing.T) {
+	fixture := newFixtureRelease()
+	proxy := httptest.NewServer(fixture.handler())
+	defer proxy.Close()
+
+	res := installRun{
+		unameS: "Linux",
+		unameM: "x86_64",
+		args:   []string{"--version", "v0.4.0"},
+		curlrc: "proxy = " + proxy.URL + "\nnoproxy = \"\"\n",
+	}.run(t, "http://127.0.0.1:1/releases")
+	if res.err != nil {
+		t.Fatalf("the install failed with a proxy set in .curlrc: %v\n%s", res.err, res.stderr)
+	}
+}
+
 // TestInstallScriptStaticContract holds the script's byte-level
 // invariants: it parses under sh (POSIX, no bashisms on the syntax
 // level — the contract tests run it under sh on both CI platforms,

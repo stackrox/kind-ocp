@@ -20,17 +20,23 @@ fail() {
     exit 1
 }
 
+# The composite actions build from source only on this exit status.
+unavailable() {
+    echo "install.sh: $1" >&2
+    exit 44
+}
+
 os=$(uname -s)
 case "$os" in
     Darwin) os=darwin ;;
     Linux) os=linux ;;
-    *) fail "unsupported operating system \"$os\" (supported: Darwin, Linux)" ;;
+    *) unavailable "unsupported operating system \"$os\" (supported: Darwin, Linux)" ;;
 esac
 arch=$(uname -m)
 case "$arch" in
     x86_64) arch=amd64 ;;
     aarch64 | arm64) arch=arm64 ;;
-    *) fail "unsupported architecture \"$arch\" (supported: x86_64, aarch64, arm64)" ;;
+    *) unavailable "unsupported architecture \"$arch\" (supported: x86_64, aarch64, arm64)" ;;
 esac
 
 version=
@@ -96,8 +102,14 @@ tmp=$(mktemp -d "$bin_dir/.kind-ocp-install.XXXXXX") ||
 trap 'rm -rf "$tmp"' EXIT
 
 echo "Downloading $base/$name"
-curl -fsSL -o "$tmp/$name" "$base/$name" || fail "downloading $name failed"
-curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || fail "downloading SHA256SUMS failed"
+response=$(curl -fsSL --globoff -o "$tmp/$name" -w '%{http_code} %{num_redirects}' "$base/$name") || {
+    # A 404 after an asset redirect is a failed download of a published binary.
+    if [ "$?" -eq 22 ] && [ "$response" = '404 0' ]; then
+        unavailable "no published binary for $name at the requested version"
+    fi
+    fail "downloading $name failed"
+}
+curl -fsSL --globoff -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || fail "downloading SHA256SUMS failed"
 
 expected=$(awk -v f="$name" '$2 == f {print $1}' "$tmp/SHA256SUMS")
 [ -n "$expected" ] || fail "SHA256SUMS carries no entry for $name"
