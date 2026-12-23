@@ -994,7 +994,7 @@ func waitForManagedPool(ctx context.Context, client *kube.Client, log *slog.Logg
 // rendered by any other controller is drift, not evidence. The wait
 // is tri-state: a pool not yet rendered keeps polling under the
 // budget; a provenance-clean render proceeds; a provenance refusal
-// that holds across provenanceStableRefusals consecutive polls is
+// unchanged across provenanceStableRefusals consecutive polls is
 // terminal — under an images.operator override it is permanent by
 // design, so the wait aborts with it instead of spending the budget.
 func waitManagedPoolConfig(ctx context.Context, client *kube.Client, s settings, pool string, budget time.Duration) (string, error) {
@@ -1033,33 +1033,41 @@ func waitManagedPoolConfig(ctx context.Context, client *kube.Client, s settings,
 			rendered = name
 			return true, ""
 		})
-	if stable {
-		return "", fmt.Errorf("the MachineConfigPool %s's rendered MachineConfig is refused by the provenance check: %s", pool, refusals.refusal)
-	}
+	// The stable refusal stops the poll as met; when the poll rejects
+	// that met — budget spent, ctx canceled — its own error is the
+	// wait's answer, never a refusal the poll refused to accept.
 	if err != nil {
 		return "", err
+	}
+	if stable {
+		return "", fmt.Errorf("the MachineConfigPool %s's rendered MachineConfig is refused by the provenance check: %s", pool, refusals.refusal)
 	}
 	return rendered, nil
 }
 
 // refusalStreak counts one provenance refusal's consecutive polls:
 // any poll that saw something else — no render, a read error, a clean
-// render — restarts the streak, so only a refusal that persists is
-// terminal.
+// render, or a changed refusal text, which names a different rendered
+// config and controller version — restarts the streak, so only a
+// refusal that persists unchanged is terminal.
 type refusalStreak struct {
 	refusal string
 	run     int
 }
 
 // record folds one poll's provenance refusal ("" when the poll saw
-// anything else) into the streak, reporting whether the refusal has
-// now held long enough to be terminal.
+// anything else) into the streak, reporting whether it is now
+// terminal.
 func (f *refusalStreak) record(refusal string) (stable bool) {
 	if refusal == "" {
 		f.refusal, f.run = "", 0
 		return false
 	}
-	f.refusal, f.run = refusal, f.run+1
+	if refusal != f.refusal {
+		f.refusal, f.run = refusal, 1
+		return false
+	}
+	f.run++
 	return f.run >= provenanceStableRefusals
 }
 

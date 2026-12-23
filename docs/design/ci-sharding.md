@@ -48,11 +48,9 @@ The red machine-config override test runs alone in shard 6; its pool
 wait aborts at the stable provenance refusal, so its content is
 create-to-refusal plus cleanup — 204.75 s locally, 109.01 s warm. The
 other shards balance at 8:23–12:29 of hosted-median content, and the
-slowest is shard 4. The split was balanced while this test burned its
-full 15-minute pool budget (1032 s of live-median content, the
-indivisible LPT floor), so the shape is stale: re-balance from a
-fresh hosted run's `-v` log (the rule below) before acting on the
-gap.
+slowest is shard 4. The split reflects the pre-fast-fail LPT floor
+(1032 s, indivisible), so the shape is stale: re-balance from a fresh
+hosted run's `-v` log (the rule below) before acting on the gap.
 
 Re-balance the same way from a fresh hosted run's `-v` log whenever
 tests are added: edit the shard variables (below), nothing else; new
@@ -72,9 +70,8 @@ least-loaded shard.
 | 7 | 11 | 10:09 |
 
 Shard 4's test count is large because LPT heaped the zero-cost
-diagnostics tests onto the least-loaded leg of the 4→7 split; shard 1
-is the lightest leg now. Union of the seven
-shards plus the two proof legs is every test in
+diagnostics tests onto the least-loaded leg of the 4→7 split. Union of
+the seven shards plus the two proof legs is every test in
 the package, each exactly once (asserted against the package's test
 functions; the per-test table below records the assignment).
 

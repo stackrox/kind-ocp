@@ -9,7 +9,7 @@ Retroactive backfill (2026-12-15): reconstructed from git history, design record
 ### What
 `waitManagedPoolConfig` is tri-state: a pool not yet rendered keeps
 polling under the 15-minute budget; a provenance-clean render
-proceeds; a provenance refusal stable across
+proceeds; a provenance refusal unchanged across
 `provenanceStableRefusals` (3) consecutive polls aborts the wait at
 once with the existing diagnostic. The red override test's intended
 mode asserts the create now fails at the refusal; docs stating the
@@ -36,11 +36,22 @@ worth waiting for.
   and `managedPoolConfig` are unchanged; no other call site moved.
 - The consecutive-poll guard is insurance for a hypothetical
   mid-create operator roll, which fresh clusters never perform.
+- Review P1 fixes on the same PR: the streak restarts on a changed
+  refusal text — the text names the rendered config and controller
+  version, so A, A, B must not report B terminal — and the poll's
+  own error (budget spent, ctx canceled) wins over the refusal
+  substitution, because the shared poll rejects a met that raced the
+  deadline and a rejected observation must not become a terminal
+  verdict. Both pinned hermetically in
+  `internal/layers/machineconfig/render_test.go`.
 - `test/integration/image_overrides_test.go`: the intended branch
-  asserts the error carries the provenance evidence
-  (`generated-by-controller-version`, the other-controller clause)
-  and no pool-bound framing (`within 15m`, `was never managed`),
-  inside a 10 m bound. The dead-digest preflight branch is intact.
+  asserts the terminal-refusal framing, then pins the evidence
+  against the live pool — the rendered config's name, the override
+  build's controller-version stamp, and the pinned commit, read
+  through `ReadPoolProvenance` after the failed create — beside the
+  override key, with no pool-bound framing (`within 15m`, `was never
+  managed`) inside a 10 m bound. The dead-digest preflight branch is
+  intact.
 - Docs: `docs/design/ci-sharding.md` (shard 6 content, budgets,
   concurrency, per-test preamble), `docs/design/ci-failure-diagnostics.md`,
   `docs/design/machine-config-operator.md` §15, and the PLAN CI-cadence
@@ -58,7 +69,10 @@ worth waiting for.
 
 ### Testing / verification
 - Unit: `TestRefusalStreak` (below-threshold never stable; an
-  interruption restarts the count); `make test` green;
+  interruption restarts the count; a changed text restarts the
+  count), `TestManagedPoolWaitLateStableRefusalReportsThePollError`
+  (a stable met the poll rejected as late surfaces the poll's error,
+  never the refusal); `make test` green;
   `go vet -tags integration ./test/...` compiles; gofmt clean.
 - Red test locally (umask 022, scoped `-run`, `-timeout 30m`): PASS
   204.75 s cold and 109.01 s warm; the warm run's create failed at
@@ -66,6 +80,12 @@ worth waiting for.
   and the override, with no budget framing; `docker ps` shows no
   `kindocp-it-*` leftovers from either run (one foreign container,
   44 h old, predates the round).
+- Review-fix rerun, same scoped shape: the red test PASS 162.87 s
+  (create failed at 2m39s, intended mode, evidence pinned against
+  the live pool); `TestMachineConfigLayer` 271.79 s and
+  `TestMachineConfigLayerWithWorkerNode` 377.09 s PASS with zero
+  provenance-refusal output; `docker ps` clean before and after
+  (the same foreign container only, now 45 h old).
 - Green path: `TestMachineConfigLayer` 281.46 s,
   `TestMachineConfigLayerWithWorkerNode` 331.14 s,
   `TestImageOverridesGreenSidecarCreate` 308.88 s,

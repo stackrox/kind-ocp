@@ -383,23 +383,47 @@ func TestImageOverridesRedMachineConfigOperatorCreate(t *testing.T) {
 	if !strings.Contains(err.Error(), "images.operator") {
 		t.Errorf("the create error does not name the setting key: %v", err)
 	}
-	// The refusal is the provenance evidence itself — the rendered
-	// config, its controller version, the pinned commit — and carries
-	// no pool-bound framing: a wait that regressed to the 15m burn
-	// would wrap the same evidence in budget-expiry text.
-	for _, want := range []string{"generated-by-controller-version", "a controller other than the pin rendered it"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the create error does not carry the provenance evidence %q: %v", want, err)
+	// The fast-fail's own framing, not the budget's: the stable
+	// refusal aborted the pool wait.
+	if !strings.Contains(err.Error(), "refused by the provenance check") {
+		t.Errorf("the create error is not the terminal provenance refusal: %v", err)
+	}
+	// The evidence is pinned against the live pool, not checked as
+	// generic phrases: the error names exactly the rendered config the
+	// wrong operator produced, both commits, and the annotation key.
+	kubeconfig, kerr := client.Kubeconfig(ctx, prefix+"-1")
+	if kerr != nil {
+		t.Fatalf("kubeconfig for %s after the failed create: %v", prefix+"-1", kerr)
+	}
+	provenance, perr := machineconfig.ReadPoolProvenance(ctx, kubeconfig, machineconfig.MasterPool)
+	if perr != nil {
+		t.Fatalf("reading the %s pool's provenance after the failed create: %v", machineconfig.MasterPool, perr)
+	}
+	if provenance.ControllerVersion == "" {
+		t.Errorf("the %s pool's rendered config %s carries no controller-version stamp, so the refusal cannot name the render's commit", machineconfig.MasterPool, provenance.RenderedConfig)
+	}
+	for _, want := range []string{
+		machineconfig.MasterPool,
+		provenance.RenderedConfig,
+		provenance.ControllerVersion,
+		machineconfig.OperatorCommit,
+		"generated-by-controller-version",
+		"a controller other than the pin rendered it",
+	} {
+		if want != "" && !strings.Contains(err.Error(), want) {
+			t.Errorf("the create error does not name %q: %v", want, err)
 		}
 	}
+	// No pool-bound framing: a wait that regressed to the 15m burn
+	// would wrap the same evidence in budget-expiry text.
 	for _, refuse := range []string{"within 15m", "was never managed"} {
 		if strings.Contains(err.Error(), refuse) {
 			t.Errorf("the create error carries the pool-bound framing %q — the stable refusal must fail the create at the refusal, not at the budget: %v", refuse, err)
 		}
 	}
-	// Measured locally at 204.75 s cold, 109.01 s warm (2026-12-23);
-	// the bound carries hosted-variance headroom and stays strictly
-	// under the 15m pool budget the fast-fail exists to not spend.
+	// Measured locally at 204.75 s cold, 109.01 s warm; the bound
+	// carries hosted-variance headroom and stays strictly under the
+	// 15m pool budget the fast-fail exists to not spend.
 	if elapsed := time.Since(start); elapsed > 10*time.Minute {
 		t.Errorf("the red create took %s: a stable provenance refusal must abort the pool wait long before its 15m budget", elapsed)
 	}

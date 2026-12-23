@@ -1,12 +1,18 @@
 package machineconfig
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
 
+	"github.com/stackrox/kind-ocp/internal/kube"
 	"github.com/stackrox/kind-ocp/internal/layers/openshiftapicrds"
 	"github.com/stackrox/kind-ocp/internal/payload"
 )
@@ -589,10 +595,11 @@ func TestProvenanceProblem(t *testing.T) {
 	}
 }
 
-// The pool wait's terminal-state guard: only a provenance refusal that
-// persists across provenanceStableRefusals consecutive polls is stable
-// — a transient single-poll refusal, or one interrupted by a poll that
-// saw anything else, never aborts the wait.
+// The pool wait's terminal-state guard: only a provenance refusal
+// that persists unchanged across provenanceStableRefusals consecutive
+// polls is stable — a transient single-poll refusal, one interrupted
+// by a poll that saw anything else, or one whose text changed (a
+// re-render replaced the refused config) never aborts the wait.
 func TestRefusalStreak(t *testing.T) {
 	var f refusalStreak
 	for i := 1; i < provenanceStableRefusals; i++ {
@@ -607,8 +614,6 @@ func TestRefusalStreak(t *testing.T) {
 		t.Errorf("the streak holds %q, want the refusal text the wait reports", f.refusal)
 	}
 
-	// A transient single-poll refusal must not abort: the next poll
-	// restarts the count, and a refusal after it is run 1 again.
 	f = refusalStreak{}
 	f.record("transient refusal")
 	if stable := f.record(""); stable {
@@ -619,5 +624,84 @@ func TestRefusalStreak(t *testing.T) {
 	}
 	if f.refusal != "transient refusal" {
 		t.Errorf("the streak holds %q, want the latest refusal", f.refusal)
+	}
+
+	// A refusal whose text changed names a different render: the
+	// earlier refusal's polls say nothing about its persistence.
+	f = refusalStreak{}
+	for i := 1; i < provenanceStableRefusals; i++ {
+		f.record("refused: render A")
+	}
+	if stable := f.record("refused: render B"); stable || f.run != 1 {
+		t.Errorf("a refusal whose text changed is run %d (stable %v), want run 1 and not stable", f.run, stable)
+	}
+	if f.refusal != "refused: render B" {
+		t.Errorf("the streak holds %q, want the changed refusal", f.refusal)
+	}
+	for i := 1; i < provenanceStableRefusals-1; i++ {
+		f.record("refused: render B")
+	}
+	if !f.record("refused: render B") {
+		t.Errorf("the changed refusal was not stable after %d consecutive polls of its own", provenanceStableRefusals)
+	}
+}
+
+// fakePoolDynamic answers the pool wait's dynamic reads through one
+// function; everything else panics via the nil embedded interface.
+type fakePoolDynamic struct {
+	dynamic.NamespaceableResourceInterface
+	get func(ctx context.Context, name string) (*unstructured.Unstructured, error)
+}
+
+func (d *fakePoolDynamic) Resource(_ schema.GroupVersionResource) dynamic.NamespaceableResourceInterface {
+	return d
+}
+func (d *fakePoolDynamic) Namespace(_ string) dynamic.ResourceInterface { return d }
+func (d *fakePoolDynamic) Get(ctx context.Context, name string, _ metav1.GetOptions, _ ...string) (*unstructured.Unstructured, error) {
+	return d.get(ctx, name)
+}
+
+// The late-third-read case: a stable refusal whose deciding read
+// races the budget must surface the poll's own error. The shared poll
+// rejects a met that arrives past the deadline, so the wait must not
+// turn that rejected observation into a terminal provenance verdict.
+func TestManagedPoolWaitLateStableRefusalReportsThePollError(t *testing.T) {
+	rendered := "rendered-master-late"
+	pool := &unstructured.Unstructured{Object: map[string]any{
+		"spec": map[string]any{
+			"configuration": map[string]any{
+				"name":   rendered,
+				"source": []any{map[string]any{}},
+			},
+		},
+	}}
+	mc := &unstructured.Unstructured{Object: map[string]any{
+		"metadata": map[string]any{
+			"name":        rendered,
+			"annotations": map[string]any{controllerVersionAnnotation: "0000000000000000000000000000000000000000"},
+		},
+	}}
+	var mcReads int
+	dyn := &fakePoolDynamic{get: func(ctx context.Context, name string) (*unstructured.Unstructured, error) {
+		if name != rendered {
+			return pool, nil
+		}
+		mcReads++
+		if mcReads == provenanceStableRefusals {
+			<-ctx.Done() // the read that stabilizes the refusal returns as the budget ends
+		}
+		return mc, nil
+	}}
+	_, err := waitManagedPoolConfig(context.Background(), &kube.Client{Dynamic: dyn}, defaultSettings(), "master", 4*time.Second)
+	if err == nil {
+		t.Fatal("the wait past its budget returned no error")
+	}
+	for _, want := range []string{"was never managed", "not accepted"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not carry the poll's own %q framing: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "refused by the provenance check") {
+		t.Errorf("a stable refusal the poll rejected became the wait's error: %v", err)
 	}
 }

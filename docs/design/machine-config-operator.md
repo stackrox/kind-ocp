@@ -290,7 +290,7 @@ be an exact digest ref or the honest empty value), the operator and
 controller rollout waits, the daemon and server state recorded, and
 the two pools' managed waits — tri-state: keep waiting while the pool
 is unrendered (the 15-minute budget bounds only this), proceed on a
-provenance-clean render, and abort on a provenance refusal stable
+provenance-clean render, and abort on a provenance refusal unchanged
 across consecutive polls — a foreign controller's render never
 clears, so the wait carries the refusal instead of the budget.
 
