@@ -97,11 +97,7 @@ integration-tls:
 ## pole — 17:12 of live-median content, the floor any shard count
 ## pays — so it runs alone and the worst shard sits at that LPT
 ## floor. The other shards balance at 8:23–12:29 of live-median
-## content. Hosted, the
-## serial share once died two tests short of a 60m budget
-## (2026-12-16, run 49688400819: the deadline killed
-## TestCreateWithDuplicatedWatchedNamespaces at 23 s mid-run;
-## TestServiceCALayer never started). Re-balance by editing the
+## content. Re-balance by editing the
 ## SHARD_*_TESTS variables alone; new tests land in the least-loaded
 ## shard. The ci contract test expands each target through `make -n`
 ## and enforces the partition against the package's real test

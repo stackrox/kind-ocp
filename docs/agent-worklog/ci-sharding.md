@@ -37,12 +37,11 @@ minimum worst shard: 26:08 → 17:12.
 ### How
 Ranked option 1 of the runtime analysis: Makefile-only, no matrix or
 contract change — the guard reads shard membership through `make -n`,
-so a same-count reshuffle needs nothing else. Intra-shard order stays
-duration-descending (live medians for the moved tests).
+so a same-count reshuffle needs nothing else.
 
 ### Decisions & trade-offs
 - Seven shards kept: five and six tie seven at the 17:12 floor but
-  load the backup legs higher; eight buys nothing. Eight moved tests
+  load the backup legs higher; eight buys nothing. Seven moved tests
   beat a full LPT reshuffle (same floor, every test moved) and
   separate all three machine-config tests.
 - 30 m deadline kept: the red test alone spans 16:55–17:26 across the

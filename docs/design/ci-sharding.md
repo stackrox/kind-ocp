@@ -11,9 +11,10 @@ Docker daemon, one test at a time. Full test signal on every PR
 (shift-left) is the standing commitment; the serial execution is the
 cost. The fix is to shard the core across GitHub-hosted runners
 (public repo: hosted standard jobs are free, ~20 concurrent).
-Lint-unit (2 m) and the proofs (15.5 m) run beside the core; the
+Lint-unit (2 m) and the proofs (15.5 m at design time; 15:46–22:23
+across live runs) run beside the core; the
 core's shard count is the lever that moves the battery's wall clock,
-down to the floor the proofs set (~16 m).
+down to the floor the proofs set.
 
 Non-goals: sharding lint-unit or the proofs; any suite change for speed
 (caching, shared clusters, fewer installs); self-hosted or larger
@@ -37,8 +38,10 @@ and pays costs its serial number does not include — the node-image
 pull (~1 m hosted) in its first cluster-creating test, and re-pulls
 of layer-image families another leg's tests pulled first.
 
-Cross-run variance is bounded: between nightlies 50580021703 and
-50727352225, no cluster-bound test (≥ 30 s) moved more than +19 %.
+One dead-fixture-era comparison: between nightlies 50580021703 and
+50727352225, no cluster-bound test (≥ 30 s) moved more than +19 %;
+live-era spreads run wider (the ordinary machine-config test:
+232–407 s).
 
 ## The balance: seven shards
 
@@ -67,8 +70,9 @@ least-loaded shard.
 | 6 | 1 | 17:12 |
 | 7 | 11 | 10:09 |
 
-Shard 4's test count is large because LPT heaps the zero-cost
-diagnostics tests onto the least-loaded shard. Union of the seven
+Shard 4's test count is large because LPT heaped the zero-cost
+diagnostics tests onto the least-loaded leg of the 4→7 split; shard 1
+is the lightest leg now. Union of the seven
 shards plus the proofs is every test in
 the package, each exactly once (asserted against the package's test
 functions; the per-test table below records the assignment).
@@ -211,9 +215,10 @@ UTC) rarely overlaps a human's PR.
 
 The slowest shard is shard 6: 17:12 of content plus ~1.2 m of job
 overhead (checkout, setup-go, compile, teardown) and the cold-start
-allowance, expected ~19 m of wall; the other shards carry 8:23–12:29.
-The proofs (15.5 m) finish below it, so shard 6 bounds the battery:
-expected ~19 m. These are estimates over measured content; a single
+allowance, projected ~19 m of wall; the other shards carry 8:23–12:29.
+Live proofs runs reached 22:23, so the proofs can bound the battery
+too; the projection is ~19 m. These are estimates over measured
+content; a single
 test's hosted variance can move a run past them — run 50895051255
 took 19 m on one shard and 25 m 08 s on the battery, run 50900401300
 15 m 44 s (both in the worklog).
