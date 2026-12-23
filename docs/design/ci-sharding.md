@@ -44,13 +44,13 @@ live-era spreads run wider (the ordinary machine-config test:
 
 ## The balance: seven shards
 
-The red machine-config override test bounds every shard count from
-below: its live fixture rolls out against a designed 15-minute
-bound — 1032 s of live-median content, the heaviest test and the
-indivisible long pole. It runs alone in shard 6, so the worst shard
-sits at the LPT floor, 17:12; the other shards balance at
-8:23–12:29 of content. More shards cannot move the floor; fewer
-load the other legs higher.
+The red machine-config override test runs alone in shard 6; its pool
+wait aborts at the stable provenance refusal, so its content is
+create-to-refusal plus cleanup — 204.75 s locally, 109.01 s warm. The
+other shards balance at 8:23–12:29 of hosted-median content, and the
+slowest is shard 4. The split reflects the pre-fast-fail LPT floor
+(1032 s, indivisible), so the shape is stale: re-balance from a fresh
+hosted run's `-v` log (the rule below) before acting on the gap.
 
 Re-balance the same way from a fresh hosted run's `-v` log whenever
 tests are added: edit the shard variables (below), nothing else; new
@@ -66,13 +66,12 @@ least-loaded shard.
 | 3 | 5 | 8:23 |
 | 4 | 32 | 12:29 |
 | 5 | 5 | 9:06 |
-| 6 | 1 | 17:12 |
+| 6 | 1 | 3:25 local (fast-fail) |
 | 7 | 11 | 10:09 |
 
 Shard 4's test count is large because LPT heaped the zero-cost
-diagnostics tests onto the least-loaded leg of the 4→7 split; shard 1
-is the lightest leg now. Union of the seven
-shards plus the two proof legs is every test in
+diagnostics tests onto the least-loaded leg of the 4→7 split. Union of
+the seven shards plus the two proof legs is every test in
 the package, each exactly once (asserted against the package's test
 functions; the per-test table below records the assignment).
 
@@ -212,8 +211,10 @@ test.
 | integration-proofs-2 (worker) | `make integration-proofs-2` | 150m | 155 |
 | the wrappers (×3) | verdict step, no go test | — | 5 |
 
-Per shard, modeled content is 8:23–12:29 except shard 6's 17:12 (the
-red test alone; 16:55–17:26 across the three live runs). The 30 m Go
+Per shard, modeled content is 8:23–12:29 of hosted-median content
+plus shard 6's locally measured 204.75 s (the live runs whose medians
+the other shards use, 16:55–17:26 on shard 6, predate the fast-fail).
+The 30 m Go
 deadline covers all of that plus the cold-start allowance (the ~1 m
 node-image pull every shard makes plus up to 3 m of re-pulled layer
 families where its tests overlap another leg's — 4 m at the top) and
@@ -238,19 +239,21 @@ each. Two overlapping batteries peak at 22 — above the hosted
 standard-job concurrency of 20, so an overlap queues two legs — and a
 third queues. The nightly (04:17 UTC) rarely overlaps a human's PR.
 
-The slowest shard is shard 6: 17:12 of content plus ~1.2 m of job
+The slowest shard is shard 4: 12:29 of content plus ~1.2 m of job
 overhead (checkout, setup-go, compile, teardown) and the cold-start
-allowance, projected ~19 m of wall; the other shards carry 8:23–12:29.
-The proofs legs run beside them (~7 m and ~10 m expected; the StackRox
-leg's worst live run, 953.45 s, is ~17 m of wall), so the slowest core
-shard bounds the battery. These are estimates over measured content; a
+allowance, projected ~14 m of wall; the other shards carry 8:23–12:29,
+and shard 6's red test is 204.75 s locally. The proofs
+legs run beside them (~7 m and ~10 m expected; the StackRox
+leg's worst live run, 953.45 s, is ~17 m of wall), so the battery's
+wall is set by shard 4 and the StackRox proof leg's worst case. These
+are estimates over measured content; a
 single test's hosted variance can move a run past them — run 50895051255
 took 19 m on one shard and 25 m 08 s on the battery, run 50900401300
 15 m 44 s (both in the worklog).
 The release guard's unmeasured duration sits outside them. The three
 contexts report together at battery end, so merge latency drops with
-the battery; shard 6's designed rollout bound caps further gains —
-the long pole a faster core cannot move.
+the battery; the long pole a faster core cannot move is now the
+StackRox proof leg's worst case, not a designed wait.
 
 ## Nightly and determinism
 
@@ -354,8 +357,9 @@ and a force-cancelled run must leave merging blocked.
 tests; `50580021703 (s)` is the 2026-12-20 nightly (54 tests — `—`
 marks the six it predates). Both predate the live fixtures: the red
 machine-config override's rows record its dead-fixture plan-time
-refusal; live, it rolls out against its designed 15-minute bound
-(1032 s median). Shard 4's zero-cost rows are the
+refusal; live, its pool wait aborts at the stable provenance refusal
+— 204.75 s locally, hosted median pending the re-split. Shard 4's
+zero-cost rows are the
 untagged contract and diagnostics tests lint-unit also runs. The two
 product proofs run one per proofs leg.
 
