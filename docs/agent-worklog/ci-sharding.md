@@ -3,7 +3,7 @@
 Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 (§19). This file records the change events.
 
-## 2026-12-23 — the proofs job split into two one-proof legs (branch ci-proofs-split)
+## 2026-12-23 — the proofs job split into two one-proof legs (branch ci-proofs-split, draft PR #59)
 
 **Status:** Draft PR to main; the orchestrator holds the merge turn.
 
