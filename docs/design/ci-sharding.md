@@ -11,9 +11,10 @@ Docker daemon, one test at a time. Full test signal on every PR
 (shift-left) is the standing commitment; the serial execution is the
 cost. The fix is to shard the core across GitHub-hosted runners
 (public repo: hosted standard jobs are free, ~20 concurrent).
-Lint-unit (2 m) and the proofs (15.5 m) run beside the core; the
+Lint-unit (2 m) and the proofs (15.5 m at design time; 15:46–22:23
+across live runs) run beside the core; the
 core's shard count is the lever that moves the battery's wall clock,
-down to the floor the proofs set (~16 m).
+down to the floor the proofs set.
 
 Non-goals: sharding lint-unit or the proofs; any suite change for speed
 (caching, shared clusters, fewer installs); self-hosted or larger
@@ -28,31 +29,29 @@ per-test `--- PASS` durations, summed per shard. The suite is serial
 (no `t.Parallel`), so shard content is additive; the per-test sum
 reconciles with the run's `ok` line, and the gap to the job wall is
 the tagged binary's compile plus checkout and setup. The current
-balance is measured on nightly 50727352225 (2026-12-21, main
-43e051a3): 60 core tests, 57.2 m of content.
+balance is measured on the live-fixture per-test medians across runs
+51211725021, 51230750049, and 51245887160: 61 core tests, 75.3 m of
+content.
 
 One caveat the serial numbers carry: each shard's daemon starts cold
 and pays costs its serial number does not include — the node-image
 pull (~1 m hosted) in its first cluster-creating test, and re-pulls
 of layer-image families another leg's tests pulled first.
 
-Cross-run variance is bounded: between nightlies 50580021703 and
-50727352225, no cluster-bound test (≥ 30 s) moved more than +19 %.
+One dead-fixture-era comparison: between nightlies 50580021703 and
+50727352225, no cluster-bound test (≥ 30 s) moved more than +19 %;
+live-era spreads run wider (the ordinary machine-config test:
+232–407 s).
 
 ## The balance: seven shards
 
-No single test bounds the shard count: the red machine-config
-override refuses at plan time (0.4 s), and the heaviest test is
-the air-gap full-profile create at 459.6 s.
-
-Longest-processing-time over the measured durations — sort
-descending, fill the least-loaded shard — balances seven shards at
-8.13–8.27 m of content; evaluated on the 2026-12-20 nightly
-(50580021703, 54 shared tests at its durations), the worst shard
-carries 8.48 m. Six shards balance at 9.67 m — ~10.9 m of wall once
-the ~1.2 m of job overhead lands, borderline for the ~10 m per-shard
-bar before pull variance adds minutes; eight buy 0.6 m of content
-for one more runner per PR.
+The red machine-config override test bounds every shard count from
+below: its live fixture rolls out against a designed 15-minute
+bound — 1032 s of live-median content, the heaviest test and the
+indivisible long pole. It runs alone in shard 6, so the worst shard
+sits at the LPT floor, 17:12; the other shards balance at
+8:23–12:29 of content. More shards cannot move the floor; fewer
+load the other legs higher.
 
 Re-balance the same way from a fresh hosted run's `-v` log whenever
 tests are added: edit the shard variables (below), nothing else; new
@@ -61,19 +60,20 @@ TestOLMDigestMapCoversLatestReleasedTag carries no measured duration
 (a network-bound release-side guard, no Docker); it lands in the
 least-loaded shard.
 
-| shard | tests | run 50727352225 | run 50580021703 view |
-|---|---:|---:|---:|
-| 1 | 2 | 8.18 m | 8.18 m |
-| 2 | 4 | 8.26 m | 8.48 m |
-| 3 | 5 | 8.27 m | 7.81 m |
-| 4 | 31 | 8.13 m | 8.09 m |
-| 5 | 5 | 8.14 m | 8.12 m |
-| 6 | 8 | 8.13 m | 8.23 m |
-| 7 | 6 | 8.13 m | 8.02 m |
+| shard | tests | live-median content |
+|---|---:|---:|
+| 1 | 3 | 8:49 |
+| 2 | 4 | 9:09 |
+| 3 | 5 | 8:23 |
+| 4 | 32 | 12:29 |
+| 5 | 5 | 9:06 |
+| 6 | 1 | 17:12 |
+| 7 | 11 | 10:09 |
 
-Shard 4's test count is large because LPT heaps the zero-cost
-diagnostics tests onto the least-loaded shard; its content matches
-the rest. Union of the seven shards plus the proofs is every test in
+Shard 4's test count is large because LPT heaped the zero-cost
+diagnostics tests onto the least-loaded leg of the 4→7 split; shard 1
+is the lightest leg now. Union of the seven
+shards plus the proofs is every test in
 the package, each exactly once (asserted against the package's test
 functions; the per-test table below records the assignment).
 
@@ -187,19 +187,19 @@ test.
 | integration-proofs (worker) | `make integration-proofs` | 150m | 155 |
 | the wrappers (×3) | verdict step, no go test | — | 5 |
 
-Per shard, measured content is 8.13–8.27 m (run 50727352225) and the
-cross-run view is 8.48 m at worst (50580021703). The 30 m Go deadline
-covers all of that plus the cold-start allowance (the ~1 m node-image
-pull every shard makes plus up to 3 m of re-pulled layer families
-where its tests overlap another leg's — 4 m at the top) and the ≤2 m
-failure-diagnostics capture on a red run, while a hang still reports
-by Go's own deadline at 30 m; the job's 35 m never fires first (§18's
-hierarchy; the 5 m headroom is pinned by the contract test). A
+Per shard, modeled content is 8:23–12:29 except shard 6's 17:12 (the
+red test alone; 16:55–17:26 across the three live runs). The 30 m Go
+deadline covers all of that plus the cold-start allowance (the ~1 m
+node-image pull every shard makes plus up to 3 m of re-pulled layer
+families where its tests overlap another leg's — 4 m at the top) and
+the ≤2 m failure-diagnostics capture on a red run, while a hang still
+reports by Go's own deadline at 30 m; the job's 35 m never fires first
+(§18's hierarchy; the 5 m headroom is pinned by the contract test). A
 deadline that would cut off a green run greens nothing, so the guard
 holds a content floor for the shard targets at 21 m — above the 17.8 m
 of Go a green hosted run already spent on one shard (run 50895051255;
-content is ~8.5 m, but per-test durations move between runs), below
-the 30 m deadline and the 35 m job budget.
+per-test durations move between runs), below the 30 m deadline and
+the 35 m job budget.
 The wrappers run no go test, and their 5 m meets the guard's headroom
 floor for a zero-Go-deadline job.
 
@@ -213,18 +213,19 @@ each. Two overlapping batteries peak at 20 — the hosted
 standard-job concurrency — and a third queues. The nightly (04:17
 UTC) rarely overlaps a human's PR.
 
-The slowest shard carries ~8.3 m of content (8.5 m cross-run view)
-plus ~1.2 m of job overhead (checkout, setup-go, compile, teardown)
-and the cold-start allowance: expected ~10 m, upper ~14 m of wall.
-The proofs (15.5 m) finish above every shard, so they bound the
-battery: expected ~16 m, upper ~19 m. These are estimates over
-measured content; a single test's hosted variance can move a run
-past them — run 50895051255 took 19 m on one shard and 25 m 08 s
-on the battery, run 50900401300 15 m 44 s (both in the worklog).
+The slowest shard is shard 6: 17:12 of content plus ~1.2 m of job
+overhead (checkout, setup-go, compile, teardown) and the cold-start
+allowance, projected ~19 m of wall; the other shards carry 8:23–12:29.
+Live proofs runs reached 22:23, so the proofs can bound the battery
+too; the projection is ~19 m. These are estimates over measured
+content; a single
+test's hosted variance can move a run past them — run 50895051255
+took 19 m on one shard and 25 m 08 s on the battery, run 50900401300
+15 m 44 s (both in the worklog).
 The release guard's unmeasured duration sits outside them. The three
 contexts report together at battery end, so merge latency drops with
-the battery; the proofs cap further gains — the long pole a faster
-core cannot move.
+the battery; shard 6's designed rollout bound caps further gains —
+the long pole a faster core cannot move.
 
 ## Nightly and determinism
 
@@ -323,7 +324,10 @@ and a force-cancelled run must leave merging blocked.
 
 `50727352225 (s)` is the 2026-12-21 nightly (main 43e051a3), 60 core
 tests; `50580021703 (s)` is the 2026-12-20 nightly (54 tests — `—`
-marks the six it predates). Shard 4's zero-cost rows are the
+marks the six it predates). Both predate the live fixtures: the red
+machine-config override's rows record its dead-fixture plan-time
+refusal; live, it rolls out against its designed 15-minute bound
+(1032 s median). Shard 4's zero-cost rows are the
 untagged contract and diagnostics tests lint-unit also runs. The two
 product proofs run in the proofs job.
 
@@ -334,10 +338,10 @@ product proofs run in the proofs job.
 | `TestImageOverridesGreenServiceCAOperatorCreate` | 306.18 | 276.06 | 3 |
 | `TestCreateWithMonitoringLayer` | 294.98 | 294.78 | 4 |
 | `TestImageOverridesGreenSidecarCreate` | 262.50 | 266.32 | 5 |
-| `TestMachineConfigLayerWithWorkerNode` | 243.58 | 223.09 | 6 |
+| `TestMachineConfigLayerWithWorkerNode` | 243.58 | 223.09 | 4 |
 | `TestCreateDefaultCountFullProfileAndVerify` | 243.19 | 267.00 | 7 |
 | `TestServiceCALayer` | 204.18 | 179.76 | 7 |
-| `TestMachineConfigLayer` | 195.15 | 223.29 | 6 |
+| `TestMachineConfigLayer` | 195.15 | 223.29 | 1 |
 | `TestCreateWithRouteShimLayer` | 82.96 | 83.03 | 5 |
 | `TestSameNameReplacementRejected` | 73.48 | 68.94 | 4 |
 | `TestCreateDeleteLifecycleMinimal` | 67.73 | 68.83 | 3 |
@@ -349,7 +353,7 @@ product proofs run in the proofs job.
 | `TestCreateWithOpenshiftAPICRDsLayer` | 47.85 | 47.73 | 4 |
 | `TestInterruptedCreateReplacementRejected` | 43.29 | 41.31 | 3 |
 | `TestCreateWithOLMLayer` | 41.84 | 42.91 | 2 |
-| `TestCreateWithDuplicatedWatchedNamespaces` | 39.17 | 36.63 | 6 |
+| `TestCreateWithDuplicatedWatchedNamespaces` | 39.17 | 36.63 | 7 |
 | `TestDeleteOverACorruptCacheHandsKindAScratchPath` | 38.25 | 32.19 | 7 |
 | `TestFailedCreateCleanupLeavesNothing` | 33.58 | 29.08 | 5 |
 | `TestAirGapCRDLocalManifestCorruptionRefused` | 31.03 | — | 1 |
@@ -358,12 +362,12 @@ product proofs run in the proofs job.
 | `TestDaemonPreflightBoundedQueryFailsClosed` | 5.50 | 5.51 | 4 |
 | `TestSelfTestLoadBalancerLegs` | 5.41 | 5.43 | 4 |
 | `TestAssertRuleGroupLoadedRetriesTransientFailure` | 5.01 | 5.00 | 4 |
-| `TestDaemonPreflightWedgedStoreQueryWarnsOnly` | 5.01 | 5.00 | 6 |
+| `TestDaemonPreflightWedgedStoreQueryWarnsOnly` | 5.01 | 5.00 | 7 |
 | `TestAssertRuleGroupLoadedBoundsStalledRead` | 2.00 | 2.00 | 4 |
-| `TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups` | 2.00 | 2.00 | 6 |
-| `TestAssertRuleGroupLoadedDeadlineNamesReadError` | 2.00 | 2.00 | 6 |
+| `TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups` | 2.00 | 2.00 | 7 |
+| `TestAssertRuleGroupLoadedDeadlineNamesReadError` | 2.00 | 2.00 | 7 |
 | `TestFailureDiagnosticsBoundsAndOrder` | 1.53 | 1.52 | 7 |
-| `TestCIContractMutations` | 0.69 | 0.67 | 6 |
+| `TestCIContractMutations` | 0.69 | 0.67 | 7 |
 | `TestAirGapOLMLocalManifestCorruptionRefused` | 0.48 | — | 7 |
 | `TestSelfTestContractMutations` | 0.46 | 0.46 | 4 |
 | `TestImageOverridesRedMachineConfigOperatorCreate` | 0.41 | 1.33 | 6 |

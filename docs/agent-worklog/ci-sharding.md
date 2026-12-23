@@ -3,6 +3,64 @@
 Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 (§19). This file records the change events.
 
+## 2026-12-23 — shard-6 rebalance: the red machine-config override isolated (draft PR #58, branch ci-shard-isolate-red)
+
+**Status:** Committed on the round branch, opened as draft PR #58 to
+main — never marked ready, never merged; the merge turn is the
+orchestrator's.
+
+### What
+- Makefile: `SHARD_6_TESTS` reduced to
+  `TestImageOverridesRedMachineConfigOperatorCreate` alone.
+  `TestMachineConfigLayer` → `SHARD_1_TESTS`,
+  `TestMachineConfigLayerWithWorkerNode` → `SHARD_4_TESTS`, and
+  `TestCreateWithDuplicatedWatchedNamespaces`,
+  `TestDaemonPreflightWedgedStoreQueryWarnsOnly`,
+  `TestAssertRuleGroupLoadedDeadlineNamesReadError`,
+  `TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups`,
+  `TestCIContractMutations` → `SHARD_7_TESTS`. Shard count, targets,
+  deadlines, and the workflow unchanged.
+- The Makefile header and the stale content claims in
+  docs/design/ci-sharding.md, docs/design/ci-failure-diagnostics.md,
+  and docs/PLAN.md's CI-cadence row re-derived from the live-fixture
+  per-test medians (runs 51211725021, 51230750049, 51245887160); the
+  per-test table's shard column follows the new split.
+
+### Why
+PR #57's fixture re-pick made the red override's designed 15-minute
+rollout bound visible: shard 6 ran 25:31–28:42 of Go against the
+30 m deadline (Dec 23 nightly 51245887160 left 1:17.788), the long
+pole in every live run. The bound makes the test the indivisible
+long pole — the LPT floor — so isolating it attains the modeled
+minimum worst shard: 26:08 → 17:12.
+
+### How
+Ranked option 1 of the runtime analysis: Makefile-only, no matrix or
+contract change — the guard reads shard membership through `make -n`,
+so a same-count reshuffle needs nothing else.
+
+### Decisions & trade-offs
+- Seven shards kept: five and six tie seven at the 17:12 floor but
+  load the backup legs higher; eight buys nothing. Seven moved tests
+  beat a full LPT reshuffle (same floor, every test moved) and
+  separate all three machine-config tests.
+- 30 m deadline kept: the red test alone spans 16:55–17:26 across the
+  live runs; the 21 m floor is untouched.
+
+### Testing / verification
+- `go build -tags integration ./...` green; `go vet ./...` clean.
+- `go test -tags integration -count=1 -run 'TestCIContractHolds|
+  TestCIContractMutations' ./test/integration/...` green, tagged and
+  untagged — the holds check validates the new partition against the
+  real Makefile; all 57 mutation subtests refuse their breaks.
+- Hosted CI on the draft PR is the proof: shard 6 expected ~17–18 m
+  of Go (the red test alone), recipients +0:48 (shard 7), +3:56
+  (shard 1), +4:13 (shard 4), all other shards unchanged.
+
+### Follow-ups
+- On the hosted run, confirm the red fixture reaches the intended
+  pool-bound path and the recipient legs hold deadline margin.
+
 ## 2026-12-21 — concise P1: the commentary sweep's cuts re-applied to the folded contract file (run_00mxxp038n_a7ebc631d1be, branch ci-core-reshard)
 
 **Status:** Committed on the round branch; PR #52 moves to the new

@@ -28,8 +28,9 @@ backstop.
 | integration-proofs | `make integration-proofs` | 150m | 155 |
 | lint-verdict, core-verdict, proofs-verdict | the battery verdict, no go test | — | 5 |
 
-The core row is §19's: the measured 57.2 m serial share now runs as
-seven shards of 8.1–8.3 m of content, each on a 30 m Go deadline
+The core row is §19's: the 75.3 m serial share now runs as seven
+shards — shard 6 carries the red machine-config override alone at
+17:12 of content, the others 8:23–12:29 — each on a 30 m Go deadline
 under a 35 m job budget, with three wrapper jobs (5 m each, no go
 test) reporting the battery verdict. The proofs' 150 m is sized by the local worst case,
 not the hosted number: the StackRox proof alone is budgeted 120 m
