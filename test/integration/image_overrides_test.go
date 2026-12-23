@@ -53,20 +53,21 @@ const (
 
 	// redMachineConfigOperatorOverride is the 5.2-stream
 	// openshift/origin-machine-config-operator linux/amd64 platform
-	// manifest (the tag's list digest is sha256:629e3d0b…). Stability
-	// class: an origin-CI digest — GC-prone.
-	redMachineConfigOperatorOverride = "quay.io/openshift/origin-machine-config-operator@sha256:fadba34d5f993280e1a3b357dd91fadcc758ae74db5aecd8ed37b730e149a3b2"
+	// manifest (list digest sha256:986c887d…; re-picked 2026-12-23
+	// after quay GC'd the previous build's platform manifest,
+	// fadba34d…). Stability class: an origin-CI digest — GC-prone.
+	redMachineConfigOperatorOverride = "quay.io/openshift/origin-machine-config-operator@sha256:69c8fc9f62f4caaf7e21b28b3d6b6890e4a8b993b813e6ec3949d5bdb91af64f"
 
 	// serviceCAOperatorOverride is the 5.2-stream
 	// openshift/origin-service-ca-operator linux/amd64 platform
-	// manifest (list digest sha256:49feb09f…; re-picked 2026-12-18
+	// manifest (list digest sha256:3c7de8f5…; re-picked 2026-12-23
 	// after quay GC'd the previous build's platform manifest,
-	// af43e397…). Stability: an origin-CI
+	// 8898190…). Stability: an origin-CI
 	// digest — GC-prone. Classified red by the parent brief on
 	// version-coherence grounds, but observed live it rolls out GREEN
 	// here — the 5.2 operator is compatible with the synthetic
 	// payload — so it is the green-side proof's fixture.
-	serviceCAOperatorOverride = "quay.io/openshift/origin-service-ca-operator@sha256:889819090896b80ef2f7154ed3aec5c3d900a4bd606973ea5095e35a0fb067f1"
+	serviceCAOperatorOverride = "quay.io/openshift/origin-service-ca-operator@sha256:c80934fbcb6e85f7437568d4ebb9ecec016671399166dac8cc7f855ac5dadfe1"
 )
 
 // Fixture lifetime and the re-pick rule. A dead digest fails loudly:
