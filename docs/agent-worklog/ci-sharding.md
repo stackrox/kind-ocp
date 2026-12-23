@@ -55,10 +55,11 @@ every test, each exactly once) is unchanged.
 - `go test -tags integration -run 'TestCIContractHolds|
   TestPlacedWorkflowResolutionPaths|TestCIContractMutations'` green,
   60/60 mutation subtests, each refusal matching its pinned reason.
-- Hosted: the draft PR's run (51306659855) ran both legs green —
-  integration-proofs-1 6 m 26 s (CO 320.75 s in Go),
-  integration-proofs-2 10 m 09 s (StackRox 546.22 s) — within the
-  ~7 m / ~10 m expectation.
+- Hosted: the draft PR's run (51306659855) closed the full battery
+  green — integration-proofs-1 6 m 26 s (CO 320.75 s in Go),
+  integration-proofs-2 10 m 09 s (StackRox 546.22 s), both within
+  the ~7 m / ~10 m expectation and ~17 m ahead of the wall-setting
+  red-machine-config shard (27 m 21 s; battery 27 m 39 s).
 
 ### Follow-ups
 - None; the hosted legs measured within the expectation.
