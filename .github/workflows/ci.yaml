@@ -106,13 +106,15 @@ jobs:
       - name: Run the integration core shard
         run: make integration-core-${{ matrix.shard }}
 
-  integration-proofs:
-    # The two product proofs in their own binary and budget, split
-    # from the core so the core reports first and cheap while the
-    # proofs' image pulls proceed in parallel. The union of the seven
-    # shards plus this job is every test in the package (the contract
-    # test enforces the partition), so the nightly still covers the
-    # full suite.
+  integration-proofs-1:
+    # The Compliance Operator fitness proof in its own binary and
+    # budget, split from the core so the core reports first and cheap
+    # while the proof's image pulls proceed in parallel — and from the
+    # stackrox leg so the two proofs run in parallel instead of
+    # serially in one job. The union of the seven shards plus the two
+    # proof legs is every test in the package (the contract test
+    # enforces the partition), so the nightly still covers the full
+    # suite.
     runs-on: ubuntu-latest
     timeout-minutes: 155
     steps:
@@ -131,8 +133,37 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Run the product proofs
-        run: make integration-proofs
+      - name: Run the Compliance Operator fitness proof
+        run: make integration-proofs-1
+
+  integration-proofs-2:
+    # The StackRox consumer proof in its own binary and budget, split
+    # from the core so the core reports first and cheap while the
+    # proof's image pulls proceed in parallel — and from the CO leg so
+    # the two proofs run in parallel instead of serially in one job.
+    # The union of the seven shards plus the two proof legs is every
+    # test in the package (the contract test enforces the partition),
+    # so the nightly still covers the full suite.
+    runs-on: ubuntu-latest
+    timeout-minutes: 155
+    steps:
+      # See the shard worker's note: stale runner-image Docker Hub
+      # credentials break anonymous pulls; drop them before any
+      # docker.io pull. Remove when the runner image is fixed.
+      - name: Drop the runner image's stale Docker Hub credentials
+        run: docker logout
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing after the checkout needs the token; leaving it out
+          # keeps it off the runner and out of the job's git config.
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Run the StackRox consumer proof
+        run: make integration-proofs-2
 
   integration-tls:
     # The provider TLS regression (make integration-tls): the real
@@ -168,7 +199,7 @@ jobs:
     # false-greens. Hence `if: always()` at both the job and the step;
     # the step succeeds only when every worker's aggregate result is
     # exactly success.
-    needs: [lint-unit, core-shard, integration-proofs]
+    needs: [lint-unit, core-shard, integration-proofs-1, integration-proofs-2]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -187,8 +218,12 @@ jobs:
             echo "battery red: the integration core shards reported ${{ needs.core-shard.result }}" >&2
             exit 1
           fi
-          if [ "${{ needs.integration-proofs.result }}" != "success" ]; then
-            echo "battery red: the integration proofs worker reported ${{ needs.integration-proofs.result }}" >&2
+          if [ "${{ needs.integration-proofs-1.result }}" != "success" ]; then
+            echo "battery red: the proofs leg 1 worker reported ${{ needs.integration-proofs-1.result }}" >&2
+            exit 1
+          fi
+          if [ "${{ needs.integration-proofs-2.result }}" != "success" ]; then
+            echo "battery red: the proofs leg 2 worker reported ${{ needs.integration-proofs-2.result }}" >&2
             exit 1
           fi
           echo "battery green: lint and unit tests, all seven core shards, both product proofs"
@@ -196,9 +231,9 @@ jobs:
   core-verdict:
     name: integration core (Docker)
     # Identical to lint-verdict except the context it owns: a wrapper
-    # over all three workers whose verdict step is the only thing that
+    # over all four workers whose verdict step is the only thing that
     # can set this required context's result.
-    needs: [lint-unit, core-shard, integration-proofs]
+    needs: [lint-unit, core-shard, integration-proofs-1, integration-proofs-2]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -207,7 +242,7 @@ jobs:
   proofs-verdict:
     name: integration proofs (Docker)
     # Identical to lint-verdict except the context it owns.
-    needs: [lint-unit, core-shard, integration-proofs]
+    needs: [lint-unit, core-shard, integration-proofs-1, integration-proofs-2]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

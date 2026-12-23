@@ -11,12 +11,11 @@ Docker daemon, one test at a time. Full test signal on every PR
 (shift-left) is the standing commitment; the serial execution is the
 cost. The fix is to shard the core across GitHub-hosted runners
 (public repo: hosted standard jobs are free, ~20 concurrent).
-Lint-unit (2 m) and the proofs (15.5 m at design time; 15:46–22:23
-across live runs) run beside the core; the
-core's shard count is the lever that moves the battery's wall clock,
-down to the floor the proofs set.
+Lint-unit (2 m) and the proofs legs (~7–10 m) run beside the core;
+the core's shard count is the lever that moves the battery's wall
+clock, down to the floor the slowest lane sets.
 
-Non-goals: sharding lint-unit or the proofs; any suite change for speed
+Non-goals: sharding lint-unit; any suite change for speed
 (caching, shared clusters, fewer installs); self-hosted or larger
 runners; ruleset or required-context changes; edits to other
 workflows; any change to the nightly cadence or the pinned-input
@@ -73,13 +72,34 @@ least-loaded shard.
 Shard 4's test count is large because LPT heaped the zero-cost
 diagnostics tests onto the least-loaded leg of the 4→7 split; shard 1
 is the lightest leg now. Union of the seven
-shards plus the proofs is every test in
+shards plus the two proof legs is every test in
 the package, each exactly once (asserted against the package's test
 functions; the per-test table below records the assignment).
 
+## The proofs split
+
+The proofs job ran both product proofs serially in one binary:
+15:46–22:23 across the live-fixture runs (51211725021, 51230750049,
+51245887160), up to 24:50 in the dead era — above every dead-era
+shard, second only to the live red-machine-config shard. Each proof
+is one indivisible test, so the split is one proof per leg:
+
+| leg | proof | live median | live worst |
+|---|---|---:|---:|
+| `integration-proofs-1` | `TestComplianceOperatorFitness` | 366.73 s | 490.16 s |
+| `integration-proofs-2` | `TestStackRoxSensorRoleDiscovery` | 509.61 s | 953.45 s |
+
+Medians over the three live-fixture runs above; the dead-fixture runs
+(50905548016, 50918731877) measured 315.87–366.19 s and
+475.10–480.81 s. Job overhead outside Go is 60–70 s, so expected
+per-leg wall is ~7 m and ~10 m. The 150 m Go deadline and 155 m job
+budget carry over unchanged: the StackRox proof alone is budgeted
+120 m locally, and a deadline that would cut off a green run greens
+nothing. The cost is a second proofs runner per PR.
+
 ## Job structure
 
-Four workers run the battery — three battery workers plus the
+Five workers run the battery — four battery workers plus the
 non-required TLS lane; three wrappers own the required
 contexts. PLAN.md §7 is binding: the three exact context names keep
 "reporting from wrapper jobs over the shard matrix" — never from a
@@ -100,7 +120,7 @@ direct job, never from a worker.
 
   lint-verdict:                  # core-verdict and proofs-verdict:
     name: lint and unit tests    # identical, except their name: lines
-    needs: [lint-unit, core-shard, integration-proofs]
+    needs: [lint-unit, core-shard, integration-proofs-1, integration-proofs-2]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -116,8 +136,12 @@ direct job, never from a worker.
             echo "battery red: the integration core shards reported ${{ needs.core-shard.result }}" >&2
             exit 1
           fi
-          if [ "${{ needs.integration-proofs.result }}" != "success" ]; then
-            echo "battery red: the integration proofs worker reported ${{ needs.integration-proofs.result }}" >&2
+          if [ "${{ needs.integration-proofs-1.result }}" != "success" ]; then
+            echo "battery red: the integration proofs worker reported ${{ needs.integration-proofs-1.result }}" >&2
+            exit 1
+          fi
+          if [ "${{ needs.integration-proofs-2.result }}" != "success" ]; then
+            echo "battery red: the integration proofs worker reported ${{ needs.integration-proofs-2.result }}" >&2
             exit 1
           fi
           echo "battery green: lint and unit tests, all seven core shards, both product proofs"
@@ -132,7 +156,7 @@ direct job, never from a worker.
 - The wrappers — `lint-verdict`, `core-verdict`, `proofs-verdict` —
   own the required contexts `lint and unit tests`,
   `integration core (Docker)`, `integration proofs (Docker)`. They
-  are identical except `name:`: each needs all three workers, always
+  are identical except `name:`: each needs all four workers, always
   runs, and runs one verdict step that succeeds only when every
   worker's aggregate result is exactly `success`. Each checks out
   nothing, uses no actions, holds no secrets.
@@ -153,16 +177,16 @@ that false-greens. Hence the pinned `if: always()` at both the job and
 the step — the step is the only thing that can set the context's
 verdict.
 
-- Succeed only when all three of `needs.lint-unit.result`,
-  `needs.core-shard.result`, and `needs.integration-proofs.result`
-  are exactly `success` — GitHub's own aggregates (for the matrix,
-  over all seven legs), not a matrix output (a last-written output is
-  not proof of anything).
+- Succeed only when every one of `needs.lint-unit.result`,
+  `needs.core-shard.result`, `needs.integration-proofs-1.result`, and
+  `needs.integration-proofs-2.result` is exactly `success` — GitHub's
+  own aggregates (for the matrix, over all seven legs), not a matrix
+  output (a last-written output is not proof of anything).
 - Fail on `failure`, `cancelled`, or `skipped`, naming the worker and
   its result. A skipped aggregate is deliberately not accepted:
   sharding always runs all shards, so a skipped aggregate is
   unexpected and must fail.
-- Each wrapper's `needs` is pinned to exactly the three workers — a
+- Each wrapper's `needs` is pinned to exactly the four workers — a
   shrunk `needs` would hold its context green while a worker burns.
 - No `continue-on-error` anywhere; nothing may mask a worker failure.
 - A force-cancel need not produce a wrapper verdict, but merging must
@@ -184,7 +208,8 @@ test.
 |---|---|---|---|
 | lint-unit (worker) | `make build test` | 10m | 15 |
 | core-shard (worker, ×7) | `make integration-core-N` | 30m | 35 |
-| integration-proofs (worker) | `make integration-proofs` | 150m | 155 |
+| integration-proofs-1 (worker) | `make integration-proofs-1` | 150m | 155 |
+| integration-proofs-2 (worker) | `make integration-proofs-2` | 150m | 155 |
 | the wrappers (×3) | verdict step, no go test | — | 5 |
 
 Per shard, modeled content is 8:23–12:29 except shard 6's 17:12 (the
@@ -205,21 +230,21 @@ floor for a zero-Go-deadline job.
 
 ## Concurrency and wall clock
 
-One battery is 13 job instances — nine battery workers (lint, seven
-shard legs, proofs) plus the TLS lane and the three wrappers — never
-more than 10 concurrent: the wrappers need the battery's three
+One battery is 14 job instances — ten battery workers (lint, seven
+shard legs, two proofs legs) plus the TLS lane and the three wrappers — never
+more than 11 concurrent: the wrappers need the battery's four
 workers, never the TLS lane (a non-required lane), and run seconds
-each. Two overlapping batteries peak at 20 — the hosted
-standard-job concurrency — and a third queues. The nightly (04:17
-UTC) rarely overlaps a human's PR.
+each. Two overlapping batteries peak at 22 — above the hosted
+standard-job concurrency of 20, so an overlap queues two legs — and a
+third queues. The nightly (04:17 UTC) rarely overlaps a human's PR.
 
 The slowest shard is shard 6: 17:12 of content plus ~1.2 m of job
 overhead (checkout, setup-go, compile, teardown) and the cold-start
 allowance, projected ~19 m of wall; the other shards carry 8:23–12:29.
-Live proofs runs reached 22:23, so the proofs can bound the battery
-too; the projection is ~19 m. These are estimates over measured
-content; a single
-test's hosted variance can move a run past them — run 50895051255
+The proofs legs run beside them (~7 m and ~10 m expected; the StackRox
+leg's worst live run, 953.45 s, is ~17 m of wall), so the slowest core
+shard bounds the battery. These are estimates over measured content; a
+single test's hosted variance can move a run past them — run 50895051255
 took 19 m on one shard and 25 m 08 s on the battery, run 50900401300
 15 m 44 s (both in the worklog).
 The release guard's unmeasured duration sits outside them. The three
@@ -229,7 +254,7 @@ the long pole a faster core cannot move.
 
 ## Nightly and determinism
 
-The union of the seven shard patterns plus the proofs pattern is
+The union of the seven shard patterns plus the two proof patterns is
 every test in the package, each exactly once; every job inherits
 every trigger, so the nightly covers the full suite. Its green remains
 the determinism signal for the pinned inputs (node image, OLM release,
@@ -253,14 +278,15 @@ checkout are re-reviewed explicitly.
 ## The Makefile and the guard
 
 - `SHARD_1_TESTS` … `SHARD_7_TESTS`: per-shard anchored alternations,
-  the same make-escaped shape as `PROOF_TESTS`. Seven targets:
-  `integration-core-1` … `integration-core-7`, each
-  `go test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_N_TESTS)' ./test/integration/...`.
-  The old `integration-core` target is deleted: no wrapper job runs a
-  make target, so it would be dead weight the guard cannot pin. `make
-  integration` (the full local suite, 180 m) and `make
-  integration-proofs` are unchanged. One command runs one shard
-  locally: `make integration-core-2`.
+  the same make-escaped shape as `PROOF_1_TESTS`/`PROOF_2_TESTS`. Seven
+  targets: `integration-core-1` … `integration-core-7`, each
+  `go test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_N_TESTS)' ./test/integration/...`,
+  and two proof-leg targets, each
+  `go test -tags integration -count=1 -v -timeout 150m -run '$(PROOF_N_TESTS)' ./test/integration/...`.
+  The old `integration-core` and `integration-proofs` targets are
+  deleted: no wrapper job runs them, dead weight the guard cannot
+  pin. `make integration` (the full local suite, 180 m) is unchanged.
+  One command runs one shard locally: `make integration-core-2`.
 - Re-balancing edits the shard variables alone. The guard does not pin
   shard contents: it expands each shard target through `make -n` and
   enforces the partition against the package's real test functions —
@@ -273,9 +299,9 @@ checkout are re-reviewed explicitly.
   removes a leg without changing the list; each shard leg runs exactly
   `make integration-core-${{ matrix.shard }}`; `fail-fast: false`
   pinned; the fixed job set is {lint-unit, core-shard,
-  integration-proofs, integration-tls, lint-verdict, core-verdict,
-  proofs-verdict};
-  `lint-unit` and `integration-proofs` carry no display `name:`, no
+  integration-proofs-1, integration-proofs-2, integration-tls,
+  lint-verdict, core-verdict, proofs-verdict};
+  `lint-unit` and both proofs legs carry no display `name:`, no
   `if:`, and no `strategy:` (a worker name can collide with a
   required context; a matrix on a plain worker runs its steps once
   per leg and breaks the exact-once partition), while `core-shard`'s
@@ -284,18 +310,20 @@ checkout are re-reviewed explicitly.
   worker carries `needs:` (a worker that needs another is skipped when
   it burns, dropping its tests from a red run); each wrapper's
   display `name:` is pinned to its exact required context string, its
-  `needs` to exactly the three workers, and its two `always()`
+  `needs` to exactly the four workers, and its two `always()`
   literals and verdict-step text (one anchored `steps:` list,
   aliased by the other two wrappers); the no-`if:` rule holds
   everywhere except the wrappers' pinned `always()` literals;
   `continue-on-error` appears nowhere. The shard targets carry the
   21 m content floor beside §18's headroom rule.
 - Mutation cases pin each refusal, including: a test in two shards or
-  in none; an empty shard or a dropped shard target; matrix tampering
+  in none; an empty shard or a dropped shard target; a proofs leg
+  dropped from either side, collapsed into the shard job, or
+  collapsed into the other leg's step; matrix tampering
   (dropped value, eighth value, exclusion); a shard leg with a
   step-level `if:`; a wrapper's `if:` removed (the verdict-as-skip
   false-green shape); the verdict step replaced with an unconditional
-  exit 0; a wrapper's `needs` reduced below the three workers (a
+  exit 0; a wrapper's `needs` reduced below the four workers (a
   green context over a burning battery); display names moved off
   their pinned strings; a shard's Go deadline set under the 21 m
   content floor while its timeout-minutes still clears deadline plus
@@ -329,7 +357,7 @@ machine-config override's rows record its dead-fixture plan-time
 refusal; live, it rolls out against its designed 15-minute bound
 (1032 s median). Shard 4's zero-cost rows are the
 untagged contract and diagnostics tests lint-unit also runs. The two
-product proofs run in the proofs job.
+product proofs run one per proofs leg.
 
 | test | 50727352225 (s) | 50580021703 (s) | shard |
 |---|---:|---:|---|

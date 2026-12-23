@@ -3,6 +3,67 @@
 Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 (§19). This file records the change events.
 
+## 2026-12-23 — the proofs job split into two one-proof legs (branch ci-proofs-split, draft PR #59)
+
+**Status:** Draft PR to main; the orchestrator holds the merge turn.
+
+### What
+- Makefile: `integration-proofs` (both proofs serial, `-timeout 150m`)
+  is replaced by `integration-proofs-1` (`TestComplianceOperatorFitness`)
+  and `integration-proofs-2` (`TestStackRoxSensorRoleDiscovery`),
+  same recipe shape per leg; `PROOF_TESTS` → `PROOF_1_TESTS` /
+  `PROOF_2_TESTS`; `.PHONY` updated. The 150 m Go deadline and the
+  155 m job budget carry over unchanged per leg.
+- ci.yaml: one proofs worker job becomes two (same steps, budget, and
+  pin discipline); the three wrappers need both legs and the pinned
+  verdict step checks `needs.integration-proofs-1.result` and
+  `needs.integration-proofs-2.result`.
+- test/integration/ci_contract_test.go: `proofLegs` pins the
+  target↔proof pairing (replacing `proofsTarget`/`proofNames`/
+  `proofPattern`); both legs pinned in `goTestTargets` and
+  `workerJobs`; `wrapperNeeds` is four workers; `wrapperFixture`
+  renders its needs list from `wrapperNeeds`; mutation cases
+  re-anchored and extended — each leg dropped from the workflow, a
+  leg dropped from the Makefile, both legs collapsed into the shard
+  job, and a leg collapsed into the other leg's step (60 subtests,
+  from 57).
+- docs/design/{ci-sharding,ci-failure-diagnostics}.md and the
+  lifecycle/stackrox test-file headers updated where they stated the
+  single proofs job.
+
+### Why
+The proofs job ran both product proofs serially: 15:46 (51211725021),
+22:23 (51230750049), 17:37 (51245887160) live; 14:03 and 15:16
+dead-era (50905548016, 50918731877), peaking at 24:50. That sat above
+every dead-era shard and second only to the live red-machine-config
+shard. Per-test durations from those jobs' logs: CO
+366.73/328.88/490.16 s, StackRox 509.61/953.45/496.60 s — live
+medians 366.73 s and 509.61 s, job overhead outside Go 60–70 s. Each
+proof is one indivisible test, so one proof per leg is the natural
+split: expected ~7 m and ~10 m of wall per leg.
+
+### How
+Same contract-change class as the 4→7 reshard: pins, mutation
+anchors, and fixtures move with the shape in one commit; the
+partition property (union over seven shards plus two proof legs =
+every test, each exactly once) is unchanged.
+
+### Testing / verification
+- `go build -tags integration ./...` green; `go vet` (tagged and
+  untagged) and gofmt clean; `go test ./tools/...` green (check-pins
+  reads the new ci.yaml).
+- `go test -tags integration -run 'TestCIContractHolds|
+  TestPlacedWorkflowResolutionPaths|TestCIContractMutations'` green,
+  60/60 mutation subtests, each refusal matching its pinned reason.
+- Hosted: the draft PR's run (51306659855) closed the full battery
+  green — integration-proofs-1 6 m 26 s (CO 320.75 s in Go),
+  integration-proofs-2 10 m 09 s (StackRox 546.22 s), both within
+  the ~7 m / ~10 m expectation and ~17 m ahead of the wall-setting
+  red-machine-config shard (27 m 21 s; battery 27 m 39 s).
+
+### Follow-ups
+- None; the hosted legs measured within the expectation.
+
 ## 2026-12-23 — shard-6 rebalance: the red machine-config override isolated (draft PR #58, branch ci-shard-isolate-red)
 
 **Status:** Committed on the round branch, opened as draft PR #58 to

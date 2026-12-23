@@ -25,14 +25,15 @@ backstop.
 |---|---|---|---|
 | lint-unit | `make build test` | 10m (explicit default, per package) | 15 |
 | core-shard (×7) | `make integration-core-N` | 30m | 35 |
-| integration-proofs | `make integration-proofs` | 150m | 155 |
+| proofs legs (×2) | `make integration-proofs-N` | 150m | 155 |
 | lint-verdict, core-verdict, proofs-verdict | the battery verdict, no go test | — | 5 |
 
 The core row is §19's: the 75.3 m serial share now runs as seven
 shards — shard 6 carries the red machine-config override alone at
 17:12 of content, the others 8:23–12:29 — each on a 30 m Go deadline
 under a 35 m job budget, with three wrapper jobs (5 m each, no go
-test) reporting the battery verdict. The proofs' 150 m is sized by the local worst case,
+test) reporting the battery verdict. Each proofs leg's 150 m is sized
+by the local worst case,
 not the hosted number: the StackRox proof alone is budgeted 120 m
 locally. `make integration` (the full local suite, one binary) keeps
 its 180 m; CI does not run it. Retune a budget only with a recorded
@@ -41,26 +42,26 @@ contract test refuses any other shape.
 
 ### The proof split
 
-(§19 supersedes the core half of this split: the core now runs as
-seven shard targets with parsed `-run` filters, and the wrappers §19
-adds are the one sanctioned `if:` carriers — a pinned `always()`,
-since a wrapper must run its verdict even when a worker fails.
-Everything below still describes the proofs' half and the partition
-property.)
+(§19 supersedes this split's shape on both halves: the core now runs
+as seven shard targets with parsed `-run` filters, the proofs as one
+proof per leg, and the wrappers §19 adds are the one sanctioned `if:`
+carriers — a pinned `always()`, since a wrapper must run its verdict
+even when a worker fails. Everything below still describes the
+partition property.)
 
 The two product proofs — the Compliance Operator fitness proof
 (`TestComplianceOperatorFitness`) and the StackRox consumer proof
-(`TestStackRoxSensorRoleDiscovery`) — run in their own job
-(`integration-proofs`); every other test runs in `integration-core`.
-The partition is by name alone: `integration-core`'s `-skip` pattern
-equals `integration-proofs`'s `-run` pattern — both written once as
-the Makefile's `PROOF_TESTS` variable, and pinned by the contract
-test as the same literal quoted token in both targets' expanded
-shapes, so the two halves cannot drift apart. The contract test
-expands both recipes through `make -n` and checks the pattern's two
-names against the package's real tests, so a new proof or a rename
-moves the guard's table and `PROOF_TESTS` in the same commit, never
-silently. New tests join the core by default. Both jobs inherit the
+(`TestStackRoxSensorRoleDiscovery`) — run one per job
+(`integration-proofs-1`, `integration-proofs-2`); every other test
+runs in the core shards. The partition is by name alone: each proofs
+leg's `-run` pattern is its own `PROOF_N_TESTS` variable in the
+Makefile, pinned by the contract test as a literal quoted token in
+the leg's expanded shape, so the halves cannot drift apart. The
+contract test expands every recipe through `make -n` and checks each
+leg's pattern against the package's real tests, so a new proof or a
+rename moves the guard's table and the `PROOF_N_TESTS` variable in
+the same commit, never silently. New tests join the core by default.
+Every job inherits the
 workflow's triggers (`pull_request`, `workflow_dispatch`, `schedule`),
 so the nightly covers the full suite; no job may carry an `if:` (the
 contract test refuses one — it would break nightly coverage).
