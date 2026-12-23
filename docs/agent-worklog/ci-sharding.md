@@ -3,9 +3,9 @@
 Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 (§19). This file records the change events.
 
-## 2026-12-23 — shard-6 rebalance: the red machine-config override isolated (branch ci-shard-isolate-red, draft PR)
+## 2026-12-23 — shard-6 rebalance: the red machine-config override isolated (draft PR #58, branch ci-shard-isolate-red)
 
-**Status:** Committed on the round branch, opened as a draft PR to
+**Status:** Committed on the round branch, opened as draft PR #58 to
 main — never marked ready, never merged; the merge turn is the
 orchestrator's.
 
