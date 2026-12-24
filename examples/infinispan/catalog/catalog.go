@@ -75,7 +75,8 @@ var operatorArgs = []string{"operator", "--leader-elect"}
 // csv is the parsed shape of the bundle's ClusterServiceVersion — the
 // fields the validator and the assembly read. The install deployments
 // parse into the API's own types, the typed shape OLM renders the
-// operator Deployment from.
+// operator Deployment from; the webhook definitions carry the
+// deployment names OLM provisions certificate Secrets for.
 type csv struct {
 	Metadata struct {
 		Name string `json:"name"`
@@ -90,7 +91,15 @@ type csv struct {
 		CustomResourceDefinitions struct {
 			Owned []CRD `json:"owned"`
 		} `json:"customresourcedefinitions"`
-		RelatedImages []RelatedImage `json:"relatedImages"`
+		RelatedImages      []RelatedImage `json:"relatedImages"`
+		WebhookDefinitions []struct {
+			DeploymentName string `json:"deploymentName"`
+		} `json:"webhookdefinitions"`
+		APIServiceDefinitions struct {
+			Owned []struct {
+				DeploymentName string `json:"deploymentName"`
+			} `json:"owned"`
+		} `json:"apiservicedefinitions"`
 	} `json:"spec"`
 }
 
@@ -130,18 +139,35 @@ type DeploymentSpec struct {
 // Validated is the manifest set's single ClusterServiceVersion after
 // validation: the identity the resolution wait requires, the image
 // references the regeneration tool verifies multi-arch, the owned APIs
-// the catalog assembly renders, and the install-strategy deployment
-// OLM creates — the name the rollout wait polls and the declared pod
+// the catalog assembly renders, the install-strategy deployment OLM
+// creates — the name the rollout wait polls and the declared pod
 // template spec whose runtime inputs the rollout proof compares
-// against the live operator Deployment. Every image reference it
-// carries in a slot that runs is an exact digest reference.
+// against the live operator Deployment — and the deployment names the
+// CSV's webhook and owned-API-service definitions target, for which
+// OLM provisions certificate Secrets and injects their volumes and
+// mounts. Every image reference it carries in a slot that runs is an
+// exact digest reference.
 type Validated struct {
-	Name          string
-	Version       string
-	Images        []string
-	Deployments   []DeploymentSpec
-	OwnedCRDs     []CRD
-	RelatedImages []RelatedImage
+	Name            string
+	Version         string
+	Images          []string
+	Deployments     []DeploymentSpec
+	OwnedCRDs       []CRD
+	RelatedImages   []RelatedImage
+	CertDeployments []string
+}
+
+// NeedsCertVolumes reports whether OLM provisions certificate volumes
+// for one CSV-declared deployment: the pinned OLM appends its two
+// fixed cert volumes and mounts to every deployment its webhook or
+// owned-API-service definitions name.
+func (v Validated) NeedsCertVolumes(deployment string) bool {
+	for _, name := range v.CertDeployments {
+		if name == deployment {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateManifests finds a manifest set's single
@@ -203,13 +229,43 @@ func ValidateManifests(manifests map[string][]byte) (*Validated, error) {
 		images = append(images, ri.Image)
 	}
 
+	// The deployment names OLM provisions certificate Secrets for: the
+	// webhooks and owned API services name them, and the rollout
+	// proof's expected side models OLM's fixed cert-volume injections
+	// for exactly these. A definition naming a deployment the CSV does
+	// not declare is a broken bundle — OLM would never resolve it.
+	declared := make(map[string]bool, len(parsed.Spec.Install.Spec.Deployments))
+	for _, d := range parsed.Spec.Install.Spec.Deployments {
+		declared[d.Name] = true
+	}
+	var certDeployments []string
+	for _, wd := range parsed.Spec.WebhookDefinitions {
+		if wd.DeploymentName == "" {
+			return nil, fmt.Errorf("%s declares a webhook definition with no deploymentName — OLM would never resolve it", csvName)
+		}
+		if !declared[wd.DeploymentName] {
+			return nil, fmt.Errorf("%s declares a webhook definition targeting the deployment %q it does not declare", csvName, wd.DeploymentName)
+		}
+		certDeployments = append(certDeployments, wd.DeploymentName)
+	}
+	for _, ad := range parsed.Spec.APIServiceDefinitions.Owned {
+		if ad.DeploymentName == "" {
+			return nil, fmt.Errorf("%s declares an owned API service with no deploymentName — OLM would never resolve it", csvName)
+		}
+		if !declared[ad.DeploymentName] {
+			return nil, fmt.Errorf("%s declares an owned API service targeting the deployment %q it does not declare", csvName, ad.DeploymentName)
+		}
+		certDeployments = append(certDeployments, ad.DeploymentName)
+	}
+
 	return &Validated{
-		Name:          parsed.Metadata.Name,
-		Version:       parsed.Spec.Version,
-		Images:        images,
-		Deployments:   parsed.Spec.Install.Spec.Deployments,
-		OwnedCRDs:     parsed.Spec.CustomResourceDefinitions.Owned,
-		RelatedImages: parsed.Spec.RelatedImages,
+		Name:            parsed.Metadata.Name,
+		Version:         parsed.Spec.Version,
+		Images:          images,
+		Deployments:     parsed.Spec.Install.Spec.Deployments,
+		OwnedCRDs:       parsed.Spec.CustomResourceDefinitions.Owned,
+		RelatedImages:   parsed.Spec.RelatedImages,
+		CertDeployments: certDeployments,
 	}, nil
 }
 

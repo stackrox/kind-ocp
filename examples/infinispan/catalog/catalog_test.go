@@ -339,6 +339,29 @@ func TestValidateManifestsRefusesDriftedPins(t *testing.T) {
 			want: "own entrypoint",
 		},
 		{
+			name: "a webhook definition targets a deployment the CSV does not declare",
+			mutate: func(m map[string][]byte) {
+				mutateCSV(m, `  install:
+    strategy: deployment`, `  webhookdefinitions:
+  - deploymentName: someone-elses
+    type: MutatingAdmissionWebhook
+  install:
+    strategy: deployment`)
+			},
+			want: "targeting the deployment",
+		},
+		{
+			name: "a webhook definition carries no deploymentName",
+			mutate: func(m map[string][]byte) {
+				mutateCSV(m, `  install:
+    strategy: deployment`, `  webhookdefinitions:
+  - type: MutatingAdmissionWebhook
+  install:
+    strategy: deployment`)
+			},
+			want: "no deploymentName",
+		},
+		{
 			name: "a second deployment rides the CSV",
 			mutate: func(m map[string][]byte) {
 				mutateCSV(m, `                - name: POD_NAME

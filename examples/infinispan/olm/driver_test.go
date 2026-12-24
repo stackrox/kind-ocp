@@ -321,7 +321,7 @@ func fakeDeployment(spec catalog.DeploymentSpec, rolledOut bool) *appsv1.Deploym
 		TypeMeta:   metav1.TypeMeta{Kind: "Deployment", APIVersion: "apps/v1"},
 		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: OperatorNamespace},
 		Spec: appsv1.DeploymentSpec{
-			Template: corev1.PodTemplateSpec{Spec: servedRuntimeInputs(&spec.Spec.Template.Spec, committedCSVName)},
+			Template: corev1.PodTemplateSpec{Spec: servedRuntimeInputs(&spec.Spec.Template.Spec, assembledOnce.CSV, spec.Name)},
 		},
 	}
 	if rolledOut {
@@ -1127,6 +1127,38 @@ func TestServedRuntimeInputsCarriesExactlyTheLiveDeltas(t *testing.T) {
 			want.Containers[i].Env = append(want.Containers[i].Env,
 				corev1.EnvVar{Name: "OPERATOR_CONDITION_NAME", Value: committedCSVName})
 		}
+		if assembledOnce.CSV.NeedsCertVolumes(deployment.Name) {
+			secret := deployment.Name + "-service-cert"
+			mode := int32(420)
+			want.Volumes = append(want.Volumes,
+				corev1.Volume{
+					Name: "apiservice-cert",
+					VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
+						SecretName:  secret,
+						DefaultMode: &mode,
+						Items: []corev1.KeyToPath{
+							{Key: "tls.crt", Path: "apiserver.crt"},
+							{Key: "tls.key", Path: "apiserver.key"},
+						},
+					}},
+				},
+				corev1.Volume{
+					Name: "webhook-cert",
+					VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
+						SecretName:  secret,
+						DefaultMode: &mode,
+						Items: []corev1.KeyToPath{
+							{Key: "tls.crt", Path: "tls.crt"},
+							{Key: "tls.key", Path: "tls.key"},
+						},
+					}},
+				})
+			for i := range want.Containers {
+				want.Containers[i].VolumeMounts = append(want.Containers[i].VolumeMounts,
+					corev1.VolumeMount{Name: "apiservice-cert", MountPath: "/apiserver.local.config/certificates"},
+					corev1.VolumeMount{Name: "webhook-cert", MountPath: "/tmp/k8s-webhook-server/serving-certs"})
+			}
+		}
 		for _, containers := range [][]corev1.Container{want.Containers, want.InitContainers} {
 			for i := range containers {
 				for j := range containers[i].Env {
@@ -1136,9 +1168,9 @@ func TestServedRuntimeInputsCarriesExactlyTheLiveDeltas(t *testing.T) {
 				}
 			}
 		}
-		served := servedRuntimeInputs(&declared, committedCSVName)
+		served := servedRuntimeInputs(&declared, assembledOnce.CSV, deployment.Name)
 		if !apiequality.Semantic.DeepEqual(served, *want) {
-			t.Errorf("%s: the expected runtime inputs are not the declaration plus the live deltas — got %+v, want %+v (OLM's %s env appended after regular containers' own entries, omitted env fieldRef apiVersions defaulted to v1)",
+			t.Errorf("%s: the expected runtime inputs are not the declaration plus the live deltas — got %+v, want %+v (OLM's %s env and its two cert volumes and mounts for the webhook-bearing deployment, omitted env fieldRef apiVersions defaulted to v1)",
 				deployment.Name, served, *want, operatorConditionEnv)
 		}
 	}

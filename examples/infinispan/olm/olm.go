@@ -266,7 +266,7 @@ func install(ctx context.Context, opts Options, b budgets) error {
 		return err
 	}
 	for _, deployment := range assembled.CSV.Deployments {
-		if err := waitForOperatorDeployment(ctx, client.Clientset, deployment, assembled.CSV.Name, b.wait); err != nil {
+		if err := waitForOperatorDeployment(ctx, client.Clientset, deployment, assembled.CSV, b.wait); err != nil {
 			return fmt.Errorf("the Infinispan operator's Deployment %s did not roll out with the committed CSV's runtime inputs: %w", deployment.Name, err)
 		}
 	}

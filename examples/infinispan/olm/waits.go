@@ -203,11 +203,11 @@ const injectedInputRemedy = "; an injection that arrived through a Subscription 
 // window: the wait holds until a re-render rolls the difference away,
 // and fails at its own bound naming the field and the entry's name,
 // never the contents — a value on a live object is another manager's.
-func waitForOperatorDeployment(ctx context.Context, cs kubernetes.Interface, deployment catalog.DeploymentSpec, csvName string, timeout time.Duration) error {
+func waitForOperatorDeployment(ctx context.Context, cs kubernetes.Interface, deployment catalog.DeploymentSpec, validated catalog.Validated, timeout time.Duration) error {
 	// The expected inputs are a pure function of the committed
 	// declaration, so they are built once here: every poll compares
 	// the live Deployment against the same expectation.
-	expected := servedRuntimeInputs(&deployment.Spec.Template.Spec, csvName)
+	expected := servedRuntimeInputs(&deployment.Spec.Template.Spec, validated, deployment.Name)
 	return kube.WaitForCondition(ctx, timeout,
 		fmt.Sprintf("the %s Deployment rolling out with the committed CSV's runtime inputs", deployment.Name),
 		fmt.Sprintf("the %s Deployment did not roll out with the committed CSV's runtime inputs", deployment.Name),
@@ -323,21 +323,34 @@ func envFromName(source corev1.EnvFromSource) string {
 
 // servedRuntimeInputs returns the runtime inputs the live operator
 // Deployment carries when it is exactly what the committed CSV
-// declares: the declared pod template spec with OLM's one fixed env
-// entry appended to every container, and with the apiserver's
-// defaulting applied to the compared fields. The defaults are exactly
-// the three the live apiserver adds to this bundle's declaration — an
-// omitted env fieldRef's apiVersion, a configMap volume's defaultMode,
-// and a projected serviceAccountToken's expirationSeconds. Every other
-// defaultable field is explicit in the committed CSV or absent from
-// it, so nothing else is modeled: a field the apiserver defaults
+// declares plus OLM's own fixed additions: the OPERATOR_CONDITION_NAME
+// env appended to every container, the two certificate volumes and
+// their mounts appended for a deployment the CSV's webhook or
+// owned-API-service definitions name (the Secret OLM provisions as
+// <deployment>-service-cert), and the apiserver's defaulting applied
+// to the compared fields. The defaults are exactly the three the live
+// apiserver adds to this bundle's declaration — an omitted env
+// fieldRef's apiVersion, a configMap or secret volume's defaultMode,
+// and a projected serviceAccountToken's expirationSeconds. Every
+// other defaultable field is explicit in the committed CSV or absent
+// from it, so nothing else is modeled: a field the apiserver defaults
 // beyond the set above makes a converged deployment differ, which
 // fails the wait closed.
-func servedRuntimeInputs(declared *corev1.PodSpec, csvName string) corev1.PodSpec {
+func servedRuntimeInputs(declared *corev1.PodSpec, validated catalog.Validated, deployment string) corev1.PodSpec {
 	served := *declared.DeepCopy()
 	for i := range served.Containers {
 		served.Containers[i].Env = append(served.Containers[i].Env,
-			corev1.EnvVar{Name: operatorConditionEnv, Value: csvName})
+			corev1.EnvVar{Name: operatorConditionEnv, Value: validated.Name})
+	}
+	if validated.NeedsCertVolumes(deployment) {
+		secret := deployment + "-service-cert"
+		served.Volumes = append(served.Volumes, certVolume(secret, "apiservice-cert", "apiserver.crt", "apiserver.key"))
+		served.Volumes = append(served.Volumes, certVolume(secret, "webhook-cert", "tls.crt", "tls.key"))
+		for i := range served.Containers {
+			served.Containers[i].VolumeMounts = append(served.Containers[i].VolumeMounts,
+				corev1.VolumeMount{Name: "apiservice-cert", MountPath: "/apiserver.local.config/certificates"},
+				corev1.VolumeMount{Name: "webhook-cert", MountPath: "/tmp/k8s-webhook-server/serving-certs"})
+		}
 	}
 	for _, containers := range [][]corev1.Container{served.Containers, served.InitContainers} {
 		for i := range containers {
@@ -353,6 +366,10 @@ func servedRuntimeInputs(declared *corev1.PodSpec, csvName string) corev1.PodSpe
 			mode := int32(420)
 			cm.DefaultMode = &mode
 		}
+		if secret := served.Volumes[i].Secret; secret != nil && secret.DefaultMode == nil {
+			mode := int32(420)
+			secret.DefaultMode = &mode
+		}
 		if projected := served.Volumes[i].Projected; projected != nil {
 			for j := range projected.Sources {
 				if token := projected.Sources[j].ServiceAccountToken; token != nil && token.ExpirationSeconds == nil {
@@ -363,4 +380,22 @@ func servedRuntimeInputs(declared *corev1.PodSpec, csvName string) corev1.PodSpe
 		}
 	}
 	return served
+}
+
+// certVolume renders one of OLM's two fixed certificate volumes: the
+// deployment's certificate Secret, its tls.crt/tls.key keys mapped to
+// the paths the pinned OLM writes.
+func certVolume(secret, name, certPath, keyPath string) corev1.Volume {
+	return corev1.Volume{
+		Name: name,
+		VolumeSource: corev1.VolumeSource{
+			Secret: &corev1.SecretVolumeSource{
+				SecretName: secret,
+				Items: []corev1.KeyToPath{
+					{Key: "tls.crt", Path: certPath},
+					{Key: "tls.key", Path: keyPath},
+				},
+			},
+		},
+	}
 }
