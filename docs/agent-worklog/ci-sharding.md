@@ -3,6 +3,81 @@
 Standing design: [docs/design/ci-sharding.md](../design/ci-sharding.md)
 (§19). This file records the change events.
 
+## 2026-12-24 — core re-level after the fast-fail: the monitoring create joins shard 6 (branch core-flatten-resplit, draft PR #62)
+
+**Status:** Draft PR #62 to main — never marked ready, never merged; the
+merge turn is the orchestrator's.
+
+### What
+- Makefile: `TestCreateWithMonitoringLayer` moves `SHARD_4_TESTS` →
+  `SHARD_6_TESTS`. Shard count, targets, deadlines, budgets, and the
+  workflow unchanged.
+- The Makefile header and the stale content claims in
+  docs/design/ci-sharding.md, docs/design/ci-failure-diagnostics.md,
+  and docs/PLAN.md's CI-cadence row re-derived from the per-test
+  hosted medians of four green runs (51508119555 — nightly on main
+  d5c2e9b; 51336837252, 51325964977, 51325642381 — PR #60 heads);
+  the per-test table's shard column follows the move.
+
+### Why
+PR #60's fast-fail collapsed the indivisible LPT floor: the red
+override aborts its pool wait at the stable provenance refusal in
+125.7 s hosted median (was ~17 m), so core content fell 75.3 m →
+58.9 m (3,535 s over 61 tests; LPT bound 505 s per shard). Only
+shard 4 sat over (741.0 s, 12:21 — the critical path) and only shard
+6 far under (125.7 s), so the move direction was forced. One move
+lands the max at shard 7's 574.8 s (9:35), within 13 % of the LPT
+bound and level with the ~10 m StackRox proofs leg; each extra move
+buys ≤ 25 s of max shard, a full LPT reshuffle (~53 moves) 63 s.
+
+| shard | tests before → after | content before | content after |
+|---|---|---:|---:|
+| 1 | 3 → 3 | 546.5 s (9:07) | unchanged |
+| 2 | 4 → 4 | 557.2 s (9:17) | unchanged |
+| 3 | 5 → 5 | 456.7 s (7:37) | unchanged |
+| 4 | 32 → 31 | 741.0 s (12:21) | 448.6 s (7:29) |
+| 5 | 5 → 5 | 533.4 s (8:53) | unchanged |
+| 6 | 1 → 2 | 125.7 s (2:06) | 418.1 s (6:58) |
+| 7 | 11 → 11 | 574.8 s (9:35) | unchanged (now the slowest) |
+
+Replayed per run (durations fixed, moved with the test) the max shard
+drops 736.5→586.4 (nightly), 753.9→610.9 (pr60), 723.8→648.0 (r3),
+756.3→553.4 (r4) — worst case 648.0 s ≈ 11.8 m of wall, far under the
+30 m Go deadline.
+
+### How
+Makefile-only, no matrix or contract change — the guard reads shard
+membership through `make -n`, so a same-count reshuffle needs nothing
+else (PR #58 precedent; zero ci_contract_test.go edits).
+
+### Decisions & trade-offs
+- The monitoring create (292.39 s) over
+  `TestMachineConfigLayerWithWorkerNode` (272.79 s): the largest
+  shard-4 test (maximal relief per move), the tightest S4/S6 pair
+  (448.6/418.1, 30 s apart vs 70 s), and it preserves PR #58's
+  recorded three-way machine-config separation (shards 1/4/6).
+- Full LPT reshuffle rejected: ~53 moves for 63 s of max shard.
+- 30 m deadline and 21 m floor kept: the worst observed max after the
+  move is 11.8 m of wall.
+
+### Testing / verification
+- `go build -tags integration ./...` green; gofmt clean; `go vet ./...`
+  and `go vet -tags integration ./test/...` clean.
+- `go test -tags integration -count=1 -run 'TestCIContractHolds|
+  TestCIContractMutations' ./test/integration/...` green, tagged and
+  untagged — the holds check validates the new partition against the
+  real Makefile; all 60 mutation subtests refuse their breaks.
+- Hosted CI on the draft PR is the proof: shard 4 expected ~8.5 m of
+  wall (was 13:26–13:39), shard 6 ~8 m (was 3:17–3:52 — a ~3 m wall
+  means the move did not take), no core leg over ~12 m, battery
+  ~11 m (was 13:37–13:53).
+
+### Follow-ups
+- On the hosted run, confirm the projected walls (S4 ~8.5 m, S6 ~8 m,
+  battery ~11 m); a single test's hosted variance (the S1
+  machine-config outlier, 365.7 s in 51325964977) can push a run
+  ~1 m past them and still stay 18 m under the Go deadline.
+
 ## 2026-12-23 — the proofs job split into two one-proof legs (branch ci-proofs-split, draft PR #59)
 
 **Status:** Draft PR to main; the orchestrator holds the merge turn.
