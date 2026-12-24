@@ -75,6 +75,10 @@ func TestRunProducesACompleteReport(t *testing.T) {
 		"Strimzi catalog server image (example)",
 		"Strimzi crane (registry reader)",
 		"Strimzi bundle and CSV image digests (example)",
+		"Infinispan operator release (example)",
+		"Infinispan catalog server image (example)",
+		"Infinispan crane (registry reader)",
+		"Infinispan bundle and CSV image digests (example)",
 		"monitoring crane (registry reader)",
 		"monitoring catalog server image",
 		"monitoring Prometheus operand image",
@@ -98,7 +102,7 @@ func TestRunProducesACompleteReport(t *testing.T) {
 	// production recorded identity, and the cross-check refuses to
 	// compare a deployed pin against an unverified payload.
 	for _, want := range []string{
-		"29 entries: 12 current, 7 drifted, 0 missing, 0 not-anonymously-pullable, 1 unknown, 9 excluded",
+		"33 entries: 14 current, 8 drifted, 0 missing, 0 not-anonymously-pullable, 1 unknown, 10 excluded",
 		"status:    current — the kind ",
 		"status:    current — both pinned chart digests match",
 		"status:    current — no go-containerregistry release newer than ",
@@ -115,8 +119,8 @@ func TestRunProducesACompleteReport(t *testing.T) {
 	if strings.Contains(got, "released tag v9.9.9-rc1") || strings.Contains(got, "released tag weekly-drift") {
 		t.Error("a non-release tag name became a report entry")
 	}
-	if got := strings.Count(got, "status:    drifted\n"); got != 7 {
-		t.Errorf("the report carries %d plain drifted statuses, want 7 (OLM, the Quay pins, the tracked payload, the stackrox master-build family, the Strimzi catalog server image, and the monitoring catalog server and Prometheus operand images)", got)
+	if got := strings.Count(got, "status:    drifted\n"); got != 8 {
+		t.Errorf("the report carries %d plain drifted statuses, want 8 (OLM, the Quay pins, the tracked payload, the stackrox master-build family, the Strimzi catalog server image, the Infinispan catalog server image, and the monitoring catalog server and Prometheus operand images)", got)
 	}
 	for _, want := range []string{
 		"status:    unknown — the stable-5.0 graph's node for " + payload.TrackedVersion + " carries payload ",

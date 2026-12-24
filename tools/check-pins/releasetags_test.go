@@ -500,7 +500,7 @@ func TestRunFailsWhenAReleasedTagDigestIsMissing(t *testing.T) {
 	if !strings.Contains(got, "status:    missing — 1 of 2 pinned image digests resolve") {
 		t.Errorf("the v9.9.9 entry does not carry its missing status line; got:\n%s", firstLines(got))
 	}
-	if !strings.Contains(got, "29 entries: 11 current, 7 drifted, 1 missing, 0 not-anonymously-pullable, 1 unknown, 9 excluded") {
+	if !strings.Contains(got, "33 entries: 13 current, 8 drifted, 1 missing, 0 not-anonymously-pullable, 1 unknown, 10 excluded") {
 		t.Errorf("the summary does not count the scanned tag's missing digest; got:\n%s", firstLines(got))
 	}
 }
