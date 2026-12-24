@@ -94,13 +94,12 @@ integration-tls:
 ## integration suite, sharded across seven CI runners — every
 ## Docker-gated test except the two product proofs (the Compliance
 ## Operator fitness proof and the StackRox consumer proof), each in
-## exactly one shard: the same tests, never a weakened set. Shard 6
-## isolates TestImageOverridesRedMachineConfigOperatorCreate: its
-## designed 15-minute rollout bound makes it the indivisible long
-## pole — 17:12 of live-median content, the floor any shard count
-## pays — so it runs alone and the worst shard sits at that LPT
-## floor. The other shards balance at 8:23–12:29 of live-median
-## content. Re-balance by editing the
+## exactly one shard: the same tests, never a weakened set. The
+## shards balance at 6:58–9:35 of hosted-median content and the
+## worst is shard 7; shard 6 carries the red machine-config
+## override — its pool wait aborts fast at the stable provenance
+## refusal, 125.7 s hosted median — plus the monitoring create.
+## Re-balance by editing the
 ## SHARD_*_TESTS variables alone; new tests land in the least-loaded
 ## shard. The ci contract test expands each target through `make -n`
 ## and enforces the partition against the package's real test
@@ -110,8 +109,8 @@ integration-tls:
 ## The Go budget is the deadline that reports: it fires before the CI
 ## job's timeout-minutes (35, with headroom) and names the running
 ## test, so a red shard says what broke instead of dying to a GitHub
-## job kill. The 30 m covers the worst shard content — the red test
-## alone, 16:55–17:26 across the live runs — plus each shard's
+## job kill. The 30 m covers the worst shard content — 9:35 of
+## hosted-median content, shard 7 — plus each shard's
 ## cold-start costs (the node-image pull and re-pulled layer families
 ## its serial number never paid); the
 ## contract test refuses a deadline under the 21 m shard content
@@ -121,9 +120,9 @@ integration-tls:
 SHARD_1_TESTS := ^TestAirGapLocalInputsFullProfileCreate$$|^TestMachineConfigLayer$$|^TestAirGapCRDLocalManifestCorruptionRefused$$
 SHARD_2_TESTS := ^TestCreateCountThreeConcurrent$$|^TestCreateWithSCCAdmissionLayer$$|^TestCreateWithOLMLayer$$|^TestDeleteOutOfBandRemovalCleansRecords$$
 SHARD_3_TESTS := ^TestImageOverridesGreenServiceCAOperatorCreate$$|^TestCreateDeleteLifecycleMinimal$$|^TestCreateWithConfigOpenshiftAndNodeLabels$$|^TestInterruptedCreateReplacementRejected$$|^TestLayerFailureRetryConvergesSameInstance$$
-SHARD_4_TESTS := ^TestCreateWithMonitoringLayer$$|^TestMachineConfigLayerWithWorkerNode$$|^TestSameNameReplacementRejected$$|^TestSecondCreateWithoutCacheAndNetwork$$|^TestCreateWithOpenshiftAPICRDsLayer$$|^TestDaemonPreflightBoundedQueryFailsClosed$$|^TestSelfTestLoadBalancerLegs$$|^TestAssertRuleGroupLoadedRetriesTransientFailure$$|^TestAssertRuleGroupLoadedBoundsStalledRead$$|^TestSelfTestContractMutations$$|^TestSelfTestDiagnosticsScript$$|^TestSelfTestContractHolds$$|^TestLocalGateStaticsHolds$$|^TestCIContractHolds$$|^TestTruncateCutsAndMarks$$|^TestSummarizePodsNamesPullProblems$$|^TestSummarizePodsCannotHidePullFailures$$|^TestSummarizeEventsBoundsAndTruncates$$|^TestSelfTestVerifyConfinement$$|^TestSelfTestFalseGreenRefusal$$|^TestPlacedWorkflowResolutionPaths$$|^TestParseDockerSize$$|^TestHostDiskHeadroomAdvisory$$|^TestGateStepArraysRefusePostDeclarationWrites$$|^TestDaemonPreflightWarnsOnLowHostDisk$$|^TestDaemonPreflightWarnsOnForeignSuiteToken$$|^TestDaemonPreflightShortCircuitsOnOrphan$$|^TestDaemonPreflightOrphanRemedyRejectsUnscopedDelete$$|^TestDaemonPreflightIgnoresForeignPrefixes$$|^TestDaemonPreflightFailedVerdictNeverMutates$$|^TestDaemonHeadroomNamesVolumeRemedy$$|^TestOLMDigestMapCoversLatestReleasedTag$$
+SHARD_4_TESTS := ^TestMachineConfigLayerWithWorkerNode$$|^TestSameNameReplacementRejected$$|^TestSecondCreateWithoutCacheAndNetwork$$|^TestCreateWithOpenshiftAPICRDsLayer$$|^TestDaemonPreflightBoundedQueryFailsClosed$$|^TestSelfTestLoadBalancerLegs$$|^TestAssertRuleGroupLoadedRetriesTransientFailure$$|^TestAssertRuleGroupLoadedBoundsStalledRead$$|^TestSelfTestContractMutations$$|^TestSelfTestDiagnosticsScript$$|^TestSelfTestContractHolds$$|^TestLocalGateStaticsHolds$$|^TestCIContractHolds$$|^TestTruncateCutsAndMarks$$|^TestSummarizePodsNamesPullProblems$$|^TestSummarizePodsCannotHidePullFailures$$|^TestSummarizeEventsBoundsAndTruncates$$|^TestSelfTestVerifyConfinement$$|^TestSelfTestFalseGreenRefusal$$|^TestPlacedWorkflowResolutionPaths$$|^TestParseDockerSize$$|^TestHostDiskHeadroomAdvisory$$|^TestGateStepArraysRefusePostDeclarationWrites$$|^TestDaemonPreflightWarnsOnLowHostDisk$$|^TestDaemonPreflightWarnsOnForeignSuiteToken$$|^TestDaemonPreflightShortCircuitsOnOrphan$$|^TestDaemonPreflightOrphanRemedyRejectsUnscopedDelete$$|^TestDaemonPreflightIgnoresForeignPrefixes$$|^TestDaemonPreflightFailedVerdictNeverMutates$$|^TestDaemonHeadroomNamesVolumeRemedy$$|^TestOLMDigestMapCoversLatestReleasedTag$$
 SHARD_5_TESTS := ^TestImageOverridesGreenSidecarCreate$$|^TestCreateWithRouteShimLayer$$|^TestRouteShimWithoutPlatformObjects$$|^TestCreateWithPlatformObjectsLayer$$|^TestFailedCreateCleanupLeavesNothing$$
-SHARD_6_TESTS := ^TestImageOverridesRedMachineConfigOperatorCreate$$
+SHARD_6_TESTS := ^TestImageOverridesRedMachineConfigOperatorCreate$$|^TestCreateWithMonitoringLayer$$
 SHARD_7_TESTS := ^TestCreateDefaultCountFullProfileAndVerify$$|^TestServiceCALayer$$|^TestDeleteOverACorruptCacheHandsKindAScratchPath$$|^TestCreateWithDuplicatedWatchedNamespaces$$|^TestDaemonPreflightWedgedStoreQueryWarnsOnly$$|^TestFailureDiagnosticsBoundsAndOrder$$|^TestAirGapOLMLocalManifestCorruptionRefused$$|^TestAssertRuleGroupLoadedDeadlineNamesReadError$$|^TestAssertRuleGroupLoadedDeadlineNamesLoadedGroups$$|^TestCIContractMutations$$|^TestLocalGateStaticsMutations$$
 integration-core-1:
 	$(GO) test -tags integration -count=1 -v -timeout 30m -run '$(SHARD_1_TESTS)' ./test/integration/...
