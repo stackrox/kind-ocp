@@ -29,8 +29,8 @@ per-test `--- PASS` durations, summed per shard. The suite is serial
 reconciles with the run's `ok` line, and the gap to the job wall is
 the tagged binary's compile plus checkout and setup. The current
 balance is measured on the live-fixture per-test medians across runs
-51211725021, 51230750049, and 51245887160: 61 core tests, 75.3 m of
-content.
+51508119555, 51336837252, 51325964977, and 51325642381: 61 core
+tests, 58.9 m of content.
 
 One caveat the serial numbers carry: each shard's daemon starts cold
 and pays costs its serial number does not include — the node-image
@@ -44,13 +44,10 @@ live-era spreads run wider (the ordinary machine-config test:
 
 ## The balance: seven shards
 
-The red machine-config override test runs alone in shard 6; its pool
-wait aborts at the stable provenance refusal, so its content is
-create-to-refusal plus cleanup — 204.75 s locally, 109.01 s warm. The
-other shards balance at 8:23–12:29 of hosted-median content, and the
-slowest is shard 4. The split reflects the pre-fast-fail LPT floor
-(1032 s, indivisible), so the shape is stale: re-balance from a fresh
-hosted run's `-v` log (the rule below) before acting on the gap.
+The red machine-config override test's pool wait aborts fast at the
+stable provenance refusal — 125.7 s hosted median — so it runs beside
+the monitoring create in shard 6. The shards balance at 6:58–9:35 of
+hosted-median content, and the slowest is shard 7.
 
 Re-balance the same way from a fresh hosted run's `-v` log whenever
 tests are added: edit the shard variables (below), nothing else; new
@@ -59,15 +56,15 @@ TestOLMDigestMapCoversLatestReleasedTag carries no measured duration
 (a network-bound release-side guard, no Docker); it lands in the
 least-loaded shard.
 
-| shard | tests | live-median content |
+| shard | tests | hosted-median content |
 |---|---:|---:|
-| 1 | 3 | 8:49 |
-| 2 | 4 | 9:09 |
-| 3 | 5 | 8:23 |
-| 4 | 32 | 12:29 |
-| 5 | 5 | 9:06 |
-| 6 | 1 | 3:25 local (fast-fail) |
-| 7 | 11 | 10:09 |
+| 1 | 3 | 9:07 |
+| 2 | 4 | 9:17 |
+| 3 | 5 | 7:37 |
+| 4 | 31 | 7:29 |
+| 5 | 5 | 8:53 |
+| 6 | 2 | 6:58 |
+| 7 | 11 | 9:35 |
 
 Shard 4's test count is large because LPT heaped the zero-cost
 diagnostics tests onto the least-loaded leg of the 4→7 split. Union of
@@ -211,9 +208,7 @@ test.
 | integration-proofs-2 (worker) | `make integration-proofs-2` | 150m | 155 |
 | the wrappers (×3) | verdict step, no go test | — | 5 |
 
-Per shard, modeled content is 8:23–12:29 of hosted-median content
-plus shard 6's locally measured 204.75 s (the live runs whose medians
-the other shards use, 16:55–17:26 on shard 6, predate the fast-fail).
+Per shard, modeled content is 6:58–9:35 of hosted-median content.
 The 30 m Go
 deadline covers all of that plus the cold-start allowance (the ~1 m
 node-image pull every shard makes plus up to 3 m of re-pulled layer
@@ -239,13 +234,13 @@ each. Two overlapping batteries peak at 22 — above the hosted
 standard-job concurrency of 20, so an overlap queues two legs — and a
 third queues. The nightly (04:17 UTC) rarely overlaps a human's PR.
 
-The slowest shard is shard 4: 12:29 of content plus ~1.2 m of job
+The slowest shard is shard 7: 9:35 of content plus ~1.2 m of job
 overhead (checkout, setup-go, compile, teardown) and the cold-start
-allowance, projected ~14 m of wall; the other shards carry 8:23–12:29,
-and shard 6's red test is 204.75 s locally. The proofs
+allowance, projected ~10.5 m of wall; the other shards carry 6:58–9:17.
+The proofs
 legs run beside them (~7 m and ~10 m expected; the StackRox
 leg's worst live run, 953.45 s, is ~17 m of wall), so the battery's
-wall is set by shard 4 and the StackRox proof leg's worst case. These
+wall is set by shard 7 and the StackRox proof leg's worst case. These
 are estimates over measured content; a
 single test's hosted variance can move a run past them — run 50895051255
 took 19 m on one shard and 25 m 08 s on the battery, run 50900401300
@@ -357,8 +352,8 @@ and a force-cancelled run must leave merging blocked.
 tests; `50580021703 (s)` is the 2026-12-20 nightly (54 tests — `—`
 marks the six it predates). Both predate the live fixtures: the red
 machine-config override's rows record its dead-fixture plan-time
-refusal; live, its pool wait aborts at the stable provenance refusal
-— 204.75 s locally, hosted median pending the re-split. Shard 4's
+refusal; live, its pool wait aborts fast at the stable provenance
+refusal — 125.7 s hosted median. Shard 4's
 zero-cost rows are the
 untagged contract and diagnostics tests lint-unit also runs. The two
 product proofs run one per proofs leg.
@@ -368,7 +363,7 @@ product proofs run one per proofs leg.
 | `TestAirGapLocalInputsFullProfileCreate` | 459.59 | — | 1 |
 | `TestCreateCountThreeConcurrent` | 372.67 | 386.38 | 2 |
 | `TestImageOverridesGreenServiceCAOperatorCreate` | 306.18 | 276.06 | 3 |
-| `TestCreateWithMonitoringLayer` | 294.98 | 294.78 | 4 |
+| `TestCreateWithMonitoringLayer` | 294.98 | 294.78 | 6 |
 | `TestImageOverridesGreenSidecarCreate` | 262.50 | 266.32 | 5 |
 | `TestMachineConfigLayerWithWorkerNode` | 243.58 | 223.09 | 4 |
 | `TestCreateDefaultCountFullProfileAndVerify` | 243.19 | 267.00 | 7 |
