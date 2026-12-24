@@ -15,7 +15,7 @@
 // internal/state, internal/fscheck, internal/layers/openshiftapicrds,
 // internal/provider/kind, internal/verify/stackrox, kindocp,
 // test/publicapi, examples/stackrox, examples/strimzi,
-// examples/strimzi/proof) call
+// examples/strimzi/proof, examples/infinispan) call
 // it from their TestMain.
 package testscratch
 

@@ -77,7 +77,8 @@ binary carries its tag's defaults, which can lag this checkout's.
 The [air-gapped quickstart](airgap.md) carries a digest inventory of
 its own; every pin bump updates that table too. The example recipes'
 pins are documented where they live:
-[Strimzi](../examples/strimzi#pins-and-determinism) and
+[Strimzi](../examples/strimzi#pins-and-determinism),
+[Infinispan](../examples/infinispan#pins-and-determinism), and
 [StackRox](../examples/stackrox#pins-and-determinism).
 
 ## Bump steps the report does not cover
@@ -127,6 +128,12 @@ bump"); the bullets below are that procedure's per-layer detail.
   `make pin-strimzi-catalog` — the regeneration command does not
   check the assembled size, and the catalog's assembly fails a
   stream that does not fit its ConfigMap's 1MiB bound.
+- **Infinispan catalog (example)**: run `make test` after
+  `make pin-infinispan-catalog` — the Strimzi size rule verbatim
+  (the assembly fails a stream that does not fit its ConfigMap's
+  1MiB bound), and the tool additionally re-resolves the two
+  floating tags the rewrite table records; a tag that moved under
+  its pin is a refusal naming it.
 - **StackRox master-build family (consumer proof)**: the pins live in
   `internal/verify/stackrox/pins.go` — one family tag naming one
   stackrox master commit, with the manifest-list digests it resolves
