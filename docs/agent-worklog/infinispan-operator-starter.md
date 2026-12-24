@@ -83,11 +83,21 @@ Verified live on a throwaway full-profile cluster (evidence:
   scenarios, gate refusals, wait readers, TLS-endpoint proof cases,
   and the check-pins inventory/report/report-count pins (33 entries).
 - Live run of the finished recipe recorded in
-  /tmp/opencode/infinispan-example/live-run.log (this worklog's
-  commit message carries the excerpt); `make pin-infinispan-catalog`
-  re-run byte-identical; no integration CI leg — the Strimzi
+  /tmp/opencode/infinispan-example/live-run.log: create 16:23:55 →
+  proof 16:30:2x (full-profile create ~4.5 m, OLM install ~35 s
+  including the catalog pod, workload + proof ~1.5 m). The converging
+  re-run re-proved the endpoint in ~75 s
+  (live-run-converge.log). No integration CI leg — the Strimzi
   example's precedent (unit tests only; the live run is the
   evidence).
+- The first live run caught a real model gap: the rollout wait held
+  because OLM v0.46.0 appends two certificate volumes and mounts
+  (apiservice-cert, webhook-cert, the Secret
+  `<deployment>-service-cert`) to every deployment the CSV's webhook
+  definitions name — AddDefaultCertVolumeAndVolumeMounts in OLM's
+  install/certresources.go, read at the pin. The model now carries
+  them, the validator exposes the cert-targeted deployment names, and
+  the hermetic expectation is written independently as before.
 
 ### Decisions & trade-offs
 - The workload lands in `default` because that is what the
