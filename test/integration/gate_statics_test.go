@@ -218,8 +218,10 @@ func gateStepArrayWrites(harnessLib bool, body string) []string {
 // reference steps.scope / steps.clusters, so the ids are part of the
 // wiring.
 var gateStepIDs = map[string]string{
-	"create/Resolve the scope":        "scope",
-	"create/Emit the clusters output": "clusters",
+	"create/Resolve the scope":               "scope",
+	"create/Emit the clusters output":        "clusters",
+	"create/Try the kind-ocp release binary": "binary",
+	"delete/Try the kind-ocp release binary": "binary",
 }
 
 // gateStepEnv transcribes expected_step_env: the exact env mapping
@@ -232,7 +234,6 @@ var gateStepEnv = map[string][]string{
 		"INPUT_CONFIG=${{ inputs.config }}",
 		"INPUT_KIND_OCP_VERSION=${{ inputs.kind_ocp_version }}",
 		"INPUT_GO_VERSION=${{ inputs.go_version }}",
-		"INPUT_USE_RELEASE_BINARY=${{ inputs.use_release_binary }}",
 		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
 		"ACTION_VERSION_FILE=${{ github.action_path }}/../../../VERSION",
 	},
@@ -240,12 +241,15 @@ var gateStepEnv = map[string][]string{
 		"INPUT_PREFIX=${{ inputs.prefix }}",
 		"INPUT_STATE_ROOT=${{ inputs.state_root }}",
 	},
-	"create/Install kind-ocp": {
+	"create/Try the kind-ocp release binary": {
 		"INPUT_KIND_OCP_VERSION=${{ inputs.kind_ocp_version }}",
-		"INPUT_USE_RELEASE_BINARY=${{ inputs.use_release_binary }}",
 		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
 		"ACTION_VERSION_FILE=${{ github.action_path }}/../../../VERSION",
 		"ACTION_INSTALLER=${{ github.action_path }}/../../../install.sh",
+	},
+	"create/Install kind-ocp": {
+		"SOURCE_VERSION=${{ steps.binary.outputs.source_version }}",
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
 	},
 	"create/Create the clusters": {
 		"INPUT_COUNT=${{ inputs.count }}",
@@ -288,16 +292,18 @@ var gateStepEnv = map[string][]string{
 		"INPUT_STATE_ROOT=${{ inputs.state_root }}",
 		"INPUT_KIND_OCP_VERSION=${{ inputs.kind_ocp_version }}",
 		"INPUT_GO_VERSION=${{ inputs.go_version }}",
-		"INPUT_USE_RELEASE_BINARY=${{ inputs.use_release_binary }}",
 		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
 		"ACTION_VERSION_FILE=${{ github.action_path }}/../../../VERSION",
 	},
-	"delete/Install kind-ocp": {
+	"delete/Try the kind-ocp release binary": {
 		"INPUT_KIND_OCP_VERSION=${{ inputs.kind_ocp_version }}",
-		"INPUT_USE_RELEASE_BINARY=${{ inputs.use_release_binary }}",
 		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
 		"ACTION_VERSION_FILE=${{ github.action_path }}/../../../VERSION",
 		"ACTION_INSTALLER=${{ github.action_path }}/../../../install.sh",
+	},
+	"delete/Install kind-ocp": {
+		"SOURCE_VERSION=${{ steps.binary.outputs.source_version }}",
+		"ACTION_LIB=${{ github.action_path }}/../lib.sh",
 	},
 	"delete/Delete the clusters": {
 		"INPUT_PREFIX=${{ inputs.prefix }}",
@@ -601,43 +607,27 @@ func checkGateStatics(bodies map[gateFileKey]string) []string {
 		}
 		shape := shapes[i]
 		yml := path(af.key)
-		// The default must be the YAML string 'false': the node tag
-		// refuses the boolean spelling, which a plain string field
-		// would decode to the same text.
-		if n := shape.Inputs["use_release_binary"].Default; n.Tag != "!!str" || n.Value != "false" {
-			addf("%s: use_release_binary must default to the string 'false', got %s", yml, gateYAMLScalar(n))
+		if _, ok := shape.Inputs["use_release_binary"]; ok {
+			addf("%s: use_release_binary must not be a declared input", yml)
 		}
-		// Exactly one Set up Go step, carrying this gate: every step
-		// of that name contributes its if to the compare, so a second
-		// such step fails it whatever its gate reads.
+		binaryIndex, setupIndex, installIndex := -1, -1, -1
 		var setupIfs []string
-		for _, step := range shape.Runs.Steps {
-			if step.Name == "Set up Go" {
+		for i, step := range shape.Runs.Steps {
+			switch step.Name {
+			case "Try the kind-ocp release binary":
+				binaryIndex = i
+			case "Set up Go":
+				setupIndex = i
 				setupIfs = append(setupIfs, step.If.Value)
+			case "Install kind-ocp":
+				installIndex = i
 			}
 		}
-		if got := strings.Join(setupIfs, "\n"); got != "inputs.use_release_binary != 'true'" {
-			addf("%s: setup-go must run only when release-binary installation is not selected, got '%s'", yml, got)
+		if got := strings.Join(setupIfs, "\n"); got != "steps.binary.outputs.source_version != ''" {
+			addf("%s: setup-go must run only for source fallback, got '%s'", yml, got)
 		}
-		// Shape only: the executable branch contract (which installer
-		// runs, and what a checksum failure does) is the smoke
-		// scenario's install probe, which stays live.
-		var installRun string
-		for _, step := range shape.Runs.Steps {
-			if step.Name == "Install kind-ocp" && step.Run != nil {
-				installRun = *step.Run
-			}
-		}
-		for _, want := range []string{
-			`if [ "${INPUT_USE_RELEASE_BINARY:-false}" = true ]; then`,
-			`ko_run_tool sh "${ACTION_INSTALLER:?ACTION_INSTALLER is not set}"`,
-			`kind_ocp_version="$(ko_resolve_version kind_ocp_version "${INPUT_KIND_OCP_VERSION:-}" "${ACTION_VERSION_FILE:?ACTION_VERSION_FILE is not set}")"`,
-			`--version "$kind_ocp_version"`,
-			`ko_run_tool env GOBIN="$install_dir" go install`,
-		} {
-			if !strings.Contains(installRun, want) {
-				addf("%s: the install step must carry the recorded branch-contract line %q", yml, want)
-			}
+		if binaryIndex < 0 || setupIndex <= binaryIndex || installIndex <= setupIndex {
+			addf("%s: setup-go must run between the binary attempt and the final install step", yml)
 		}
 		// The single-source invariant: kind_ocp_version declares no
 		// YAML default; the input stays (the explicit override).
@@ -852,17 +842,15 @@ var gateStaticsMutations = []struct {
 	{name: "a start step's env drops ACTION_LIB", file: gateStartYML, from: "        INPUT_CLUSTERS_FILE: ${{ inputs.clusters_file }}\n        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n      shell: bash\n", to: "        INPUT_CLUSTERS_FILE: ${{ inputs.clusters_file }}\n      shell: bash\n", want: "env mapping differs from the gate's recorded expectation"},
 	{name: "a delete step's env drops ACTION_VERSION_FILE", file: gateDeleteYML, from: "        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n        ACTION_VERSION_FILE: ${{ github.action_path }}/../../../VERSION\n      shell: bash\n      run: |\n        set -euo pipefail\n        source \"${ACTION_LIB:?ACTION_LIB is not set}\"\n        # The single validation point, ahead of every tool and\n", to: "        ACTION_LIB: ${{ github.action_path }}/../lib.sh\n      shell: bash\n      run: |\n        set -euo pipefail\n        source \"${ACTION_LIB:?ACTION_LIB is not set}\"\n        # The single validation point, ahead of every tool and\n", want: "env mapping differs from the gate's recorded expectation"},
 	{name: "the count input removed while its env wiring stays", file: gateCreateYML, from: "  count:\n    description: >-\n      Number of clusters to create. Default 2, pinned here so the\n      action's behavior does not follow the kind-ocp release's\n      built-in default (1 since v0.2.1); set it to change the count.\n    default: '2'\n", to: "", want: "maps a value from inputs.count, which is not a declared input"},
-	{name: "a run script references an unmapped INPUT_* variable", file: gateCreateYML, from: `ko_require_boolean use_release_binary "${INPUT_USE_RELEASE_BINARY:-false}"`, to: `ko_require_boolean use_release_binary "${INPUT_USE_RELEASE_BINARY:-false}"
+	{name: "a run script references an unmapped INPUT_* variable", file: gateCreateYML, from: `ko_try_release_binary`, to: `ko_try_release_binary
         echo "${INPUT_BOGUS:-}"`, want: "references $INPUT_BOGUS"},
 	{name: "the create outputs section loses an output", file: gateCreateYML, from: "  clusters_file:\n    description: >-\n      Path to the same single-line clusters JSON under RUNNER_TEMP.\n      Use this output with companion actions so raw JSON does not appear\n      in runner-visible with: or env: values.\n    value: ${{ steps.clusters.outputs.clusters_file }}\n", to: "", want: "the outputs section differs from the gate's recorded expectation"},
 	{name: "the delete action declares an output", file: gateDeleteYML, from: "runs:\n  using: composite\n", to: "outputs:\n  stray:\n    description: stray\n    value: x\nruns:\n  using: composite\n", want: "the outputs section differs from the gate's recorded expectation"},
-	{name: "use_release_binary defaults to true", file: gateCreateYML, from: "  use_release_binary:\n    description: >-\n      Install the checksum-verified binary attached to kind_ocp_version\n      instead of building that release from source with go install.\n      Defaults to false.\n    default: 'false'\n", to: "  use_release_binary:\n    description: >-\n      Install the checksum-verified binary attached to kind_ocp_version\n      instead of building that release from source with go install.\n      Defaults to false.\n    default: 'true'\n", want: "use_release_binary must default to the string 'false'"},
-	{name: "use_release_binary's default loses its quotes", file: gateCreateYML, from: "    default: 'false'\n", to: "    default: false\n", want: "use_release_binary must default to the string 'false'"},
-	{name: "setup-go loses its release-binary gate", file: gateCreateYML, from: "    - name: Set up Go\n      if: inputs.use_release_binary != 'true'\n", to: "    - name: Set up Go\n", want: "setup-go must run only when release-binary installation is not selected"},
-	{name: "a second Set up Go step runs under always()", file: gateCreateYML, from: "    - name: Set up Go\n      if: inputs.use_release_binary != 'true'\n", to: "    - name: Set up Go\n      if: always()\n    - name: Set up Go\n      if: inputs.use_release_binary != 'true'\n", want: "setup-go must run only when release-binary installation is not selected"},
-	{name: "the install step loses its opt-in branch", file: gateCreateYML, from: `if [ "${INPUT_USE_RELEASE_BINARY:-false}" = true ]; then`, to: `if [ "${INPUT_USE_RELEASE_BINARY:-false}" = maybe ]; then`, want: "the install step must carry the recorded branch-contract line"},
+	{name: "use_release_binary returns as an input", file: gateCreateYML, from: "inputs:\n", to: "inputs:\n  use_release_binary:\n    default: 'false'\n", want: "use_release_binary must not be a declared input"},
+	{name: "setup-go loses its source fallback gate", file: gateCreateYML, from: "    - name: Set up Go\n      if: steps.binary.outputs.source_version != ''\n", to: "    - name: Set up Go\n", want: "setup-go must run only for source fallback"},
+	{name: "a second Set up Go step runs under always()", file: gateCreateYML, from: "    - name: Set up Go\n      if: steps.binary.outputs.source_version != ''\n", to: "    - name: Set up Go\n      if: always()\n    - name: Set up Go\n      if: steps.binary.outputs.source_version != ''\n", want: "setup-go must run only for source fallback"},
 	{name: "kind_ocp_version gains a YAML default", file: gateCreateYML, from: "      the `uses:` ref's own tree decides which kind-ocp runs; unset\n      and empty are indistinguishable on a runner, so both resolve\n      the file (a missing, blank, or multiline file is a refusal,\n      never a fallback to the newest release). An explicit value\n      overrides the file and must be a single token of letters,\n      digits, and . _ ~ ^ + < > / = - that is also one URL path:\n      no '.', '..', or empty path segments (CR/LF and every\n      workflow-command byte refused).\n  go_version:\n", to: "      the `uses:` ref's own tree decides which kind-ocp runs; unset\n      and empty are indistinguishable on a runner, so both resolve\n      the file (a missing, blank, or multiline file is a refusal,\n      never a fallback to the newest release). An explicit value\n      overrides the file and must be a single token of letters,\n      digits, and . _ ~ ^ + < > / = - that is also one URL path:\n      no '.', '..', or empty path segments (CR/LF and every\n      workflow-command byte refused).\n    default: 'v0.5.2'\n  go_version:\n", want: "the kind_ocp_version input must declare no default"},
-	{name: "the kind_ocp_version input removed", file: gateCreateYML, from: "  kind_ocp_version:\n    description: >-\n      Released kind-ocp version installed from source by default, or\n      from its verified release asset when use_release_binary is true.\n      Empty resolves the VERSION file bundled with this action's\n      repository root — the single source the release tags ship, so\n      the `uses:` ref's own tree decides which kind-ocp runs; unset\n      and empty are indistinguishable on a runner, so both resolve\n      the file (a missing, blank, or multiline file is a refusal,\n      never a fallback to the newest release). An explicit value\n      overrides the file and must be a single token of letters,\n      digits, and . _ ~ ^ + < > / = - that is also one URL path:\n      no '.', '..', or empty path segments (CR/LF and every\n      workflow-command byte refused).\n  go_version:\n", to: "  go_version:\n", want: "the kind_ocp_version input is missing"},
+	{name: "the kind_ocp_version input removed", file: gateCreateYML, from: "  kind_ocp_version:\n    description: >-\n      kind-ocp version installed from its verified release binary\n      when available, otherwise built from source.\n      Empty resolves the VERSION file bundled with this action's\n      repository root — the single source the release tags ship, so\n      the `uses:` ref's own tree decides which kind-ocp runs; unset\n      and empty are indistinguishable on a runner, so both resolve\n      the file (a missing, blank, or multiline file is a refusal,\n      never a fallback to the newest release). An explicit value\n      overrides the file and must be a single token of letters,\n      digits, and . _ ~ ^ + < > / = - that is also one URL path:\n      no '.', '..', or empty path segments (CR/LF and every\n      workflow-command byte refused).\n  go_version:\n", to: "  go_version:\n", want: "the kind_ocp_version input is missing"},
 }
 
 func TestLocalGateStaticsMutations(t *testing.T) {

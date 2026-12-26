@@ -30,16 +30,10 @@ jobs:
     steps:
       - name: Create the kind-ocp clusters
         id: kindocp
-        # The pinned v0.5.1 tree predates the VERSION file, so the
-        # manifest's static kind_ocp_version default (v0.5.1)
-        # decides which kind-ocp runs. A published ref whose tree
-        # bundles the VERSION file resolves its own file.
-        # kind_ocp_version overrides either mechanism.
-        uses: stackrox/kind-ocp/.github/actions/create@v0.5.1
+        uses: stackrox/kind-ocp/.github/actions/create@v0.5.3
         with:
           count: '2'
           profile: full
-          use_release_binary: 'true'
       - name: Consume the clusters
         env:
           CLUSTERS_FILE: ${{ steps.kindocp.outputs.clusters_file }}
@@ -113,75 +107,33 @@ jobs:
           done <<<"$entries"
       - name: Delete the clusters
         if: always() && steps.kindocp.outputs.prefix != ''
-        uses: stackrox/kind-ocp/.github/actions/delete@v0.5.1
+        uses: stackrox/kind-ocp/.github/actions/delete@v0.5.3
         with:
           prefix: ${{ steps.kindocp.outputs.prefix }}
           state_root: ${{ steps.kindocp.outputs.state_root }}
-          use_release_binary: 'true'
 ```
 
 ## The tested-together pair
 
 The [action self-test](../.github/workflows/action-self-test.yaml)
-is the hosted proof of this pair, and it fixes what runs with what.
-It invokes the actions from its own checkout
-(`uses: ./.github/actions/create`), never a released action ref:
-the nightly schedule runs the default branch's HEAD, a dispatch
-runs the selected ref. Both the create and the delete step set
-`use_release_binary: 'true'` and leave `kind_ocp_version` unset,
-so each action resolves the checkout's bundled VERSION file and
-installs the checksum-verified binary that file names instead of
-building it from source. The tested-together pair is therefore:
-the action code at the checkout commit, plus the release binary
-its VERSION file names through the release-binary install path.
-The example above matches that install mode but pins a released
-ref rather than a checkout: v0.5.1's tree predates the VERSION
-file, so its static default names the same release the pinned ref
-installs. A published ref that bundles the VERSION file resolves
-its own file under the same omitted input. The self-test never
-exercises the example's fixed ref, its remote `uses:` invocation,
-or its consume and diagnostics scripts. Main HEAD's VERSION always names a published
-release — the ordering lives in [docs/maintenance.md](maintenance.md),
-"Cutting a release" — so the nightly's default-resolved pair never
-reaches for an unpublished tag. That install mode also keeps
-setup-go — and its
-job-wide Go problem matcher — out of both actions; a matcher's
-regexp would match even the sanitized `diag| `-prefixed lines,
-letting cluster-influenced probe errors forge annotations. The
-default source install has hosted proof too:
-until the input landed, the nightly ran the same `v0.4.4`-tag
-action code with a source-built `v0.4.4` CLI (run 50039723929,
-2026-12-17, HEAD `f33e0e6`) — with the same blind spots.
+runs the actions from its checkout and leaves `kind_ocp_version` unset.
+The default branch's [VERSION](../VERSION) names a published release,
+so the nightly normally exercises the binary path. The example above
+pins v0.5.3, whose actions build from source by default.
+Automatic binary selection applies only to action refs that include it.
 
 ## Caveats
 
-- By default — `kind_ocp_version` unset or empty, which are
-  indistinguishable on a runner — the actions resolve the VERSION
-  file bundled with the action's repository root and build that tag
-  from source with `go install`. Set `kind_ocp_version` to override
-  the file. Refs whose trees predate the file (every release tag
-  through v0.5.1) keep their static default instead — v0.5.1's tree
-  defaults to v0.5.1, the last static default, and older tags
-  lagged — with the same override. Set
-  `use_release_binary: 'true'` in both
-  create and delete to use the binary attached to that exact release
-  instead. The optional path reuses the repository's `install.sh`:
-  it selects the runner's OS and architecture, verifies the binary
-  against that release's `SHA256SUMS`, and fails without falling back
-  to source installation if download or verification fails. It
-  supports Linux and macOS on amd64 and arm64. `go_version` is used
-  only by the default source-install path, but it is validated in
-  both modes. The input must come from an action ref that itself
-  includes it: reference a commit or release tag carrying
-  `use_release_binary` (any tag from v0.5.0 on). Pinning
-  `kind_ocp_version` alone is not enough on its own with an older
-  ref — the v0.4.x action manifests predate the
-  input: `uses: …@v0.4.4` does not support it, the runner logs an
-  `Unexpected input(s)` warning and continues, and the action
-  still builds from source. In both modes the resolved kind-ocp
-  version — the input when set, else the ref's bundled VERSION
-  file, else the ref's static default — decides which kind-ocp
-  runs.
+- `kind_ocp_version` overrides the VERSION file bundled with the action.
+  Leave it unset in both actions or pin the same release tag or commit
+  SHA in both.
+- The actions install the published binary for that version and platform
+  after verifying it against the release's `SHA256SUMS`. Binaries are
+  published for Linux and macOS on amd64 and arm64. If no binary exists,
+  the actions set up Go and build the same version with `go install`.
+  The source build requires a full release tag or full commit SHA.
+  Download and verification failures stop the action. `go_version`
+  selects the fallback toolchain and defaults to `1.27.4`.
 - `count` and `profile` are passed as flags only when non-empty.
   `count` defaults to `2` in the action, so a config file governs it
   only when the caller sets the input empty. `profile` defaults
@@ -196,11 +148,6 @@ action code with a source-built `v0.4.4` CLI (run 50039723929,
 - Create, the consumers, and delete must run in one job: hosted
   jobs do not share the runner's Docker daemon or local kubeconfig
   files.
-- Leave `kind_ocp_version` unset in both create and delete and the
-  pair stays aligned — both resolve the same bundled VERSION file;
-  when you set it, set it in both. On
-  the release-binary path `go_version` is unused (setup-go is
-  gated out) but still token-validated, defaulting to `1.27.4`.
 - Ephemeral GitHub-hosted runners only. A name prefix is not
   isolation on a shared Docker daemon; two jobs on one self-hosted
   runner can collide.
@@ -223,15 +170,14 @@ the provider.
       - name: Start the load balancer provider
         if: steps.kindocp.outputs.clusters_file != ''
         # the same release tag as the create/delete steps above;
-        # v0.4.4 predates these actions
-        uses: stackrox/kind-ocp/.github/actions/start-load-balancer@v0.5.1
+        uses: stackrox/kind-ocp/.github/actions/start-load-balancer@v0.5.3
         with:
           clusters_file: ${{ steps.kindocp.outputs.clusters_file }}
       # ... consumer steps that create or exercise LoadBalancer
       # Services ...
       - name: Stop the load balancer provider
         if: always()
-        uses: stackrox/kind-ocp/.github/actions/stop-load-balancer@v0.5.1
+        uses: stackrox/kind-ocp/.github/actions/stop-load-balancer@v0.5.3
       # the delete step from the example above, also under
       # if: always(), comes AFTER the stop step
 ```
@@ -334,7 +280,7 @@ Caveats:
   cluster the provider watches.
 - The `start-load-balancer` and `stop-load-balancer` actions exist
   from the v0.5.0 release tag on; the example above pins the same
-  v0.5.1 ref as the create/delete example.
+  ref as the create/delete example.
 
 ## Ownership and support
 

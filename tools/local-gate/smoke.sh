@@ -221,8 +221,7 @@ line2" || rc=$?
     "INPUT_CONFIG=cfg-missing
 ::set-output::prefix=pwned" \
     "INPUT_KIND_OCP_VERSION=$(declared_default "$create_yml" kind_ocp_version)" \
-    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$create_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" || rc=$?
   [ "$rc" -ne 0 ] || die "a config containing a newline was accepted"
   grep -q 'config must be a single line' "$tw/logs/"*cfg*Validate*.log \
     || die "the validation step failed without the expected config refusal (see $tw/logs)"
@@ -243,8 +242,7 @@ line2" || rc=$?
     "INPUT_CONFIG=" \
     "INPUT_KIND_OCP_VERSION=v0.1.1
 ::set-output::prefix=pwned" \
-    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$create_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" || rc=$?
   [ "$rc" -ne 0 ] || die "a kind_ocp_version containing a newline was accepted"
   grep -q 'kind_ocp_version may contain only' "$tw/logs/"*ver*Validate*.log \
     || die "the validation step failed without the expected kind_ocp_version refusal (see $tw/logs)"
@@ -255,8 +253,7 @@ line2" || rc=$?
   run_step create "Validate the inputs" "$tw" "-gover" \
     "INPUT_CONFIG=" \
     "INPUT_KIND_OCP_VERSION=$(declared_default "$create_yml" kind_ocp_version)" \
-    "INPUT_GO_VERSION=1.27.4 ##[set-output name=pwned]x" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$create_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=1.27.4 ##[set-output name=pwned]x" || rc=$?
   [ "$rc" -ne 0 ] || die "a go_version carrying the legacy workflow-command introducer was accepted"
   grep -q 'go_version may contain only' "$tw/logs/"*gover*Validate*.log \
     || die "the validation step failed without the expected go_version refusal (see $tw/logs)"
@@ -267,7 +264,7 @@ line2" || rc=$?
 
   # 8b. Negative: a kind_ocp_version that is a safe token but not one
   #     URL path (the token charset allows '/') is refused — the
-  #     opt-in install path interpolates the tag into install.sh's
+  #     binary installer interpolates the tag into install.sh's
   #     download URL, so traversal or empty segments would address a
   #     different path than the tag names. Fixed message, never the
   #     raw value.
@@ -275,8 +272,7 @@ line2" || rc=$?
   run_step create "Validate the inputs" "$tw" "-tagshape" \
     "INPUT_CONFIG=" \
     "INPUT_KIND_OCP_VERSION=v0.4.4/../../evil" \
-    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$create_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" || rc=$?
   [ "$rc" -ne 0 ] || die "a kind_ocp_version carrying path traversal was accepted"
   grep -q 'kind_ocp_version must be a release tag' "$tw/logs/"*tagshape*Validate*.log \
     || die "the validation step failed without the expected release-tag refusal (see $tw/logs)"
@@ -300,8 +296,7 @@ line2" || rc=$?
   GATE_ACTION_VERSION_FILE="$vw/no-such-VERSION"
   run_step create "Validate the inputs" "$vw" "-verfile-missing" \
     "INPUT_CONFIG=" "INPUT_KIND_OCP_VERSION=" \
-    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$create_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" || rc=$?
   unset GATE_ACTION_VERSION_FILE
   [ "$rc" -ne 0 ] || die "the validation step accepted an empty kind_ocp_version with no readable VERSION file"
   grep -q 'the VERSION file bundled with this action is missing or unreadable' "$vw/logs/"*verfile-missing*Validate*.log \
@@ -311,8 +306,7 @@ line2" || rc=$?
   GATE_ACTION_VERSION_FILE="$vw/VERSION"
   run_step create "Validate the inputs" "$vw" "-verfile-multi" \
     "INPUT_CONFIG=" "INPUT_KIND_OCP_VERSION=" \
-    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$create_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" || rc=$?
   unset GATE_ACTION_VERSION_FILE
   [ "$rc" -ne 0 ] || die "a multiline VERSION file was accepted"
   grep -q 'the VERSION file bundled with this action must carry exactly one release tag' "$vw/logs/"*verfile-multi*Validate*.log \
@@ -325,8 +319,7 @@ line2" || rc=$?
   GATE_ACTION_VERSION_FILE="$vw/VERSION"
   run_step create "Validate the inputs" "$vw" "-verfile-blank" \
     "INPUT_CONFIG=" "INPUT_KIND_OCP_VERSION=" \
-    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$create_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" || rc=$?
   unset GATE_ACTION_VERSION_FILE
   [ "$rc" -ne 0 ] || die "a blank VERSION file was accepted"
   grep -q 'the VERSION file bundled with this action is blank' "$vw/logs/"*verfile-blank*Validate*.log \
@@ -338,8 +331,7 @@ line2" || rc=$?
   GATE_ACTION_VERSION_FILE="$vw/VERSION"
   run_step create "Validate the inputs" "$vw" "-verfile-nul" \
     "INPUT_CONFIG=" "INPUT_KIND_OCP_VERSION=" \
-    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$create_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" || rc=$?
   unset GATE_ACTION_VERSION_FILE
   [ "$rc" -ne 0 ] || die "a NUL-carrying VERSION file was accepted"
   grep -q 'a NUL byte is not part of one' "$vw/logs/"*verfile-nul*Validate*.log \
@@ -351,8 +343,7 @@ line2" || rc=$?
   GATE_ACTION_VERSION_FILE="$vw/VERSION"
   run_step create "Validate the inputs" "$vw" "-verfile-extraline" \
     "INPUT_CONFIG=" "INPUT_KIND_OCP_VERSION=" \
-    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$create_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" || rc=$?
   unset GATE_ACTION_VERSION_FILE
   [ "$rc" -ne 0 ] || die "a VERSION file with a trailing blank line was accepted"
   grep -q 'no extra lines' "$vw/logs/"*verfile-extraline*Validate*.log \
@@ -364,8 +355,7 @@ line2" || rc=$?
   GATE_ACTION_VERSION_FILE="$vw/VERSION"
   run_step create "Validate the inputs" "$vw" "-verfile-crlf" \
     "INPUT_CONFIG=" "INPUT_KIND_OCP_VERSION=" \
-    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$create_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" || rc=$?
   unset GATE_ACTION_VERSION_FILE
   [ "$rc" -ne 0 ] || die "a CRLF VERSION file was accepted"
   grep -q 'no CR or LF inside' "$vw/logs/"*verfile-crlf*Validate*.log \
@@ -381,12 +371,13 @@ line2" || rc=$?
   # the raw value fails the step.
   printf 'v9.8.7-resolve\n' >"$vw/VERSION"
   rc=0
+  # Read by the harness's run_step.
+  # shellcheck disable=SC2034
   GATE_ACTION_VERSION_FILE="$vw/VERSION"
   run_step create "Validate the inputs" "$vw" "-override-lf" \
     "INPUT_CONFIG=" "INPUT_KIND_OCP_VERSION=v9.9.9-override
 " \
-    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$create_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" || rc=$?
   unset GATE_ACTION_VERSION_FILE
   [ "$rc" -ne 0 ] || die "an explicit kind_ocp_version ending in a newline was accepted"
   grep -q 'kind_ocp_version may contain only' "$vw/logs/"*override-lf*Validate*.log \
@@ -395,17 +386,6 @@ line2" || rc=$?
     die "the refused override was echoed to the log — a workflow-command injection surface:"$'\n'"$(cat "$vw/logs/"*override-lf*Validate*.log)"
   fi
   pass "an empty kind_ocp_version resolves the bundled VERSION file; missing, blank, multiline, NUL-carrying, and extra-line files and a trailing-LF override are refused without the raw bytes reaching the log"
-
-  rc=0
-  run_step create "Validate the inputs" "$tw" "-release-bool" \
-    "INPUT_CONFIG=" \
-    "INPUT_KIND_OCP_VERSION=$(declared_default "$create_yml" kind_ocp_version)" \
-    "INPUT_GO_VERSION=$(declared_default "$create_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=maybe" || rc=$?
-  [ "$rc" -ne 0 ] || die "use_release_binary accepted a non-boolean value"
-  grep -q 'use_release_binary must be true or false' "$tw/logs/"*-release-bool*Validate*.log \
-    || die "the boolean input refusal did not use its fixed error message"
-  pass "use_release_binary accepts only true or false"
 
   # 9. Negative: delete's validation step refuses a multiline
   #     prefix and a multiline state_root before kind-ocp runs.
@@ -416,8 +396,7 @@ line2" || rc=$?
     "INPUT_PREFIX=ko-inject
 ::set-output::prefix=pwned" "INPUT_STATE_ROOT=" \
     "INPUT_KIND_OCP_VERSION=$(declared_default "$delete_yml" kind_ocp_version)" \
-    "INPUT_GO_VERSION=$(declared_default "$delete_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$delete_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$delete_yml" go_version)" || rc=$?
   [ "$rc" -ne 0 ] || die "delete accepted a prefix containing a newline"
   grep -q 'prefix must be a single line' "$tw/logs/"*delpfx*Validate*.log \
     || die "delete failed without the expected prefix refusal (see $tw/logs)"
@@ -429,8 +408,7 @@ line2" || rc=$?
     "INPUT_PREFIX=delguard" "INPUT_STATE_ROOT=$tw/root-a
 ::set-output::state_root=pwned" \
     "INPUT_KIND_OCP_VERSION=$(declared_default "$delete_yml" kind_ocp_version)" \
-    "INPUT_GO_VERSION=$(declared_default "$delete_yml" go_version)" \
-    "INPUT_USE_RELEASE_BINARY=$(declared_default "$delete_yml" use_release_binary)" || rc=$?
+    "INPUT_GO_VERSION=$(declared_default "$delete_yml" go_version)" || rc=$?
   [ "$rc" -ne 0 ] || die "delete accepted a state_root containing a newline"
   grep -q 'state_root must be a single line' "$tw/logs/"*delroot*Validate*.log \
     || die "delete failed without the expected state_root refusal (see $tw/logs)"
@@ -585,6 +563,7 @@ FAKE_MKTEMP_EMIT
   rc=0
   KO_REAL_MKTEMP="$(command -v mktemp)"
   export KO_REAL_MKTEMP
+  # shellcheck disable=SC2034
   GATE_PATH_PREPEND="$ebin"
   run_step create "Emit the clusters output" "$ew" "-emitalloc" \
     "INPUT_CONFIG=" \
@@ -604,6 +583,7 @@ FAKE_MKTEMP_EMIT
   # 14. delete enforces its required prefix through its own mapping.
   local dlw="$GATE_ROOT/smoke-delete"
   fresh_work "$dlw"
+  # shellcheck disable=SC2034
   CURRENT_RUN_ID="$rid"
   rc=0
   run_step delete "Delete the clusters" "$dlw" "-noprefix" \
@@ -613,24 +593,11 @@ FAKE_MKTEMP_EMIT
     || die "delete failed without the expected required-prefix error (see $dlw/logs)"
   pass "delete refuses a missing prefix (required input enforced through the mapping)"
 
-  # 14. The install step's branch contract, executable on BOTH
-  #     actions' real step scripts: the default installs from source
-  #     (only go runs), the opt-in installs only through the
-  #     repository's install.sh (which checksum-verifies against a
-  #     local file:// fixture release tree), and a corrupted asset
-  #     fails the step without any go fallback and without publishing
-  #     GITHUB_PATH. A recording go stand-in and a recording sh
-  #     stand-in sit on PATH: the markers are the proof of which
-  #     installer each branch invoked, and the sh stand-in restores
-  #     the fixture base the step itself clears (install.sh's
-  #     KIND_OCP_INSTALL_BASE test hook) before exec'ing the real sh
-  #     on the real installer — and records a leak if the step failed
-  #     to clear an ambient base — so the platform mapping, exact-tag
-  #     URLs, and checksum gate under test stay the repository's own
-  #     code. Platform, pin, and manifest behavior live in
-  #     tools/release/install_test.go.
+  # Both actions run the real installer against local assets. The sh
+  # shim redirects the fetch only after checking the action cleared
+  # the ambient base. The Go shim records which version gets built.
   local fiw fdir fakes tag="v9.8.7" fpayload fos farch fasset fixture_base
-  local iw mgod msh bin rc=0
+  local iw bin source_version
   case "$(uname -s)" in Darwin) fos=darwin ;; Linux) fos=linux ;; *) die "the install probe needs Darwin or Linux" ;; esac
   case "$(uname -m)" in x86_64) farch=amd64 ;; arm64 | aarch64) farch=arm64 ;; *) die "the install probe needs a published architecture" ;; esac
   fasset="kind-ocp-$fos-$farch"
@@ -648,160 +615,96 @@ FAKE_MKTEMP_EMIT
   mkdir -p "$fakes"
   cat >"$fakes/go" <<'FAKE_GO'
 #!/usr/bin/env bash
-# Recording go stand-in: its marker is the probe's only proof of a
-# source-install invocation, so a fallback after a verification
-# failure cannot hide.
 printf '%s\n' "$*" >>"${KO_GO_STUB_MARKER:?KO_GO_STUB_MARKER is not set}"
-exit "${KO_FAKE_GO_EXIT:-0}"
+if [ "${KO_GO_DRY_RUN:-}" != true ]; then
+  printf '#!/bin/sh\n' >"$GOBIN/kind-ocp"
+  chmod +x "$GOBIN/kind-ocp"
+fi
 FAKE_GO
   cat >"$fakes/sh" <<'FAKE_SH'
 #!/bin/sh
-# Recording sh stand-in. The step under test clears the fixture base
-# install.sh would read, so it is restored here before exec'ing the
-# real sh on the real installer: the download and its checksum gate
-# stay the repository's own code, only the release host is a fixture.
-# A leak line records that the step did NOT clear the base — an
-# ambient value from the calling workflow must not redirect the
-# download.
-printf '%s\n' "$*" >>"${KO_SH_STUB_MARKER:?KO_SH_STUB_MARKER is not set}"
-[ -z "${KIND_OCP_INSTALL_BASE:-}" ] || printf 'leaked base\n' >>"${KO_SH_STUB_MARKER}"
+[ -z "${KIND_OCP_INSTALL_BASE+x}" ] || exit 98
 KIND_OCP_INSTALL_BASE="${STEP_TEST_FIXTURE_BASE:?STEP_TEST_FIXTURE_BASE is not set}" \
   exec /bin/sh "$@"
 FAKE_SH
-  chmod +x "$fakes/go" "$fakes/sh"
+  cat >"$fakes/curl" <<'FAKE_CURL'
+#!/usr/bin/env bash
+case "${@: -1}" in
+  */download/v9.8.6/kind-ocp-* | */download/latest/kind-ocp-*) printf '404 0'; exit 22 ;;
+esac
+exec "$KO_REAL_CURL" "$@"
+FAKE_CURL
+  chmod +x "$fakes/go" "$fakes/sh" "$fakes/curl"
   fixture_base="file://$(gate_url_path "$fiw/releases")"
-  export STEP_TEST_FIXTURE_BASE="$fixture_base"
+  KO_REAL_CURL="$(command -v curl)"
+  export STEP_TEST_FIXTURE_BASE="$fixture_base" KO_REAL_CURL
+  printf '%s\n' "$tag" >"$fiw/VERSION-fixture"
   for action in create delete; do
-    # Default: only go runs, with the pinned module, and the bin dir
-    # is published.
-    iw="$GATE_ROOT/smoke-install-$action-default"
+    iw="$GATE_ROOT/smoke-install-$action-source"
     fresh_work "$iw"
-    mgod="$iw/go-invoked" msh="$iw/sh-invoked"
-    export KO_GO_STUB_MARKER="$mgod" KO_SH_STUB_MARKER="$msh"
-    CURRENT_RUN_ID="$rid"
-    rc=0
-    GATE_PATH_PREPEND="$fakes"
-    run_step "$action" "Install kind-ocp" "$iw" "-install-default" \
-      "INPUT_KIND_OCP_VERSION=v0.4.4" "INPUT_USE_RELEASE_BINARY=false" || rc=$?
-    unset GATE_PATH_PREPEND
-    [ "$rc" -eq 0 ] || die "the default install step failed (see $iw/logs)"
-    [ -s "$mgod" ] || die "the default branch never invoked go"
-    grep -Fq -- 'install github.com/stackrox/kind-ocp/cmd/kind-ocp@v0.4.4' "$mgod" \
-      || die "the default branch's go invocation did not carry the pinned module: $(cat "$mgod")"
-    [ ! -e "$msh" ] || die "the default branch invoked the release installer"
-    [ "$(cat "$iw/github-path")" = "$iw/runner-temp/kind-ocp-bin" ] \
-      || die "the default branch did not publish exactly the bin dir: $(cat "$iw/github-path")"
+    export KO_GO_STUB_MARKER="$iw/go-invoked"
+    GATE_PATH_PREPEND="$fakes" GATE_ACTION_VERSION_FILE="$fiw/VERSION-fixture" \
+      run_step "$action" "Try the kind-ocp release binary" "$iw" "" "INPUT_KIND_OCP_VERSION=v9.8.6" \
+      || die "a missing binary should trigger source fallback"
+    source_version="$(github_output_get "$iw/step-outputs/binary.output" source_version)"
+    [ "$source_version" = v9.8.6 ] || die "source fallback did not carry the explicit version pin"
+    GATE_PATH_PREPEND="$fakes" run_step "$action" "Install kind-ocp" "$iw" "" "SOURCE_VERSION=$source_version" \
+      || die "source fallback failed"
+    grep -Fxq 'install github.com/stackrox/kind-ocp/cmd/kind-ocp@v9.8.6' "$KO_GO_STUB_MARKER" \
+      || die "source fallback did not build the pinned version"
+    bin="$(cat "$iw/github-path")/kind-ocp"
+    [ -x "$bin" ] || die "the source build did not publish its executable"
 
-    # Opt-in: only install.sh runs — tag and bin dir pinned on it,
-    # ambient base cleared — and it installs the checksum-verified
-    # fixture binary into the published bin dir.
+    if KO_GO_DRY_RUN=true GATE_PATH_PREPEND="$fakes" \
+      run_step "$action" "Install kind-ocp" "$iw" "-dry-run" "SOURCE_VERSION=$source_version"; then
+      die "source fallback succeeded without installing a new binary"
+    fi
+    [ "$(cat "$iw/github-path")/kind-ocp" = "$bin" ] \
+      || die "the failed source build published a bin dir"
+
+    iw="$GATE_ROOT/smoke-install-$action-floating"
+    fresh_work "$iw"
+    if GATE_PATH_PREPEND="$fakes" \
+      run_step "$action" "Try the kind-ocp release binary" "$iw" "" "INPUT_KIND_OCP_VERSION=latest"; then
+      die "source fallback accepted a floating version query"
+    fi
+    grep -q 'source fallback requires kind_ocp_version' "$iw/logs/"*.log \
+      || die "expected a floating version refusal"
+    [ ! -s "$iw/step-outputs/binary.output" ] || die "the floating version triggered source fallback"
+
     iw="$GATE_ROOT/smoke-install-$action-release"
     fresh_work "$iw"
-    mgod="$iw/go-invoked" msh="$iw/sh-invoked"
-    export KO_GO_STUB_MARKER="$mgod" KO_SH_STUB_MARKER="$msh" KIND_OCP_INSTALL_BASE="ambient-poison-base"
-    KO_FAKE_GO_EXIT=44
-    export KO_FAKE_GO_EXIT
-    rc=0
-    GATE_PATH_PREPEND="$fakes"
-    run_step "$action" "Install kind-ocp" "$iw" "-install-release" \
-      "INPUT_KIND_OCP_VERSION=$tag" "INPUT_USE_RELEASE_BINARY=true" || rc=$?
-    unset GATE_PATH_PREPEND KO_FAKE_GO_EXIT KIND_OCP_INSTALL_BASE
-    [ "$rc" -eq 0 ] || die "the opt-in install step failed against the fixture (see $iw/logs)"
-    [ -s "$msh" ] || die "the opt-in branch never invoked the release installer"
-    grep -Fq -- "--version $tag" "$msh" \
-      || die "the opt-in branch did not pin the tag on install.sh: $(cat "$msh")"
-    grep -Fq -- "--bin-dir $iw/runner-temp/kind-ocp-bin" "$msh" \
-      || die "the opt-in branch did not pin the bin dir on install.sh: $(cat "$msh")"
-    if grep -q 'leaked base' "$msh"; then
-      die "the opt-in branch let an ambient KIND_OCP_INSTALL_BASE reach the installer"
-    fi
-    [ ! -e "$mgod" ] || die "the opt-in branch invoked go"
+    KO_GO_STUB_MARKER="$iw/go-invoked"
+    KIND_OCP_INSTALL_BASE=ambient-poison-base GATE_PATH_PREPEND="$fakes" \
+      GATE_ACTION_VERSION_FILE="$fiw/VERSION-fixture" \
+      run_step "$action" "Try the kind-ocp release binary" "$iw" "" "INPUT_KIND_OCP_VERSION=" \
+      || die "binary install failed for the version in VERSION"
+    source_version="$(github_output_get "$iw/step-outputs/binary.output" source_version)"
+    [ -z "$source_version" ] || die "the published binary triggered source fallback"
+    GATE_PATH_PREPEND="$fakes" run_step "$action" "Install kind-ocp" "$iw" "" "SOURCE_VERSION=$source_version" \
+      || die "publishing the installed binary failed"
+    [ ! -e "$KO_GO_STUB_MARKER" ] || die "the binary install invoked go"
     [ "$(cat "$iw/github-path")" = "$iw/runner-temp/kind-ocp-bin" ] \
-      || die "the opt-in branch did not publish exactly the bin dir: $(cat "$iw/github-path")"
+      || die "the binary install did not publish the bin dir"
     bin="$iw/runner-temp/kind-ocp-bin/kind-ocp"
     [ -x "$bin" ] || die "the verified binary was not installed executable"
-    cmp -s "$bin" "$fdir/$fasset" \
-      || die "the installed bytes are not the checksum-verified fixture asset"
+    cmp -s "$bin" "$fdir/$fasset" || die "the binary differs from the verified fixture"
 
-    # Corrupted asset: the step fails, nothing is installed, go is
-    # never invoked, and GITHUB_PATH is never written.
     printf 'tampered asset bytes that cannot verify\n' >"$fdir/$fasset"
     iw="$GATE_ROOT/smoke-install-$action-corrupt"
     fresh_work "$iw"
-    mgod="$iw/go-invoked" msh="$iw/sh-invoked"
-    export KO_GO_STUB_MARKER="$mgod" KO_SH_STUB_MARKER="$msh" KIND_OCP_INSTALL_BASE="ambient-poison-base"
-    KO_FAKE_GO_EXIT=44
-    export KO_FAKE_GO_EXIT
-    rc=0
-    GATE_PATH_PREPEND="$fakes"
-    run_step "$action" "Install kind-ocp" "$iw" "-install-corrupt" \
-      "INPUT_KIND_OCP_VERSION=$tag" "INPUT_USE_RELEASE_BINARY=true" || rc=$?
-    unset GATE_PATH_PREPEND KO_FAKE_GO_EXIT KIND_OCP_INSTALL_BASE
-    [ "$rc" -ne 0 ] || die "a corrupted release asset installed successfully"
-    grep -q 'checksum mismatch' "$iw/logs/"*install-corrupt*Install*.log \
-      || die "the corrupted run's failure does not name the checksum mismatch (see $iw/logs)"
-    [ -s "$msh" ] || die "the corrupted run never invoked the release installer"
-    [ ! -e "$mgod" ] || die "the failed verification fell back to go install"
-    [ ! -s "$iw/github-path" ] \
-      || die "the failed verification still published GITHUB_PATH: $(cat "$iw/github-path")"
+    if GATE_PATH_PREPEND="$fakes" \
+      run_step "$action" "Try the kind-ocp release binary" "$iw" "" "INPUT_KIND_OCP_VERSION=$tag"; then
+      die "a corrupted binary did not fail the action"
+    fi
+    grep -q 'checksum mismatch' "$iw/logs/"*.log || die "expected a checksum mismatch"
+    [ ! -s "$iw/step-outputs/binary.output" ] || die "the failed verification triggered source fallback"
+    [ ! -s "$iw/github-path" ] || die "the failed verification published GITHUB_PATH"
     [ ! -e "$iw/runner-temp/kind-ocp-bin/kind-ocp" ] \
       || die "a binary was installed despite the checksum mismatch"
-    # Restore the verifying asset for the next action's runs.
     printf '%s' "$fpayload" >"$fdir/$fasset"
-
-    # Default resolution: an EMPTY kind_ocp_version input resolves the
-    # fixture VERSION file (a deliberately different tag), and the
-    # resolved tag drives both install branches.
-    printf '%s\n' "$tag" >"$fiw/VERSION-fixture"
-    iw="$GATE_ROOT/smoke-install-$action-resolve-src"
-    fresh_work "$iw"
-    mgod="$iw/go-invoked" msh="$iw/sh-invoked"
-    export KO_GO_STUB_MARKER="$mgod" KO_SH_STUB_MARKER="$msh"
-    # Read by lib.sh's run_step (the step runner below); the linter
-    # checks one file at a time.
-    # shellcheck disable=SC2034
-    CURRENT_RUN_ID="$rid"
-    rc=0
-    GATE_PATH_PREPEND="$fakes"
-    GATE_ACTION_VERSION_FILE="$fiw/VERSION-fixture"
-    run_step "$action" "Install kind-ocp" "$iw" "-install-resolve-src" \
-      "INPUT_KIND_OCP_VERSION=" "INPUT_USE_RELEASE_BINARY=false" || rc=$?
-    unset GATE_PATH_PREPEND GATE_ACTION_VERSION_FILE
-    [ "$rc" -eq 0 ] || die "the source install failed on a resolved empty input (see $iw/logs)"
-    [ -s "$mgod" ] || die "the resolved source install never invoked go"
-    grep -Fq -- "install github.com/stackrox/kind-ocp/cmd/kind-ocp@$tag" "$mgod" \
-      || die "go did not carry the version resolved from the fixture VERSION file: $(cat "$mgod")"
-    [ ! -e "$msh" ] || die "the source branch invoked the release installer"
-    [ "$(cat "$iw/github-path")" = "$iw/runner-temp/kind-ocp-bin" ] \
-      || die "the resolved source install did not publish exactly the bin dir: $(cat "$iw/github-path")"
-
-    iw="$GATE_ROOT/smoke-install-$action-resolve-rel"
-    fresh_work "$iw"
-    mgod="$iw/go-invoked" msh="$iw/sh-invoked"
-    export KO_GO_STUB_MARKER="$mgod" KO_SH_STUB_MARKER="$msh" KIND_OCP_INSTALL_BASE="ambient-poison-base"
-    KO_FAKE_GO_EXIT=44
-    export KO_FAKE_GO_EXIT
-    rc=0
-    # shellcheck disable=SC2034
-    GATE_PATH_PREPEND="$fakes"
-    # shellcheck disable=SC2034
-    GATE_ACTION_VERSION_FILE="$fiw/VERSION-fixture"
-    run_step "$action" "Install kind-ocp" "$iw" "-install-resolve-rel" \
-      "INPUT_KIND_OCP_VERSION=" "INPUT_USE_RELEASE_BINARY=true" || rc=$?
-    unset GATE_PATH_PREPEND GATE_ACTION_VERSION_FILE KO_FAKE_GO_EXIT KIND_OCP_INSTALL_BASE
-    [ "$rc" -eq 0 ] || die "the opt-in install failed on a resolved empty input (see $iw/logs)"
-    [ -s "$msh" ] || die "the resolved opt-in branch never invoked the release installer"
-    grep -Fq -- "--version $tag" "$msh" \
-      || die "install.sh did not carry the version resolved from the fixture VERSION file: $(cat "$msh")"
-    grep -Fq -- "--bin-dir $iw/runner-temp/kind-ocp-bin" "$msh" \
-      || die "the resolved opt-in branch did not pin the bin dir on install.sh: $(cat "$msh")"
-    [ ! -e "$mgod" ] || die "the resolved opt-in branch invoked go"
-    bin="$iw/runner-temp/kind-ocp-bin/kind-ocp"
-    [ -x "$bin" ] || die "the resolved release binary was not installed executable"
-    cmp -s "$bin" "$fdir/$fasset" \
-      || die "the resolved install's bytes are not the checksum-verified fixture asset"
   done
-  unset KO_GO_STUB_MARKER KO_SH_STUB_MARKER STEP_TEST_FIXTURE_BASE
-  pass "install step branch contract (both actions): default invokes only go; opt-in invokes only install.sh with tag and bin dir pinned and the ambient base cleared; a corrupted asset fails without go fallback or GITHUB_PATH; an empty kind_ocp_version resolves the fixture VERSION file through both branches"
+  unset KO_GO_STUB_MARKER KO_REAL_CURL STEP_TEST_FIXTURE_BASE
+  pass "both actions prefer verified binaries, build the pin on a missing asset, and refuse a checksum mismatch"
 }
 

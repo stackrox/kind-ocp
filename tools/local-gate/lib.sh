@@ -169,6 +169,7 @@ wait_plant() {
 CREATE_RUN_STEPS=(
   "Validate the inputs"
   "Resolve the scope"
+  "Try the kind-ocp release binary"
   "Install kind-ocp"
   "Create the clusters"
   "Emit the clusters output"
@@ -177,6 +178,7 @@ CREATE_RUN_STEPS=(
 readonly CREATE_RUN_STEPS
 DELETE_RUN_STEPS=(
   "Validate the inputs"
+  "Try the kind-ocp release binary"
   "Install kind-ocp"
   "Delete the clusters"
 )
@@ -203,6 +205,7 @@ expected_step_id() {
   case "$1/$2" in
     create/"Resolve the scope") echo "scope" ;;
     create/"Emit the clusters output") echo "clusters" ;;
+    create/"Try the kind-ocp release binary" | delete/"Try the kind-ocp release binary") echo "binary" ;;
     *) echo "" ;;
   esac
 }
@@ -223,7 +226,6 @@ expected_step_env() {
         'INPUT_CONFIG=${{ inputs.config }}' \
         'INPUT_KIND_OCP_VERSION=${{ inputs.kind_ocp_version }}' \
         'INPUT_GO_VERSION=${{ inputs.go_version }}' \
-        'INPUT_USE_RELEASE_BINARY=${{ inputs.use_release_binary }}' \
         'ACTION_LIB=${{ github.action_path }}/../lib.sh' \
         'ACTION_VERSION_FILE=${{ github.action_path }}/../../../VERSION'
       ;;
@@ -232,13 +234,17 @@ expected_step_env() {
         'INPUT_PREFIX=${{ inputs.prefix }}' \
         'INPUT_STATE_ROOT=${{ inputs.state_root }}'
       ;;
-    create/"Install kind-ocp" | delete/"Install kind-ocp")
+    create/"Try the kind-ocp release binary" | delete/"Try the kind-ocp release binary")
       printf '%s\n' \
         'INPUT_KIND_OCP_VERSION=${{ inputs.kind_ocp_version }}' \
-        'INPUT_USE_RELEASE_BINARY=${{ inputs.use_release_binary }}' \
         'ACTION_LIB=${{ github.action_path }}/../lib.sh' \
         'ACTION_VERSION_FILE=${{ github.action_path }}/../../../VERSION' \
         'ACTION_INSTALLER=${{ github.action_path }}/../../../install.sh'
+      ;;
+    create/"Install kind-ocp" | delete/"Install kind-ocp")
+      printf '%s\n' \
+        'SOURCE_VERSION=${{ steps.binary.outputs.source_version }}' \
+        'ACTION_LIB=${{ github.action_path }}/../lib.sh'
       ;;
     create/"Create the clusters")
       printf '%s\n' \
@@ -274,7 +280,6 @@ expected_step_env() {
         'INPUT_STATE_ROOT=${{ inputs.state_root }}' \
         'INPUT_KIND_OCP_VERSION=${{ inputs.kind_ocp_version }}' \
         'INPUT_GO_VERSION=${{ inputs.go_version }}' \
-        'INPUT_USE_RELEASE_BINARY=${{ inputs.use_release_binary }}' \
         'ACTION_LIB=${{ github.action_path }}/../lib.sh' \
         'ACTION_VERSION_FILE=${{ github.action_path }}/../../../VERSION'
       ;;
@@ -614,15 +619,13 @@ run_create_action() {
   config="$(with_input "$yml" config "$@")" || return 1
   version="$(with_input "$yml" kind_ocp_version "$@")" || return 1
   go_version="$(with_input "$yml" go_version "$@")" || return 1
-  local use_release_binary
-  use_release_binary="$(with_input "$yml" use_release_binary "$@")" || return 1
   local scope_prefix scope_root scope_env
   for step in "${CREATE_RUN_STEPS[@]}"; do
     case "$step" in
       "Validate the inputs")
         run_step create "$step" "$work" "" \
           "INPUT_CONFIG=$config" "INPUT_KIND_OCP_VERSION=$version" \
-          "INPUT_GO_VERSION=$go_version" "INPUT_USE_RELEASE_BINARY=$use_release_binary" || return $?
+          "INPUT_GO_VERSION=$go_version" || return $?
         ;;
       "Resolve the scope")
         run_step create "$step" "$work" "" \
@@ -636,9 +639,12 @@ run_create_action() {
           "KIND_OCP_ACTION_STATE_ROOT=$scope_root"
         )
         ;;
+      "Try the kind-ocp release binary")
+        run_step create "$step" "$work" "" "INPUT_KIND_OCP_VERSION=$version" || return $?
+        ;;
       "Install kind-ocp")
         run_step create "$step" "$work" "" \
-          "INPUT_KIND_OCP_VERSION=$version" "INPUT_USE_RELEASE_BINARY=$use_release_binary" || return $?
+          "SOURCE_VERSION=$(github_output_get "$work/step-outputs/binary.output" source_version)" || return $?
         ;;
       "Create the clusters")
         run_step create "$step" "$work" "" \
@@ -670,24 +676,26 @@ run_create_action() {
 # instead succeeds.
 run_delete_action() {
   local work="$1" prefix="$2" state_root="$3" expect_refusal="${4:-}" \
-    yml="$DELETE_YML" version go_version use_release_binary step
+    yml="$DELETE_YML" version go_version step
   CURRENT_RUN_ID="${RUN_ID}9"
   fresh_work "$work"
   version="$(declared_default "$yml" kind_ocp_version)" || return 1
   go_version="$(declared_default "$yml" go_version)" || return 1
-  use_release_binary="$(declared_default "$yml" use_release_binary)" || return 1
   for step in "${DELETE_RUN_STEPS[@]}"; do
     case "$step" in
       "Validate the inputs")
         run_step delete "$step" "$work" "" \
           "INPUT_PREFIX=$prefix" "INPUT_STATE_ROOT=$state_root" \
           "INPUT_KIND_OCP_VERSION=$version" "INPUT_GO_VERSION=$go_version" \
-          "INPUT_USE_RELEASE_BINARY=$use_release_binary" \
+          || die "the delete action failed at '$step' (see the step log above)"
+        ;;
+      "Try the kind-ocp release binary")
+        run_step delete "$step" "$work" "" "INPUT_KIND_OCP_VERSION=$version" \
           || die "the delete action failed at '$step' (see the step log above)"
         ;;
       "Install kind-ocp")
         run_step delete "$step" "$work" "" \
-          "INPUT_KIND_OCP_VERSION=$version" "INPUT_USE_RELEASE_BINARY=$use_release_binary" \
+          "SOURCE_VERSION=$(github_output_get "$work/step-outputs/binary.output" source_version)" \
           || die "the delete action failed at '$step' (see the step log above)"
         ;;
       "Delete the clusters")

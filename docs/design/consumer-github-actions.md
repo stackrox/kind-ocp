@@ -199,21 +199,16 @@ step's exit status, which no hosted run reaches.
   parse errors can embed. Tool exit statuses are preserved through
   the wrappers: `ko_run_tool` returns `PIPESTATUS[0]`;
   `ko_capture_tool` keeps stdout raw and replays stderr sanitized.
-- The install steps pin `GOBIN` to
-  `<RUNNER_TEMP>/kind-ocp-bin` and publish that directory through
-  GITHUB_PATH: an ambient GOBIN must not decide where the binary
-  lands or which one runs.
-- `use_release_binary` defaults to `false`, preserving the source
-  install. When true, setup-go is skipped and the opt-in step reuses
-  the repository's root `install.sh` — the same checksum-verifying
-  installer the README quickstart pipes to bash — with an explicit
-  `--version` and a runner-local `--bin-dir`. Any download or
-  verification failure stops the action; there is no fallback to
-  `go install`. `kind_ocp_version` must be one URL path (no `.`,
-  `..`, or empty segments) because the tag is interpolated into
-  install.sh's download URL, and the step clears an ambient
-  `KIND_OCP_INSTALL_BASE` so a calling workflow cannot redirect the
-  download.
+- The source build sets `GOBIN` to a fresh directory under
+  `RUNNER_TEMP` and publishes it through `GITHUB_PATH` only after
+  Go produces the executable.
+- The actions try `install.sh` before setting up Go. The installer
+  signals absence when the platform has no published binaries or GitHub
+  returns 404 before redirecting to an asset. Only then do the actions
+  set up Go and build the same version. Download and verification
+  failures stop the action. The binary step clears `KIND_OCP_INSTALL_BASE`
+  so a calling workflow cannot redirect the download. `kind_ocp_version`
+  must be one URL path with no `.`, `..`, or empty segments.
 - `clusters` is composed by the action (`jq -c`) from
   `kind-ocp list` and `kind-ocp kubeconfig`, with `context` =
   `kind-<name>` (kind's naming invariant, asserted against live
@@ -238,7 +233,7 @@ step's exit status, which no hosted run reaches.
   against api.github.com, so a typo'd or drifted pin fails gating
   locally. `setup-go` runs with `cache: false`: the caller need
   not be a Go project.
-- `kind_ocp_version` names a released kind-ocp tag, and declares no
+- `kind_ocp_version` selects the kind-ocp version and declares no
   YAML default: composite-action input defaults are parse-time YAML
   and cannot read a file, so the default resolves at run time from
   the repository-root VERSION file bundled with the action (the

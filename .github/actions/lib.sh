@@ -134,7 +134,7 @@ ko_require_version_token() {
 }
 
 # ko_require_release_tag LABEL VALUE — refuse a tag that is not one
-# URL path. The opt-in install path interpolates the tag into
+# URL path. The binary installer interpolates the tag into
 # install.sh's download URL (<base>/download/<tag>/…), so a value
 # whose path can normalize to something else — '.', '..', or empty
 # segments, a leading or trailing '/' — would address a different
@@ -144,17 +144,6 @@ ko_require_release_tag() {
   case "/$2/" in
     *"/./"*|*"/../"*|*"//"*)
       echo "$1 must be a release tag without '.', '..', or empty path segments" >&2
-      return 1 ;;
-  esac
-}
-
-# ko_require_boolean LABEL VALUE — accept the canonical strings the
-# composite action receives for its opt-in boolean input.
-ko_require_boolean() {
-  case "$2" in
-    true | false) ;;
-    *)
-      echo "$1 must be true or false" >&2
       return 1 ;;
   esac
 }
@@ -216,4 +205,43 @@ ko_resolve_version() {
   ko_require_version_token "$label" "$resolved" || return 1
   ko_require_release_tag "$label" "$resolved" || return 1
   printf '%s\n' "$resolved"
+}
+
+ko_try_release_binary() {
+  local version status=0
+  local number='0|[1-9][0-9]*'
+  local prerelease="$number|[0-9]*[A-Za-z-][0-9A-Za-z-]*"
+  local release_tag="^v($number)(\.($number)){2}(-($prerelease)(\.($prerelease))*)?$"
+  local commit_sha='^[0-9a-f]{40}$'
+  version="$(ko_resolve_version kind_ocp_version "${INPUT_KIND_OCP_VERSION:-}" "${ACTION_VERSION_FILE:?ACTION_VERSION_FILE is not set}")" || return
+  # The installer base override is for fixtures, not calling workflows.
+  unset KIND_OCP_INSTALL_BASE
+  ko_run_tool sh "${ACTION_INSTALLER:?ACTION_INSTALLER is not set}" \
+    --version "$version" --bin-dir "${RUNNER_TEMP:?RUNNER_TEMP is not set}/kind-ocp-bin" || status=$?
+  case "$status" in
+    0) ;;
+    44)
+      # Go treats partial versions and names like latest as floating queries.
+      if [[ ! "$version" =~ $release_tag && ! "$version" =~ $commit_sha ]]; then
+        echo "source fallback requires kind_ocp_version to be a full release tag or commit SHA" >&2
+        return 1
+      fi
+      echo "Release binary unavailable. Building kind-ocp from source."
+      printf 'source_version=%s\n' "$version" >> "$GITHUB_OUTPUT" ;;
+    *) return "$status" ;;
+  esac
+}
+
+ko_finish_install() {
+  local install_dir="${RUNNER_TEMP:?RUNNER_TEMP is not set}/kind-ocp-bin"
+  if [ -n "$SOURCE_VERSION" ]; then
+    # Do not publish a binary left by an earlier action if Go installs nothing.
+    install_dir="$(mktemp -d "$install_dir.XXXXXXXX")"
+    ko_run_tool env GOBIN="$install_dir" go install "github.com/stackrox/kind-ocp/cmd/kind-ocp@$SOURCE_VERSION"
+    if [ ! -f "$install_dir/kind-ocp" ] || [ ! -x "$install_dir/kind-ocp" ]; then
+      echo "go install did not produce the kind-ocp executable" >&2
+      return 1
+    fi
+  fi
+  printf '%s\n' "$install_dir" >> "$GITHUB_PATH"
 }
