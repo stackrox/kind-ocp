@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackrox/kind-ocp/config"
+	"github.com/stackrox/kind-ocp/examples/infinispan/infinispanpins"
 	"github.com/stackrox/kind-ocp/examples/stackrox/chartpins"
 	"github.com/stackrox/kind-ocp/examples/strimzi/strimizipins"
 	"github.com/stackrox/kind-ocp/internal/layers/machineconfig"
@@ -406,6 +407,61 @@ func inventory(kindLibrary string, actions consumerActionPins) []entry {
 			outcome: result{
 				state:  stateExcluded,
 				reason: "digest-only references with no tag to compare: the bundle digest is the operatorhub.io catalog's strimzi-1.x channel head and the Kafka image is the pinned bundle's own CSV image-map value, so their comparison sources are the catalog image and the bundle — multi-gigabyte reads the weekly check does not make, and ones the regeneration already performs; make pin-strimzi-catalog re-derives both and refuses a CSV version or image map that disagrees with the pins, so the digests cannot drift from the committed content unnoticed",
+			},
+		},
+		{
+			name: "Infinispan operator release (example)",
+			pins: []string{
+				fmt.Sprintf("operator/CSV version %s", infinispanpins.OperatorVersion),
+			},
+			enforcing: "examples/infinispan/infinispanpins/pins.go (OperatorVersion)",
+			bump:      "resolve the new OperatorHub community-operators bundle digest for the infinispan package's stable channel head, then follow the Infinispan bundle entry's bump below — the version and the bundle move together (the regeneration tool refuses a bundle whose CSV version disagrees with OperatorVersion)",
+			check:     &sourceCheck{check: checkInfinispan, hosts: infinispanHosts},
+			outcome: result{
+				state:  stateUnknown,
+				reason: "the source check has not run",
+			},
+		},
+		{
+			name:      "Infinispan catalog server image (example)",
+			pins:      []string{infinispanpins.CatalogServerImage},
+			enforcing: "examples/infinispan/infinispanpins/pins.go (CatalogServerImage)",
+			bump:      "retie CatalogServerImage in examples/infinispan/infinispanpins/pins.go to the operator-registry release the pinned OLM release's go.mod names (the plain quay.io/operator-framework/opm image — multi-arch, unlike the configmap-operator-registry image), then make pin-infinispan-catalog and a fresh example run; the install's binding gate refuses a cluster whose catalog server was staged from different bytes, so the bump is delete-and-recreate for the clusters",
+			check:     &sourceCheck{check: checkInfinispanOPM, hosts: quayPinsHosts},
+			outcome: result{
+				state:  stateUnknown,
+				reason: "the source check has not run",
+			},
+		},
+		{
+			name: "Infinispan crane (registry reader)",
+			pins: []string{
+				infinispanpins.CraneModule + " " + infinispanpins.CraneVersion,
+			},
+			enforcing: "examples/infinispan/infinispanpins/pins.go (CraneModule, CraneVersion)",
+			bump:      "read the release notes, bump CraneVersion in examples/infinispan/infinispanpins/pins.go, re-run make pin-infinispan-catalog expecting byte-identical output; reassess the GO-2026-6865 advisory recorded on the pin (the example's copy is independent of the CO proof's and the Strimzi example's)",
+			check: &sourceCheck{
+				check: func(ctx context.Context, c *boundedClient) (result, error) {
+					return checkCraneAgainst(ctx, c, infinispanpins.CraneModule, infinispanpins.CraneVersion)
+				},
+				hosts: craneHosts,
+			},
+			outcome: result{
+				state:  stateUnknown,
+				reason: "the source check has not run",
+			},
+		},
+		{
+			name: "Infinispan bundle and CSV image digests (example)",
+			pins: []string{
+				infinispanpins.BundleImage,
+				fmt.Sprintf("server %s -> %s", infinispanpins.ServerVersion, infinispanpins.ServerImagePin.DigestRef()),
+			},
+			enforcing: "examples/infinispan/infinispanpins/pins.go (BundleImage, ServerVersion, OperatorImagePin, ServerImagePin)",
+			bump:      "edit BundleImage (and with it OperatorVersion, OperatorImagePin, ServerVersion, ServerImagePin) in examples/infinispan/infinispanpins/pins.go, run make pin-infinispan-catalog, commit the regenerated manifests, then delete and re-create the clusters before running the example",
+			outcome: result{
+				state:  stateExcluded,
+				reason: "digest-only references with no tag to compare: the bundle digest is the operatorhub.io catalog's infinispan stable channel head, and the operator and server image digests the rewrite table records are re-resolved from their floating tags and compared against it by the regeneration — same-tag drift is a refusal there, and multi-gigabyte catalog reads are not a weekly-check signal",
 			},
 		},
 		{

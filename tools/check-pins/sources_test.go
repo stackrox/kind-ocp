@@ -142,6 +142,18 @@ func strimziOPMTestClient(tr *fakeTransport) *boundedClient {
 	return c
 }
 
+func infinispanTestClient(tr *fakeTransport) *boundedClient {
+	c := newBoundedClient(tr, infinispanHosts...)
+	c.sleep = (&recordedSleeper{}).sleep
+	return c
+}
+
+func infinispanOPMTestClient(tr *fakeTransport) *boundedClient {
+	c := newBoundedClient(tr, quayPinsHosts...)
+	c.sleep = (&recordedSleeper{}).sleep
+	return c
+}
+
 // doubled repeats every queue's responses once, so two checks can
 // consult the same fixture flow: the two OKD-stream entries — the
 // tracked-payload provenance walk and the deployed-image binding —
@@ -832,6 +844,7 @@ func cannedSourcesTransport(t *testing.T) *fakeTransport {
 			craneCannedFiles(),
 			strimziReleaseFiles(strimziCurrentListing()),
 			strimziOPMCannedFiles(t),
+			infinispanReleaseFiles(infinispanCurrentListing()),
 			monitoringPrometheusCannedFiles(t),
 			existenceFiles,
 			releaseTagCannedFiles(t),

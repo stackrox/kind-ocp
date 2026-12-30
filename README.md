@@ -98,8 +98,10 @@ export PATH="$HOME/.local/bin:$PATH"   # the pin: a kind-ocp already on PATH wou
 - [Roadmap and design records — maintainers](docs/PLAN.md)
 
 Examples: [Strimzi](examples/strimzi) (Kafka operators with
-cross-cluster replication) and [StackRox](examples/stackrox) (Central
-on one cluster, Sensors on the others).
+cross-cluster replication), [Infinispan](examples/infinispan) (Data
+Grid with Route exposure their own CI cannot test on plain kind), and
+[StackRox](examples/stackrox) (Central on one cluster, Sensors on the
+others).
 
 Development runs on [Flowgraph](https://github.com/alvarolorentedev/opencode-flowgraph)
 multi-agent workflows in [OpenCode](https://opencode.ai) — see

@@ -21,7 +21,7 @@ RELEASE_NAMES := kind-ocp-linux-amd64 kind-ocp-linux-arm64 kind-ocp-darwin-amd64
 PROOF_1_TESTS := ^TestComplianceOperatorFitness$$
 PROOF_2_TESTS := ^TestStackRoxSensorRoleDiscovery$$
 
-.PHONY: build test lint lint-shell integration integration-core-1 integration-core-2 integration-core-3 integration-core-4 integration-core-5 integration-core-6 integration-core-7 integration-proofs-1 integration-proofs-2 generate regenerate pin-compliance-catalog pin-strimzi-catalog pin-monitoring-catalog check-pins release release-linux release-darwin release-checksums all
+.PHONY: build test lint lint-shell integration integration-core-1 integration-core-2 integration-core-3 integration-core-4 integration-core-5 integration-core-6 integration-core-7 integration-proofs-1 integration-proofs-2 generate regenerate pin-compliance-catalog pin-strimzi-catalog pin-monitoring-catalog pin-infinispan-catalog check-pins release release-linux release-darwin release-checksums all
 all: build test lint
 
 ## build: compile the kind-ocp binary to $(BIN)
@@ -212,6 +212,21 @@ pin-strimzi-catalog:
 ## anything; commit the result together with a pin bump)
 pin-monitoring-catalog:
 	$(GO) run ./tools/pin-monitoring-catalog
+
+## pin-infinispan-catalog: regenerate the Infinispan example's
+## committed catalog manifests (examples/infinispan/catalog/manifests)
+## from the pinned OperatorHub community-operators bundle (needs
+## network: the registries, and on first use the pinned crane's module
+## download — the tool hash-verifies the bundle's manifest against its
+## pin, pulls the exact pinned digest, rewrites the floating image
+## references the pin table records to their digests — re-resolving
+## each floating tag and refusing one that moved under its pin — and
+## verifies that every image the rewritten CSV runs plus the example's
+## catalog server image is a manifest list advertising linux/amd64
+## and linux/arm64 before writing anything; commit the result together
+## with a pin bump)
+pin-infinispan-catalog:
+	$(GO) run ./tools/pin-infinispan-catalog
 
 ## check-pins: daily advisory staleness report for every pinned external
 ## input, compared against its upstream source (needs network; check-only —

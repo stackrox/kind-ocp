@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stackrox/kind-ocp/config"
+	"github.com/stackrox/kind-ocp/examples/infinispan/infinispanpins"
 	"github.com/stackrox/kind-ocp/examples/stackrox/chartpins"
 	"github.com/stackrox/kind-ocp/examples/strimzi/strimizipins"
 	"github.com/stackrox/kind-ocp/internal/layers/machineconfig"
@@ -52,6 +53,10 @@ func TestInventoryEntrySet(t *testing.T) {
 		"Strimzi catalog server image (example)",
 		"Strimzi crane (registry reader)",
 		"Strimzi bundle and CSV image digests (example)",
+		"Infinispan operator release (example)",
+		"Infinispan catalog server image (example)",
+		"Infinispan crane (registry reader)",
+		"Infinispan bundle and CSV image digests (example)",
 		"monitoring crane (registry reader)",
 		"monitoring catalog server image",
 		"monitoring Prometheus operand image",
@@ -234,6 +239,9 @@ func TestInventoryWiresTheLandedCheckers(t *testing.T) {
 		"Strimzi operator release (example)":                               stateCurrent,
 		"Strimzi catalog server image (example)":                           stateDrifted,
 		"Strimzi crane (registry reader)":                                  stateCurrent,
+		"Infinispan operator release (example)":                            stateCurrent,
+		"Infinispan catalog server image (example)":                        stateDrifted,
+		"Infinispan crane (registry reader)":                               stateCurrent,
 		"monitoring crane (registry reader)":                               stateCurrent,
 		"monitoring catalog server image":                                  stateDrifted,
 		"monitoring Prometheus operand image":                              stateDrifted,
@@ -273,6 +281,9 @@ func TestInventoryWiresTheLandedCheckers(t *testing.T) {
 		"Strimzi operator release (example)",
 		"Strimzi catalog server image (example)",
 		"Strimzi crane (registry reader)",
+		"Infinispan operator release (example)",
+		"Infinispan catalog server image (example)",
+		"Infinispan crane (registry reader)",
 		"monitoring crane (registry reader)",
 		"monitoring catalog server image",
 		"monitoring Prometheus operand image",
@@ -309,6 +320,10 @@ func TestInventoryNamesExactEnforcingFiles(t *testing.T) {
 		{"Strimzi catalog server image (example)", "examples/strimzi/strimizipins/pins.go"},
 		{"Strimzi crane (registry reader)", "examples/strimzi/strimizipins/pins.go"},
 		{"Strimzi bundle and CSV image digests (example)", "examples/strimzi/strimizipins/pins.go"},
+		{"Infinispan operator release (example)", "examples/infinispan/infinispanpins/pins.go"},
+		{"Infinispan catalog server image (example)", "examples/infinispan/infinispanpins/pins.go"},
+		{"Infinispan crane (registry reader)", "examples/infinispan/infinispanpins/pins.go"},
+		{"Infinispan bundle and CSV image digests (example)", "examples/infinispan/infinispanpins/pins.go"},
 		{"monitoring crane (registry reader)", "internal/layers/monitoring/monitoringpins/pins.go"},
 		{"monitoring catalog server image", "internal/layers/monitoring/monitoringpins/pins.go"},
 		{"monitoring Prometheus operand image", "internal/layers/monitoring/monitoringpins/pins.go"},
@@ -455,6 +470,11 @@ func TestInventoryReadsEnforcingCode(t *testing.T) {
 	assertContains("CO proof bundle image (GHCR :latest feed)", compliance.BundleImage)
 	assertContains("scc-admission builder image", sccadmission.DefaultBuilderImage)
 	assertContains("Strimzi operator release (example)", strimizipins.OperatorVersion)
+	assertContains("Infinispan operator release (example)", infinispanpins.OperatorVersion)
+	assertContains("Infinispan catalog server image (example)", infinispanpins.CatalogServerImage)
+	assertContains("Infinispan crane (registry reader)", infinispanpins.CraneVersion)
+	assertContains("Infinispan bundle and CSV image digests (example)", infinispanpins.BundleImage)
+	assertContains("Infinispan bundle and CSV image digests (example)", infinispanpins.ServerImagePin.DigestRef())
 	assertContains("Strimzi catalog server image (example)", strimizipins.CatalogServerImage)
 	assertContains("Strimzi crane (registry reader)", strimizipins.CraneModule+" "+strimizipins.CraneVersion)
 	assertContains("Strimzi bundle and CSV image digests (example)", strimizipins.BundleImage)
