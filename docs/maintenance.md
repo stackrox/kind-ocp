@@ -273,8 +273,13 @@ Cutting a release:
    [tools/release/local-gate.sh](../tools/release/local-gate.sh)
    runs are the reference; on a macOS machine with a Docker daemon,
    run the darwin state-walk smoke (the workflow's own darwin smoke
-   is `--help` only: hosted macOS runners ship no daemon). Confirm
-   the tag still names the commit the draft's notes record:
+   is `--help` only: hosted macOS runners ship no daemon).
+
+   Before publishing, confirm that the tag, `git show vX.Y.Z:VERSION`,
+   and each draft binary's `version` output all match. The tagged
+   self-test runs after publishing (step 6).
+
+   Confirm the tag still names the commit the draft's notes record:
    `git ls-remote origin "refs/tags/vX.Y.Z" "refs/tags/vX.Y.Z^{}"`
    — the peeled `^{}` line is the commit an annotated tag marks, and
    a lightweight tag has no `^{}` line (its own ref names the

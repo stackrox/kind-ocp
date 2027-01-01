@@ -147,6 +147,21 @@ jobs:
             test "$ready" -eq "$total"
           done
 
+      - name: Assert the installed version
+        run: |
+          set -euo pipefail
+          # The create action resolved its default from this same file.
+          expected="$(<VERSION)"
+          reported="$(kind-ocp version)"
+          if [ -z "$expected" ] || [ "$reported" != "$expected" ]; then
+            echo "kind-ocp version does not match VERSION" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "the dispatch tag does not match VERSION" >&2
+            exit 1
+          fi
+
       - name: Start the load balancer provider
         # The guarded consumption the docs example prescribes: the
         # pair runs only when create resolved a scope. The input is
