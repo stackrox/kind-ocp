@@ -353,7 +353,7 @@ func TestImageOverridesRedMachineConfigOperatorCreate(t *testing.T) {
 		t.Fatal("the create under the machine-config operator override rolled out green — the 5.2-stream fixture did not red-rollout; reopen the PLAN wording, do not absorb the observation")
 	}
 	if strings.Contains(err.Error(), "this preflight caught it before anything was provisioned") {
-		t.Fatalf("the red machine-config fixture is dead upstream (an origin-CI digest, GC-prone): the create was refused at the digest pre-pull before anything was provisioned, so the live operator Deployment and the terminal provenance refusal this test exists to prove never ran. Re-pick per this file's re-pick rule (any 5.2-stream build), update redMachineConfigOperatorOverride and its stability note, and re-run this test: %v", err)
+		t.Fatalf("image preflight blocked the create before the operator override reached the Deployment or the provenance check: %v. If the override digest is unavailable, re-pick redMachineConfigOperatorOverride", err)
 	}
 	t.Logf("red machine-config create failed as required after %s (observed failure mode, which wait and its last observation): %v", time.Since(start), err)
 	for _, want := range []string{"machine-config", redMachineConfigOperatorOverride} {
@@ -361,11 +361,6 @@ func TestImageOverridesRedMachineConfigOperatorCreate(t *testing.T) {
 			t.Errorf("the create error does not name %q: %v", want, err)
 		}
 	}
-	// A registry that could not judge the digest (a throttled read)
-	// classifies unknown, the create proceeds, and the refusal then
-	// arrives from the pool wait's provenance check — the pre-preflight
-	// behavior: the applied operator Deployment carries the override,
-	// and the error carries the override note naming the setting key.
 	if !strings.Contains(err.Error(), "images.operator") {
 		t.Errorf("the create error does not name the setting key: %v", err)
 	}
