@@ -5,7 +5,6 @@ package integration
 import (
 	"context"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,10 +52,11 @@ const (
 
 	// redMachineConfigOperatorOverride is the 5.2-stream
 	// openshift/origin-machine-config-operator linux/amd64 platform
-	// manifest (list digest sha256:986c887d…; re-picked 2026-12-23
+	// manifest (list digest sha256:8971519d…; re-picked 2027-01-01
 	// after quay GC'd the previous build's platform manifest,
-	// fadba34d…). Stability class: an origin-CI digest — GC-prone.
-	redMachineConfigOperatorOverride = "quay.io/openshift/origin-machine-config-operator@sha256:69c8fc9f62f4caaf7e21b28b3d6b6890e4a8b993b813e6ec3949d5bdb91af64f"
+	// 69c8fc9f…). Stability class: an origin-CI digest — GC-prone;
+	// a GC now fails the red create test at the preflight refusal.
+	redMachineConfigOperatorOverride = "quay.io/openshift/origin-machine-config-operator@sha256:78c7bab12acbf53a03629d8630a4d5a02e8ca572326fb000ab3c6f025c5f1147"
 
 	// serviceCAOperatorOverride is the 5.2-stream
 	// openshift/origin-service-ca-operator linux/amd64 platform
@@ -352,28 +352,14 @@ func TestImageOverridesRedMachineConfigOperatorCreate(t *testing.T) {
 	if err == nil {
 		t.Fatal("the create under the machine-config operator override rolled out green — the 5.2-stream fixture did not red-rollout; reopen the PLAN wording, do not absorb the observation")
 	}
+	if strings.Contains(err.Error(), "this preflight caught it before anything was provisioned") {
+		t.Fatalf("the red machine-config fixture is dead upstream (an origin-CI digest, GC-prone): the create was refused at the digest pre-pull before anything was provisioned, so the live operator Deployment and the terminal provenance refusal this test exists to prove never ran. Re-pick per this file's re-pick rule (any 5.2-stream build), update redMachineConfigOperatorOverride and its stability note, and re-run this test: %v", err)
+	}
 	t.Logf("red machine-config create failed as required after %s (observed failure mode, which wait and its last observation): %v", time.Since(start), err)
 	for _, want := range []string{"machine-config", redMachineConfigOperatorOverride} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the create error does not name %q: %v", want, err)
 		}
-	}
-	if strings.Contains(err.Error(), "this preflight caught it before anything was provisioned") {
-		// The fixture digest was garbage-collected upstream (an
-		// origin-CI digest, GC-prone by design — the incident class
-		// this round closes), so create's digest preflight refuses
-		// fast and provisions nothing: no state root, no cluster. The
-		// refusal names the layer and the reference; the setting key
-		// the override rode is covered by the refusal's remedy
-		// sentence. The override-wiring-reached-the-workload proof
-		// rides the green override tests below.
-		if _, serr := os.Stat(filepath.Join(stateRoot, prefix)); !os.IsNotExist(serr) {
-			t.Errorf("the preflight refusal left a state root behind at %s (%v)", filepath.Join(stateRoot, prefix), serr)
-		}
-		if elapsed := time.Since(start); elapsed > 2*time.Minute {
-			t.Errorf("the refusal took %s: the preflight converts a dead-digest create into a fast refusal, not a rollout wait", elapsed)
-		}
-		return
 	}
 	// A registry that could not judge the digest (a throttled read)
 	// classifies unknown, the create proceeds, and the refusal then
