@@ -87,6 +87,7 @@ var selfTestSteps = []selfTestStepSpec{
 		with: map[string]any{"count": "2", "profile": "full"},
 	},
 	{name: "Assert the create output"},
+	{name: "Assert the installed version"},
 	{
 		name:   "Start the load balancer provider",
 		uses:   "./.github/actions/start-load-balancer",
